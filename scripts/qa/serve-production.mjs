@@ -1,5 +1,5 @@
 import { createServer as createHttpServer } from "node:http";
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, extname, join, normalize, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,14 +12,11 @@ const rootDir = process.cwd();
 const distDir = resolve(rootDir, "dist");
 const defaultPort = Number.parseInt(process.env.PORT ?? "5175", 10);
 
-const apiModules = new Map([
-  ["/api/account-entitlement", "/api/account-entitlement.ts"],
-  ["/api/billing-checkout", "/api/billing-checkout.ts"],
-  ["/api/billing-portal", "/api/billing-portal.ts"],
-  ["/api/billing-webhook", "/api/billing-webhook.ts"],
-  ["/api/chat", "/api/chat.ts"],
-  ["/api/identify", "/api/identify.ts"],
-]);
+// The QA server should exercise the same handlers as the hosted build.
+const deployment = JSON.parse(readFileSync(join(rootDir, "vercel.json"), "utf8"));
+const apiModules = new Map(Object.keys(deployment.functions).map((file) => [
+  `/${file.replace(/\.ts$/, "")}`, `/${file}`,
+]));
 
 const contentTypes = new Map([
   [".css", "text/css; charset=utf-8"],
@@ -65,6 +62,11 @@ export async function main() {
         return;
       }
 
+      if (requestUrl.pathname.startsWith("/api/")) {
+        response.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
+        response.end(JSON.stringify({ error: { code: "not_found", message: "Unknown API route." } }));
+        return;
+      }
       await handleStaticRequest(requestUrl, response);
     } catch (error) {
       console.error(error);

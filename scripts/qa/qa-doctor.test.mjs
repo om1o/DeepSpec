@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { checkAuthSessionAndDatabase, checkPlaywrightInstalled, checkPublicAuthConfiguration, checkScreenshot, checkSelectors } from "./qa-doctor.mjs";
+import { checkAuthSessionAndDatabase, checkCapturedConsole, checkPlaywrightInstalled, checkPublicAuthConfiguration, checkScreenshot, checkSelectors } from "./qa-doctor.mjs";
 
 const config = { url: "https://example.supabase.co/", key: "sb_publishable_test_only" };
 
@@ -17,6 +17,14 @@ it("skips screenshot and selector diagnosis when /auth navigation fails", async 
   expect(await checkSelectors(state, pageLoad)).toMatchObject({ status: "skipped", classification: "none" });
   expect(page.screenshot).not.toHaveBeenCalled();
   expect(page.waitForFunction).not.toHaveBeenCalled();
+});
+
+it("classifies browser transport messages separately from application errors", () => {
+  const networkMessage = "Failed to load resource: net::ERR_EMPTY_RESPONSE";
+  const state = { page: {}, consoleErrors: [networkMessage] };
+  expect(checkCapturedConsole(state)).toMatchObject({ status: "failed", classification: "network/transient issue" });
+  state.consoleErrors.push("TypeError: Cannot read properties of undefined");
+  expect(checkCapturedConsole(state)).toMatchObject({ status: "failed", classification: "real product bug" });
 });
 
 it("writes a diagnostic report when invoked directly without configuration", () => {

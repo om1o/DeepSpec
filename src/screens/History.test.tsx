@@ -377,6 +377,29 @@ describe("History", () => {
     expect(screen.getByRole("button", { name: "Export JSON" })).toBeInTheDocument();
   });
 
+  it("finds and reopens the right scan by vehicle and part across separate fields", async () => {
+    const civic = { ...lookup, vehicleContext: { year: "2015", make: "Honda", model: "Civic" } };
+    const accord = { ...lookup, id: "lookup-accord", vehicleContext: { year: "2015", make: "Honda", model: "Accord" } };
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([civic, accord]));
+    render(
+      <MemoryRouter initialEntries={["/history"]}>
+        <Routes>
+          <Route path="/history" element={<History />} />
+          <Route path="/result/:id" element={<NavigationLookup />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await userEvent.type(screen.getByLabelText("Search saved scans"), "CIVIC  alternator 2015");
+    expect(screen.getByText("1/2 saved scans")).toBeInTheDocument();
+    expect(screen.queryByText("2015 Honda Accord")).not.toBeInTheDocument();
+    const card = screen.getByRole("link", { name: /Alternator.*2015 Honda Civic/ });
+    await userEvent.click(card);
+    expect(JSON.parse(screen.getByTestId("navigation-lookup").textContent!)).toMatchObject({
+      id: civic.id, frame: civic.frame, vehicleContext: civic.vehicleContext,
+    });
+  });
+
   it("filters saved scans by search, category, review status, and rating", async () => {
     const inspected = { ...lookup, inspection: { ...emptyPartInspection, confirmedPartName: "Generator assembly", partNumber: "ALT-1042", identityEvidence: "Stamped label", inspectorName: "Pat", inspectedAt: "2026-09-20T12:00:00Z" } };
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([inspected, bodyLookup]));

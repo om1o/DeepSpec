@@ -515,6 +515,8 @@ function formatReason(reason: ScanQualityFailureReason) {
 
 function LookupCard({ lookup }: { lookup: Lookup }) {
   const title = lookup.result?.partName ?? (lookup.errorMessage ? "Lookup didn't land" : "Captured frame");
+  const vehicle = lookup.vehicleContext;
+  const vehicleName = [vehicle?.year, vehicle?.make, vehicle?.model].filter(Boolean).join(" ");
   const createdAt = new Date(lookup.createdAt).toLocaleString();
   const status = getStatusLabel(lookup);
   const readiness = getTrainingReadiness(lookup);
@@ -535,6 +537,7 @@ function LookupCard({ lookup }: { lookup: Lookup }) {
           <h2 className="truncate text-base font-extrabold tracking-tight">{title}</h2>
           {lookup.rating ? <span className="shrink-0 text-xs font-bold text-[var(--ds-fg-3)]">{lookup.rating === "up" ? "Helpful" : "Wrong"}</span> : null}
         </div>
+        {vehicleName ? <p className="mt-1 text-sm font-semibold text-[var(--ds-fg-2)]">{vehicleName}</p> : null}
         <p className="mt-1 truncate text-xs font-semibold text-[var(--ds-fg-3)]">{createdAt}</p>
         <p className="mt-3 text-sm font-semibold text-[var(--ds-fg-3)]">{status}</p>
         <p className="mt-2 text-xs font-bold text-[#a7cbd4]">{getIntakeReview(lookup).label}</p>
@@ -593,7 +596,7 @@ function matchesQuery(lookup: Lookup, query: string) {
     return true;
   }
 
-  return normalizeText(
+  const searchableText = normalizeText(
     [
       lookup.result?.partName,
       lookup.trainingLabel,
@@ -618,7 +621,8 @@ function matchesQuery(lookup: Lookup, query: string) {
       ...(lookup.result?.visibleObservations ?? []),
       ...(lookup.result?.concerns ?? []),
     ].join(" "),
-  ).includes(normalizedQuery);
+  );
+  return normalizedQuery.split(" ").every((term) => searchableText.includes(term));
 }
 
 function matchesCategory(lookup: Lookup, categoryFilter: ScanCategory | "all") {

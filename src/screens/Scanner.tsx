@@ -1480,6 +1480,7 @@ export default function Scanner() {
           onGallery={() => galleryInputRef.current?.click()}
           message={cameraError}
           onRetry={retryCamera}
+          onSwitchCamera={handleFlipCamera}
           onSelectCamera={selectCamera}
           selectedCameraId={selectedCameraId}
         />
@@ -1597,6 +1598,7 @@ export default function Scanner() {
         aria-label="Upload photo"
         accept="image/jpeg,image/png,image/webp"
         className="sr-only"
+        hidden={cameraState === "blocked"}
         disabled={isAnalyzing}
         multiple
         onChange={(event) => {
@@ -1615,7 +1617,7 @@ export default function Scanner() {
         requestedEvidence={activeComparisonTarget?.version === 2 ? activeComparisonTarget.requestedEvidence : undefined}
         savedActionLabel={activeComparisonTarget && getLookup(activeComparisonTarget.lookupId) ? activeDraftEnvelope?.target ? "Finish comparison and component link" : "Finish dated comparison" : undefined}
         busy={photoDraftBusy || isAnalyzing} message={captureError ?? photoDraftMessage} onChange={(photos) => void updatePhotoDraft(photos)} onAdd={() => galleryInputRef.current?.click()} onAnalyze={() => void analyzePhotoDraft()} onClose={() => setShowPhotoDraft(false)} onDiscard={() => void updatePhotoDraft(null)} /> : null}
-      {!scanReview && !cropBoxEnabled ? (
+      {cameraState !== "blocked" && !scanReview && !cropBoxEnabled ? (
         <LensBottomBar
           isAnalyzing={isAnalyzing}
           isShutterDisabled={cameraState !== "ready" || isAnalyzing}
@@ -1772,6 +1774,7 @@ function CameraBlocked({
   onGallery,
   onRetry,
   onSelectCamera,
+  onSwitchCamera,
   selectedCameraId,
 }: {
   devices: CameraDevice[];
@@ -1781,6 +1784,7 @@ function CameraBlocked({
   onGallery: () => void;
   onRetry: () => void;
   onSelectCamera: (deviceId: string) => void;
+  onSwitchCamera: () => void;
   selectedCameraId: string;
 }) {
   const denied = /denied|notallowed/i.test(message ?? "");
@@ -1788,8 +1792,8 @@ function CameraBlocked({
   const hasCameraChoices = devices.length > 1;
 
   return (
-    <div className="fixed inset-0 z-30 grid place-items-center bg-[var(--ds-bg)] px-6 text-center">
-      <div className="max-w-sm">
+    <div className="fixed inset-0 z-30 flex flex-col items-center overflow-y-auto bg-[var(--ds-bg)] px-6 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))] text-center">
+      <div className="my-auto w-full max-w-sm shrink-0">
         <div className="mx-auto mb-5 grid size-14 place-items-center rounded-2xl border border-[var(--ds-border)] bg-white/5 text-white/70">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden>
             <rect x="3" y="6.5" width="18" height="12.5" rx="2.5" stroke="currentColor" strokeWidth="1.6" />
@@ -1799,7 +1803,7 @@ function CameraBlocked({
         </div>
         <h1 className="text-2xl font-extrabold tracking-tight">Turn on the camera</h1>
         <p className="mt-3 text-sm leading-6 text-[#A1A1AA]">
-          Deep Spec scans parts through your camera. {denied || waiting ? "Allow camera access for this site, then try again." : "Enable camera access, then try again."}
+          {denied || waiting ? "Allow camera access for this site, then try again." : "You can keep scanning with a photo from your device."}
         </p>
         {message ? <p className="mt-3 text-xs text-white/48">{message}</p> : null}
         {notice ? (
@@ -1837,6 +1841,7 @@ function CameraBlocked({
           <Button variant="ghost" onClick={onRetry}>
             Try camera again
           </Button>
+          {!hasCameraChoices ? <Button variant="ghost" onClick={onSwitchCamera}>Switch camera</Button> : null}
         </div>
       </div>
     </div>

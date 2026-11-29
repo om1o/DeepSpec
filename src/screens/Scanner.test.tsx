@@ -2783,6 +2783,11 @@ describe("Scanner", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: "Turn on the camera" })).toBeInTheDocument();
     expect(screen.getByText(/Allow camera access for this site/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Scan now" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Upload photo")).not.toBeVisible();
+    expect(screen.getByRole("button", { name: "Upload photo", exact: true })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Switch camera" }));
+    expect(switchCamera).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("webcam-preview")).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Try camera again" }));

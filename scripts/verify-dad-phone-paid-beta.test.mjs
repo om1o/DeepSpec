@@ -6,6 +6,7 @@ import {
 } from "./verify-dad-phone-paid-beta.mjs";
 
 const PASSING_WEBSITE_QA = {
+  baseUrl: "https://deepspec-preview.vercel.app",
   failed: [],
   passed: [
     "auth-login",
@@ -54,6 +55,10 @@ describe("classifyWebsiteQa", () => {
     expect(classifyWebsiteQa(PASSING_WEBSITE_QA)).toMatchObject({ ok: true });
   });
 
+  it("rejects a truncated failure list", () => {
+    expect(classifyWebsiteQa({ ...PASSING_WEBSITE_QA, failed: null }).ok).toBe(false);
+  });
+
   it("blocks when a required scenario is missing", () => {
     const result = classifyWebsiteQa({ ...PASSING_WEBSITE_QA, passed: ["auth-login"] });
 
@@ -74,6 +79,17 @@ describe("classifyDadPhonePaidBetaReadiness", () => {
     expect(result.warnings.join("\n")).toContain("Real physical phone scan is still manual evidence");
   });
 
+  it.each([undefined, "bad URL", "http://localhost:3000", "https://other-preview.vercel.app"])(
+    "blocks phone sign-off when website evidence belongs to %s", (baseUrl) => {
+      const result = classifyDadPhonePaidBetaReadiness({
+        publicUrl: PASSING_WEBSITE_QA.baseUrl,
+        websiteQa: classifyWebsiteQa({ ...PASSING_WEBSITE_QA, baseUrl }),
+      });
+      expect(result.ok).toBe(false);
+      expect(result.blockers.join(" ")).toContain("same deployment");
+    },
+  );
+
   it("blocks paid beta without real phone grade", () => {
     const result = classifyDadPhonePaidBetaReadiness({
       billingSandbox: PASSING_BILLING,
@@ -85,6 +101,18 @@ describe("classifyDadPhonePaidBetaReadiness", () => {
 
     expect(result.ok).toBe(false);
     expect(result.blockers.join("\n")).toContain("Real phone QA must be graded");
+  });
+
+  it("rejects an impossible physical score", () => {
+    const result = classifyDadPhonePaidBetaReadiness({
+      billingSandbox: PASSING_BILLING,
+      identifyRelease: PASSING_IDENTIFY,
+      options: { target: "paid-beta" },
+      phoneEvidence: { grade: 11 },
+      publicUrl: PASSING_WEBSITE_QA.baseUrl,
+      websiteQa: classifyWebsiteQa(PASSING_WEBSITE_QA),
+    });
+    expect(result.ok).toBe(false);
   });
 
   it("allows paid beta only when phone, billing, identify, URL, and website QA pass", () => {

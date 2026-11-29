@@ -597,6 +597,17 @@ async function runScannerQualityRetake() {
   }
 }
 
+async function confirmReviewedEngineFixture(activePage, fixturePath) {
+  const review = activePage.getByRole("dialog", { name: "Review inspection photos" });
+  await review.waitFor({ state: "visible" });
+  const photos = review.getByRole("img");
+  const fixtureBase64 = readFileSync(fixturePath).toString("base64");
+  if (await photos.count() !== 1 || !(await photos.first().getAttribute("src"))?.endsWith(`,${fixtureBase64}`)) {
+    throw new QaIssue("environment", "The draft does not contain only the expected QA fixture. No analysis was submitted.");
+  }
+  await review.getByRole("button", { name: "Analyze 1 photo", exact: true }).click();
+}
+
 async function runScannerAiEngine() {
   await requireAuthForProtectedRoute("scanner-ai-engine");
   try {
@@ -618,6 +629,7 @@ async function runScannerAiEngine() {
 
   const uploadStartedAtMs = Date.now();
   await uploadInput.setInputFiles(fixture.path);
+  await confirmReviewedEngineFixture(page, fixture.path);
   const outcome = await waitForScannerAiOutcome(documentStartedAt);
   const analysisMs = Date.now() - uploadStartedAtMs;
   const lastIdentifyResponse = getLastNetworkResponse("/api/identify");
@@ -761,7 +773,7 @@ async function runSavedHistory() {
   await seedSavedScans();
   await gotoPath("/history");
   await expectText(/Saved scans/i, "history heading", "frontend", ["src/screens/History.tsx"]);
-  const headingContrast = await page.getByRole("heading", { name: "Saved scans", exact: true }).evaluate(contrastAgainstMain);
+  const headingContrast = await textContrast(page.getByRole("heading", { name: "Saved scans", exact: true }));
   if (headingContrast < 4.5) throw new QaIssue("frontend", `History heading contrast is only ${headingContrast.toFixed(2)}:1 against the page background.`, { likelyFiles: ["src/screens/History.tsx"], suggestedFix: "Use the page foreground color for the heading while preserving dark text inside white cards." });
   await expectText(/QA Alternator/i, "seeded saved scan", "frontend", ["src/screens/History.tsx", "src/services/storage.ts"]);
 
@@ -772,23 +784,52 @@ async function runSavedHistory() {
   };
 }
 
-function contrastAgainstMain(heading) {
-    const canvas = globalThis.document.createElement("canvas");
-    canvas.width = canvas.height = 1;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    const luminance = (color) => {
-      // Canvas converts CSS colors (including Tailwind's OKLCH) to sRGB bytes.
-      ctx.fillStyle = color;
-      ctx.fillRect(0, 0, 1, 1);
-      const channels = Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3).map((value) => {
-        const channel = value / 255;
-        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-      });
-      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
-    };
-    const foreground = luminance(globalThis.getComputedStyle(heading).color);
-    const background = luminance(globalThis.getComputedStyle(heading.closest("main")).backgroundColor);
-    return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+async function textContrast(locator) {
+  // Let the browser composite foreground alpha, ancestor opacity and gradients.
+  const marker = "data-qa-contrast-sample";
+  await locator.evaluate((element, name) => element.setAttribute(name, ""), marker);
+  const target = `[${marker}]`;
+  const hideGlyphs = `${target} { -webkit-text-fill-color: transparent !important; text-shadow: none !important; }`;
+  try {
+    const backdrop = await locator.screenshot({ style: hideGlyphs });
+    const foreground = await locator.screenshot({ style: `${hideGlyphs}
+      ${target} { position: relative !important; }
+      ${target}::after { content: ""; position: absolute; inset: 0; background: currentColor !important; }` });
+    return await locator.evaluate(async (_, samples) => {
+      async function pixels(png) {
+        const image = new globalThis.Image();
+        image.src = `data:image/png;base64,${png}`;
+        await image.decode();
+        const canvas = globalThis.document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(image, 0, 0);
+        return ctx.getImageData(0, 0, image.width, image.height);
+      }
+      const [bg, fg] = await Promise.all(samples.map(pixels));
+      if (bg.width !== fg.width || bg.height !== fg.height) throw new Error("Text bounds changed during contrast measurement.");
+      const channel = (byte) => {
+        const value = byte / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      };
+      const luminance = (data, i) => 0.2126 * channel(data[i]) + 0.7152 * channel(data[i + 1]) + 0.0722 * channel(data[i + 2]);
+      let minimum = Infinity;
+      // Rounded screenshot bounds can include fractional edge pixels outside the element.
+      if (bg.width < 3 || bg.height < 3) throw new Error("Text sample has no interior pixels.");
+      for (let y = 1; y < bg.height - 1; y++) {
+        for (let x = 1; x < bg.width - 1; x++) {
+          const i = (y * bg.width + x) * 4;
+          const first = luminance(fg.data, i);
+          const second = luminance(bg.data, i);
+          minimum = Math.min(minimum, (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05));
+        }
+      }
+      return minimum;
+    }, [backdrop.toString("base64"), foreground.toString("base64")]);
+  } finally {
+    await locator.evaluate((element, name) => element.removeAttribute(name), marker);
+  }
 }
 
 async function runResultDetail() {
@@ -1066,7 +1107,7 @@ async function runResultChat() {
   await page.getByTestId("chat-focus-target").waitFor({ state: "visible" });
   await page.getByRole("button", { name: /Function/ }).click();
   await page.getByRole("button", { name: "Ask about this", exact: true }).click();
-  await page.getByLabel(/Ask a follow-up question/i).waitFor({ state: "focused" });
+  await page.getByLabel(/Ask a follow-up question/i).and(page.locator(":focus")).waitFor({ state: "visible" });
   const draft = await page.getByLabel(/Ask a follow-up question/i).inputValue();
   if (!/What does this QA Alternator do/i.test(draft)) {
     throw new QaIssue("frontend", "The selected evidence section did not create its linked chat draft.", {
@@ -1153,13 +1194,39 @@ async function runCheckout() {
 async function runAccountEntitlements() {
   await requireAuthForProtectedRoute("account-entitlements");
   await seedSavedScans();
-  await gotoPath("/account");
+  const entitlementResponse = page.waitForResponse((response) =>
+    new URL(response.url()).origin === new URL(baseUrl).origin
+    && new URL(response.url()).pathname === "/api/account-entitlement"
+    && response.request().method() === "GET", { timeout: 15_000 });
+  const [, response] = await Promise.all([gotoPath("/account"), entitlementResponse]);
   await expectText(/Your DeepSpec access/i, "account heading", "frontend", ["src/screens/Account.tsx"]);
-  await expectText(/Free preview/i, "default entitlement", "frontend", ["src/screens/Account.tsx", "src/services/revenue.ts"]);
-  await expectText(/Paid (?:access|scans) stay(?:s)? locked until verified/i, "unverified paid access stays locked", "frontend", ["src/screens/Account.tsx"]);
+  const body = await response.json().catch(() => null);
+  if (!response.ok()) {
+    if (body?.error?.code === "not_configured") {
+      await expectText(/Status: Access unavailable/i, "unavailable account access", "frontend", ["src/screens/Account.tsx"]);
+      throw new QaIssue("missing_env", "Account access failed closed. Server entitlement verification is not configured.");
+    }
+    throw new QaIssue("backend", `Account entitlement verification returned HTTP ${response.status()}.`, {
+      likelyFiles: ["server/billing.shared.ts"],
+    });
+  }
+  if (!body?.entitlement?.status) throw new QaIssue("backend", "Account entitlement response omitted the account status.");
+  if (body.entitlement.status !== "free") {
+    throw new QaIssue("environment", "This free-preview QA check needs a verified free account.");
+  }
+  const { scanAllowance, scansUsed } = body.entitlement;
+  if (!Number.isSafeInteger(scanAllowance) || scanAllowance < 0 || !Number.isSafeInteger(scansUsed) || scansUsed < 0) {
+    throw new QaIssue("backend", "Free entitlement response omitted valid usage counts.", { likelyFiles: ["server/billing.shared.ts"] });
+  }
+  await expectText(/Free preview/i, "verified free plan", "frontend", ["src/screens/Account.tsx"]);
+  await expectText(/server verified this account and its free-scan usage/i, "verified account usage", "frontend", ["src/screens/Account.tsx"]);
+  for (const [label, value] of [["Scans used", scansUsed], ["Remaining", Math.max(0, scanAllowance - scansUsed)]]) {
+    const metric = page.getByText(label, { exact: true }).locator("..");
+    await metric.getByText(String(value), { exact: true }).waitFor({ state: "visible" });
+  }
 
   return {
-    details: "Account entitlements rendered the free preview state and fail-closed paid-access copy.",
+    details: "Account displayed the verified free plan, usage and remaining scans returned for its session.",
     likelyFiles: ["src/screens/Account.tsx", "src/services/revenue.ts"],
     status: "pass",
   };
@@ -1172,8 +1239,8 @@ async function runShopOnboarding() {
   await expectText(/Work queue/i, "shop queue heading", "frontend", ["src/screens/Shop.tsx"]);
   await expectText(/QA alternator RO/i, "seeded shop job", "frontend", ["src/screens/Shop.tsx", "src/services/shop.ts"]);
   await expectText(/Accuracy feedback/i, "shop accuracy dashboard", "frontend", ["src/screens/Shop.tsx"]);
-  const headingContrast = await page.getByRole("heading", { name: "Work queue", exact: true }).evaluate(contrastAgainstMain);
-  const organizationContrast = await page.getByText("QA Repair Shop", { exact: true }).evaluate(contrastAgainstMain);
+  const headingContrast = await textContrast(page.getByRole("heading", { name: "Work queue", exact: true }));
+  const organizationContrast = await textContrast(page.getByText("QA Repair Shop", { exact: true }));
   if (headingContrast < 4.5 || organizationContrast < 4.5) throw new QaIssue("frontend", `Shop heading/organization contrast is ${headingContrast.toFixed(2)}:1 / ${organizationContrast.toFixed(2)}:1 against the page background.`, { likelyFiles: ["src/screens/Shop.tsx"], suggestedFix: "Use page foreground colors outside the white cards." });
 
   return {
@@ -1188,9 +1255,9 @@ async function runCreateJob() {
   await gotoPath("/shop/new");
   await page.getByLabel(/Job title/i).fill("QA starter complaint");
   await page.getByLabel(/Technician/i).fill("QA Tech");
-  await page.getByLabel(/^Year/i).fill("2016");
-  await page.getByLabel(/Make/i).fill("Honda");
-  await page.getByLabel(/Model/i).fill("Civic");
+  await page.getByRole("textbox", { name: "Year", exact: true }).fill("2016");
+  await page.getByRole("textbox", { name: "Make", exact: true }).fill("Honda");
+  await page.getByRole("textbox", { name: "Model", exact: true }).fill("Civic");
   await page.getByLabel(/Symptom/i).fill("No crank after sitting overnight.");
   await clickByRole("button", /Start scan/i, "start shop scan");
   await page.waitForURL((url) => url.pathname === "/scan" && url.searchParams.has("jobId"), { timeout: 10_000 });
@@ -1221,7 +1288,7 @@ async function runJobResultCorrection() {
   await requireAuthForProtectedRoute("job-result-correction");
   await seedShopData();
   await gotoPath("/result/qa-alternator-1");
-  await expectText(/Best match/i, "simple result heading", "frontend", ["src/screens/Result.tsx"]);
+  await page.getByRole("heading", { level: 2, name: "QA Alternator", exact: true }).waitFor({ state: "visible" });
   await clickByRole("button", /Why or why not/i, "open scan feedback");
   const correction = "QA correction: verify the connector before identifying this alternator.";
   await page.getByLabel("Why or why not", { exact: true }).fill(correction);
@@ -1257,7 +1324,7 @@ async function runSecondAngleRefinement() {
   await requireAuthForProtectedRoute("second-angle-refinement");
   await seedShopData();
   await gotoPath("/result/qa-alternator-1");
-  await expectText(/Best match/i, "simple result answer", "frontend", ["src/screens/Result.tsx"]);
+  await page.getByRole("heading", { level: 2, name: "QA Alternator", exact: true }).waitFor({ state: "visible" });
   const text = await getBodyText();
   if (/Add second angle|Capture another angle|More evidence/i.test(text)) {
     throw new Error("Default result still exposes second-angle guidance.");
@@ -1288,10 +1355,21 @@ async function runCustomerReportExport() {
   await requireAuthForProtectedRoute("customer-report-export");
   await seedShopData();
   await gotoPath(`/shop/jobs/${QA_SHOP_JOB_ID}`);
-  await expectText(/Export report/i, "customer report export control", "frontend", ["src/screens/ShopJob.tsx", "src/services/shop.ts"]);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Quick text summary", exact: true }).click(),
+  ]);
+  const reportPath = join(artifactDir, "customer-job-summary.txt");
+  await download.saveAs(reportPath);
+  const report = readFileSync(reportPath, "utf8");
+  if (!report.split(/\r?\n/).includes("Job: QA alternator RO") || !report.includes("QA Alternator")) {
+    throw new QaIssue("frontend", "Downloaded summary did not contain the seeded job and scan.", {
+      likelyFiles: ["src/screens/ShopJob.tsx", "src/services/shop.ts"],
+    });
+  }
 
   return {
-    details: "Shop job exposed customer report export without creating a public link.",
+    details: "Downloaded the seeded job’s quick text summary and checked its job and scan.",
     likelyFiles: ["src/screens/ShopJob.tsx", "src/services/shop.ts"],
     status: "pass",
   };
@@ -1351,6 +1429,7 @@ async function runApiCloudHealth() {
   const chatStatus = await getStatus(`${baseUrl}/api/chat`);
   const checkoutStatus = await getStatus(`${baseUrl}/api/billing-checkout`);
   const portalStatus = await getStatus(`${baseUrl}/api/billing-portal`);
+  const vehicleStatus = await getStatus(`${baseUrl}/api/vehicle-reference`);
 
   if (identifyStatus !== 405) {
     failures.push(`/api/identify returned HTTP ${identifyStatus}; expected 405 for safe GET.`);
@@ -1366,6 +1445,10 @@ async function runApiCloudHealth() {
 
   if (portalStatus !== 405) {
     failures.push(`/api/billing-portal returned HTTP ${portalStatus}; expected 405 for safe GET.`);
+  }
+
+  if (vehicleStatus !== 405) {
+    failures.push(`/api/vehicle-reference returned HTTP ${vehicleStatus}; expected 405 for safe GET.`);
   }
 
   const supabaseUrl = process.env.VITE_SUPABASE_URL?.trim();
