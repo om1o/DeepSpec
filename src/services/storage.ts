@@ -1,3 +1,4 @@
+import { MAX_SCENE_COMPONENTS, normalizePartRectangle } from "../lib/selectedPart";
 import type { CandidateMatch, CandidatePart, CapturedFrame, ChatMessage, Confidence, CustomerVisibleReport, EvidenceRegion, FitmentConfidence, IdentificationResult, IdentifyModelRun, IdentifyProvider, Lookup, PartMeasurement, PossibleVehicleContext, Rating, ScanAnalysisSource, ScanAnalysisState, ScanCaptureMode, ScanCategory, SceneObject, ScanProvenance, ScanQualityFailureReason, ScanQualitySnapshot, ShopReviewStatus, ShopVehicleContext, SourceLink, TrainingStatus, VisualFocusBox, VisualFocusMode } from "../types";
 
 import type { PartInspectionDraft } from "../types";
@@ -1158,9 +1159,10 @@ function normalizeSceneObjects(value: unknown): SceneObject[] {
         : "unknown",
       regionLabel: typeof entry.regionLabel === "string" ? cleanText(entry.regionLabel, 40) : "Scanned area",
       primary: entry.primary === true,
+      rectangle: normalizePartRectangle(entry.rectangle),
     }))
     .filter((entry) => entry.name)
-    .slice(0, 8);
+    .slice(0, MAX_SCENE_COMPONENTS);
 }
 
 function normalizeSourceLinks(value: unknown): SourceLink[] {

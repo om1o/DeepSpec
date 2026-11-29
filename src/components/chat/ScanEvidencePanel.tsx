@@ -25,10 +25,12 @@ export function ScanEvidencePanel({ lookup, onDraftQuestion }: ScanEvidencePanel
   const result = lookup.result;
   const items = useMemo(() => result ? buildEvidenceItems(result) : [], [result]);
   const [selectedId, setSelectedId] = useState<EvidenceItem["id"]>("identity");
-  const [selectedPhotoId, setSelectedPhotoId] = useState<string>();
+  const [viewedPhotoId, setSelectedPhotoId] = useState<string>();
+  const cropPhotoId = lookup.photos?.find((photo) => photo.id === lookup.selectedPart?.cropPhotoId)?.id;
+  const selectedPhotoId = viewedPhotoId ?? cropPhotoId;
   const selectedPhoto = lookup.photos?.find((photo) => photo.id === selectedPhotoId);
   const selected = items.find((item) => item.id === selectedId) ?? items[0];
-  const trustedFocus = !selectedPhoto || selectedPhoto.id === lookup.photos?.[0]?.id
+  const trustedFocus = !selectedPhoto || selectedPhoto.id === (lookup.selectedPart?.photoId ?? lookup.photos?.[0]?.id)
     ? lookup.selectedPart?.rectangle ?? getTrustedFocusBox(lookup.focusBox) : null;
   const partName = result?.partName ?? "Captured frame";
   const modelRun = result?.modelRun;
@@ -60,7 +62,7 @@ export function ScanEvidencePanel({ lookup, onDraftQuestion }: ScanEvidencePanel
             <span>{partName}</span>
           </button>
         ) : (
-          <p className="ds-evidence-geometry-note">Photo context only. No locked target geometry was saved.</p>
+          <p className="ds-evidence-geometry-note">{selectedPhotoId && selectedPhotoId === cropPhotoId ? "Selected part close-up" : "Photo context only. No locked target geometry was saved."}</p>
         )}
       </div>
 

@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { BrandLockup } from "../components/BrandLockup";
 import Button from "../components/ui/Button";
 import ScanThumb from "../components/ui/ScanThumb";
@@ -13,12 +13,15 @@ import { getTrainingReadiness } from "../services/trainingReadiness";
 import { getLocalDateStamp } from "../lib/utils";
 import { withLatestInspection } from "../lib/partInspection";
 import { mergeCloudLookup } from "../lib/lookupMerge";
+import { safeChatContent, withSafeGuidance } from "../lib/safetyGuidance";
 import { getIntakeReview } from "../lib/intakeReview";
 import { getAccountScope, isAccountScopeCurrent, withAccountRouteState } from "../lib/accountScope";
 import { SCAN_CATEGORIES, type Lookup, type Rating, type ScanCategory, type TrainingStatus } from "../types";
 
 export default function History() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const chatsOnly = searchParams.get("view") === "chats";
   const cloudSyncEnabled = isCloudSyncEnabled();
   const [mountedScope] = useState(getAccountScope);
   // The on-device cap counts what this device stores, not the merged list that also holds cloud scans.
@@ -31,6 +34,10 @@ export default function History() {
   const cloudHistoryRequest = useRef(0);
   const isMounted = useRef(false);
   const lookups = useMemo(() => mergeLookups(deviceLookups, cloudLookups), [deviceLookups, cloudLookups]);
+  const folderLookups = useMemo(() => chatsOnly
+    ? lookups.filter((lookup) => lookup.result && lookup.chatHistory.length).sort((left, right) =>
+        getTimestamp(right.chatHistory[right.chatHistory.length - 1].timestamp) - getTimestamp(left.chatHistory[left.chatHistory.length - 1].timestamp))
+    : lookups, [chatsOnly, lookups]);
   const retryPending = useRef(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [storageMessage, setStorageMessage] = useState<string | null>(null);
@@ -157,14 +164,14 @@ export default function History() {
   }
   const filteredLookups = useMemo(
     () =>
-      lookups.filter(
+      folderLookups.filter(
         (lookup) =>
           matchesQuery(lookup, query) &&
           matchesCategory(lookup, categoryFilter) &&
           matchesReviewStatus(lookup, reviewFilter) &&
           matchesRating(lookup, ratingFilter),
       ).filter((lookup) => !unresolvedOnly || getIntakeReview(lookup).status === "unresolved"),
-    [categoryFilter, lookups, query, ratingFilter, reviewFilter, unresolvedOnly],
+    [categoryFilter, folderLookups, query, ratingFilter, reviewFilter, unresolvedOnly],
   );
 
   return (
@@ -173,9 +180,11 @@ export default function History() {
         <header className="ds-history-header">
           <div className="min-w-0">
             <BrandLockup />
-            <p className="ds-eyebrow mt-7">YOUR PARTS LIBRARY</p>
-            <h1 className="mt-2 text-3xl font-bold tracking-tight text-[var(--ds-fg-1)]">Saved scans</h1>
-            <p className="mt-2 text-sm leading-6 text-[var(--ds-fg-3)]">A place for every capture, correction, and inspection.</p>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight text-[var(--ds-fg-1)]">{chatsOnly ? "Saved chats" : "Saved scans"}</h1>
+            <nav aria-label="Library folders" className="mt-3 flex gap-4 text-sm font-bold">
+              <Link to="/history" aria-current={!chatsOnly ? "page" : undefined} className="py-2 aria-[current=page]:underline">All scans</Link>
+              <Link to="/history?view=chats" aria-current={chatsOnly ? "page" : undefined} className="py-2 aria-[current=page]:underline">Chats</Link>
+            </nav>
           </div>
           <nav className="ds-history-nav" aria-label="Saved scans navigation">
             <button
@@ -269,11 +278,11 @@ export default function History() {
         {lookups.length > 0 ? (
           <section className="mt-5 rounded-[24px] border border-[var(--ds-border)] bg-[var(--ds-elevated)] p-4 shadow-sm">
             <label className="block">
-              <span className="sr-only">Search saved scans</span>
+              <span className="sr-only">{chatsOnly ? "Search chats" : "Search saved scans"}</span>
               <input
                 className="w-full rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-elevated)] px-3 py-2 text-sm font-semibold text-[var(--ds-fg-1)] outline-none placeholder:text-slate-400 focus:border-[var(--ds-accent)]"
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search saved scans"
+                placeholder={chatsOnly ? "Search by part, question, or reply" : "Search saved scans"}
                 value={query}
               />
             </label>
@@ -309,7 +318,7 @@ export default function History() {
             </div>
             <div className="mt-3 flex items-center justify-between gap-3">
               <p className="text-xs font-bold text-[var(--ds-fg-3)]">
-                {filteredLookups.length}/{lookups.length} saved scans
+                {filteredLookups.length}/{folderLookups.length} {chatsOnly ? "chats" : "saved scans"}
               </p>
               <Button type="button" onClick={() => exportLookups(lookups)}>
                 Export JSON
@@ -327,9 +336,9 @@ export default function History() {
           <div className="mt-6 space-y-3">
             {filteredLookups.map((lookup) => (
               <div key={lookup.id}>
-                <LookupCard lookup={lookup} />
+                {chatsOnly ? <ConversationCard lookup={lookup} /> : <LookupCard lookup={lookup} />}
                 <p className="mt-2 px-3 text-xs font-semibold text-[var(--ds-fg-3)]">{cloudSaveLabel(deviceLookups.find((local) => local.id === lookup.id), cloudSyncEnabled)}</p>
-                {deviceLookups.some((local) => local.id === lookup.id) ? (
+                {!chatsOnly && deviceLookups.some((local) => local.id === lookup.id) ? (
                   <div className="flex flex-wrap gap-2">
                     {cloudSyncEnabled && (lookup.frame.imageBase64.startsWith("data:") || lookup.inspection) ? (
                       <button type="button" disabled={retryingId !== null} className="mt-2 px-3 py-2 text-xs font-semibold text-[var(--ds-fg-3)] underline disabled:opacity-50" aria-label={`Save ${lookup.result?.partName ?? "scan"} to cloud`} onClick={() => void retryCloudSave(lookup.id)}>{retryingId === lookup.id ? "Saving…" : !lookup.frame.imageBase64.startsWith("data:") ? "Save inspection to cloud" : "Save to cloud"}</button>
@@ -342,8 +351,8 @@ export default function History() {
           </div>
         ) : lookups.length > 0 ? (
           <section className="ds-history-empty">
-            <p className="text-sm font-bold">No scans match</p>
-            <p className="mt-2 text-sm leading-6 text-[var(--ds-fg-3)]">Clear the filters to see every saved scan.</p>
+            <p className="text-sm font-bold">{chatsOnly ? folderLookups.length ? "No chats match" : "No saved chats yet" : "No scans match"}</p>
+            <p className="mt-2 text-sm leading-6 text-[var(--ds-fg-3)]">{chatsOnly && !folderLookups.length ? "Ask a question from a saved part to start its conversation." : "Clear the filters to see every saved scan."}</p>
           </section>
         ) : cloudHistoryState === "ready" && deviceRead.ok ? (
           <section className="ds-history-empty">
@@ -513,6 +522,23 @@ function formatReason(reason: ScanQualityFailureReason) {
   return reason.replaceAll("_", " ");
 }
 
+function ConversationCard({ lookup }: { lookup: Lookup }) {
+  const message = lookup.chatHistory[lookup.chatHistory.length - 1];
+  const partName = lookup.result?.partName ?? "Saved scan";
+  const crop = lookup.photos?.find((photo) => photo.id === lookup.selectedPart?.cropPhotoId);
+  const preview = message.role === "assistant" && lookup.result && withSafeGuidance(lookup.result).isSafetyCritical
+    ? safeChatContent(message.content) : message.content;
+  return (
+    <Link to={`/result/${lookup.id}/chat`} aria-label={`Continue chat about ${partName}`} className="flex items-center gap-3 rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-elevated)] p-3">
+      <ScanThumb alt="" src={crop?.imageBase64 ?? lookup.frame.imageBase64} className="size-16 shrink-0 rounded-xl object-cover" />
+      <div className="min-w-0">
+        <h2 className="font-bold">{partName}</h2>
+        <p className="mt-1 line-clamp-2 text-sm text-[var(--ds-fg-2)]">{preview}</p>
+      </div>
+    </Link>
+  );
+}
+
 function LookupCard({ lookup }: { lookup: Lookup }) {
   const title = lookup.result?.partName ?? (lookup.errorMessage ? "Lookup didn't land" : "Captured frame");
   const vehicle = lookup.vehicleContext;
@@ -618,6 +644,7 @@ function matchesQuery(lookup: Lookup, query: string) {
       lookup.vehicleContext?.vin,
       lookup.vehicleContext?.year,
       lookup.result?.whatItDoes,
+      ...lookup.chatHistory.map((message) => message.content),
       ...(lookup.result?.visibleObservations ?? []),
       ...(lookup.result?.concerns ?? []),
     ].join(" "),

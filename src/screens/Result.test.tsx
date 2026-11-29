@@ -857,6 +857,48 @@ describe("Result", () => {
     expect(identify).toHaveBeenCalledTimes(1);
   });
 
+  it("opens a suggested area from a legacy scene without writing a correction against an unsaved index", async () => {
+    const local = makeLookup({ result: { ...successfulScan.result!, sceneObjects: [
+      { primary: false, name: "Starter motor", category: "electrical", regionLabel: "lower right" },
+      { primary: false, name: "Unplaced part", category: "engine", regionLabel: "unknown" },
+    ] } });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    renderResult(null, `/result/${local.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Select Starter motor" }));
+    expect(screen.getByRole("region", { name: "Selected part details" })).toHaveTextContent("Starter motor");
+    expect(screen.queryByRole("button", { name: "Select Unplaced part" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Correct area" })).toBeNull();
+    expect(getLookup(local.id)?.isolatedObjects).toBeUndefined();
+  });
+
+  it("opens the selected component as a separate saved conversation and resumes it without a second analysis", async () => {
+    const box = { x: 0.05, y: 0.1, width: 0.3, height: 0.4, confidence: 0.8 };
+    const local = makeLookup({ isolatedObjects: [
+      { name: "Alternator", category: "electrical", primary: true, focusBox: box, isolatedImageBase64: "" },
+      { name: "Bracket", category: "engine", primary: false, focusBox: { ...box, x: 0.6 }, focusMode: "mask", isolatedImageBase64: "data:image/png;base64,YQ==" },
+    ] });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    const identify = vi.spyOn(aiService, "identifyCapturedFrame").mockResolvedValue({ ...successfulScan.result!, partName: "Mounting bracket" });
+    const open = async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "Select Bracket" }));
+      const card = screen.getByRole("region", { name: "Selected part details" });
+      expect(within(card).getByRole("img", { name: "Item view for Bracket" })).toHaveAttribute("src", "data:image/png;base64,YQ==");
+      await userEvent.click(within(card).getByRole("button", { name: "Open part chat" }));
+      await screen.findByRole("heading", { name: "Mounting bracket" });
+    };
+    const first = renderResult(null, `/result/${local.id}`);
+    await open();
+    const child = getLookups().find(item => item.id !== local.id)!;
+    expect(child.selectedPart?.rectangle.x).toBe(0.6);
+    expect(child.photos?.[1].imageBase64).toBe("data:image/png;base64,YQ==");
+    expect(getLookup(local.id)?.result?.partName).toBe("Alternator");
+    first.unmount();
+    renderResult(null, `/result/${local.id}`);
+    await open();
+    expect(identify).toHaveBeenCalledTimes(1);
+    expect(getLookups()).toHaveLength(2);
+  });
+
   it("saves an unsaved result before opening chat", async () => {
     render(
       <MemoryRouter
@@ -1286,7 +1328,7 @@ describe("Result", () => {
     expect(fetchSpy).toHaveBeenCalledWith(cloudFrame.imageBase64, { signal: expect.any(AbortSignal), credentials: "omit" });
     expect(identifySpy).toHaveBeenCalledWith({ ...cloudFrame, imageBase64: `data:image/png;base64,${png}` }, undefined, undefined, { vehicleContext, photos: failedLookup.photos });
     expect(screen.getByTestId("result-focus-frame")).toHaveAttribute("data-focus-mode", "crop");
-    expect(screen.getByTestId("focused-part-window")).toHaveStyle({ left: "10%", top: "20%" });
+    expect(screen.getByRole("button", { name: "Select Alternator" })).toHaveStyle({ left: "10%", top: "20%" });
     await userEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
     expect(getLookups()).toHaveLength(1);
     expect(getLookup(failedLookup.id)).toMatchObject({
@@ -1482,7 +1524,7 @@ describe("Result", () => {
 });
 
 function renderResult(state: (ScanAnalysisState & { savedLookup?: Lookup }) | null, path = "/result") {
-  render(
+  return render(
     <MemoryRouter
       initialEntries={[
         {

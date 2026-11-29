@@ -1,3 +1,4 @@
+import { MAX_SCENE_COMPONENTS, normalizePartRectangle } from "../lib/selectedPart";
 import { getAccountScope, isAccountScopeCurrent } from "../lib/accountScope";
 import { CLOUD_SYNC_DISABLED_MESSAGE, isCloudSyncEnabled } from "./cloudSyncPolicy";
 import { getAuthClient, isSupabaseAuthConfigured } from "./auth";
@@ -595,9 +596,10 @@ function parseSceneObjects(value: unknown): SceneObject[] {
       category: isString(item.category) && item.category.trim() ? item.category.trim().slice(0, 40) : "unknown",
       regionLabel: isString(item.regionLabel) ? item.regionLabel.trim().slice(0, 40) : "Scanned area",
       primary: item.primary === true,
+      rectangle: normalizePartRectangle(item.rectangle),
     }))
     .filter((item) => Boolean(item.name))
-    .slice(0, 8);
+    .slice(0, MAX_SCENE_COMPONENTS);
 }
 
 function parseCustomerVisibleReport(value: unknown): CustomerVisibleReport | undefined {

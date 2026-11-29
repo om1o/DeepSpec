@@ -263,6 +263,15 @@ describe("IsolatedPartView", () => {
     expect(screen.getByText("Wall poster")).toBeInTheDocument();
   });
 
+  it("selects overlapping areas by name or by tapping their labels", async () => {
+    const objects = Array.from({ length: 6 }, (_, i) => ({ ...sceneObjects[0], name: `Engine part ${i + 1}`, primary: i === 0 }));
+    render(<IsolatedPartView variant="result" frameBase64={frame} focusMode="crop" label="Engine" objects={objects} />);
+    await userEvent.click(screen.getByRole("button", { name: "Focus Engine part 3" }));
+    expect(screen.getByTestId("lens-focused-label")).toHaveTextContent("Engine part 3");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Choose a part" }), "5");
+    expect(screen.getByTestId("lens-focused-label")).toHaveTextContent("Engine part 6");
+  });
+
   it("promotes an object to the isolated treatment on tap (its label replaces the overview labels)", async () => {
     render(<IsolatedPartView variant="scanner" frameBase64={frame} focusMode="mask" label="Xbox Controller" objects={sceneObjects} />);
     expect(screen.getAllByTestId("lens-label")).toHaveLength(2);

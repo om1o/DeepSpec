@@ -287,18 +287,25 @@ function ChatConversation({ id }: { id: string | undefined }) {
   async function syncConversation(savedLookup: Lookup) {
     if (!cloudSyncEnabled || !isCurrentConversation() || isCloudSyncing) return;
     setIsCloudSyncing(true);
-    const result = await syncLookupChatToCloud(savedLookup);
-    if (!isCurrentConversation()) return;
-    setIsCloudSyncing(false);
-    if (result.ok) {
-      setCloudSyncPending(false);
-      setError((current) => errorCode === "cloud_sync" ? null : current);
-      setErrorCode((current) => current === "cloud_sync" ? null : current);
-      return;
+    try {
+      const result = await syncLookupChatToCloud(savedLookup);
+      if (!isCurrentConversation()) return;
+      setCloudSyncPending(!result.ok);
+      if (result.ok) {
+        setError((current) => errorCode === "cloud_sync" ? null : current);
+        setErrorCode((current) => current === "cloud_sync" ? null : current);
+      } else {
+        setError(result.message);
+        setErrorCode("cloud_sync");
+      }
+    } catch {
+      if (!isCurrentConversation()) return;
+      setCloudSyncPending(true);
+      setError("Cloud save was interrupted. Your conversation is saved on this device.");
+      setErrorCode("cloud_sync");
+    } finally {
+      if (isCurrentConversation()) setIsCloudSyncing(false);
     }
-    setCloudSyncPending(true);
-    setError(result.message);
-    setErrorCode("cloud_sync");
   }
 
   async function handleRetryCloudSync() {
@@ -366,6 +373,12 @@ function ChatConversation({ id }: { id: string | undefined }) {
   const canRetryLastQuestion = Boolean(error && errorCode !== "feature_disabled" && errorCode !== "rate_limited" && errorCode !== "response_blocked" && !pendingExchange && (pendingQuestion || lastUnansweredUserMessage) && canChat && !isSending);
   const visibleMessages = [...lookup.chatHistory, ...(pendingExchange ?? []).filter((message) => !lookup.chatHistory.some((saved) => saved.id === message.id))];
 
+  const partName = lookup.result?.partName ?? "";
+  const videoQuery = [lookup.vehicleContext?.year, lookup.vehicleContext?.make, lookup.vehicleContext?.model, partName].filter(Boolean).join(" ");
+  const learningVideo = [
+    { matches: /\balternator\b/i, title: "How an Alternator Works", publisher: "RealPars", url: "https://www.youtube.com/watch?v=QXlOSRjJT8g" },
+    { matches: /\b(spark plugs?|ignition coils?)\b/i, title: "The Ignition System Overview", publisher: "NGK Spark Plugs USA", url: "https://www.youtube.com/watch?v=RqMJsB8QWKo" },
+  ].find((video) => video.matches.test(partName));
   const inputDisabled = !canChat || isSending || isCloudSyncing || isChatDisabled || Boolean(pendingExchange);
 
   return (
@@ -375,12 +388,12 @@ function ChatConversation({ id }: { id: string | undefined }) {
           <div>
             <BrandLockup />
             <div className="ds-chat-heading">
-              <p className="ds-eyebrow">PHOTO-BACKED AI WORKSPACE</p>
+              <p className="ds-eyebrow">{lookup.result?.partName ?? "Saved scan"}</p>
               <h1 className="text-2xl font-bold tracking-tight">Ask DeepSpec</h1>
             </div>
           </div>
           <nav className="flex items-center gap-3" aria-label="Scan navigation">
-            <Link to="/history" className="ds-chat-saved-link">Saved scans</Link>
+            <Link to="/history?view=chats" className="ds-chat-saved-link">Chats</Link>
             <Link to={`/result/${lookup.id}`} className="ds-workbench-back">Back</Link>
           </nav>
         </header>
@@ -471,25 +484,33 @@ function ChatConversation({ id }: { id: string | undefined }) {
               </label>
               <div className="ds-chat-compose-actions">
                 <label className="ds-chat-research-toggle">
-                  <input type="checkbox" checked={research} onChange={(event) => setResearch(event.target.checked)} disabled={inputDisabled} />
+                  <input type="checkbox" checked={research} onChange={(event) => setResearch(event.target.checked)} disabled={isSending} />
                   Research web and video sources
                 </label>
                 <span className="ds-chat-counter">{question.length}/500</span>
                 <Button disabled={inputDisabled || !question.trim()} type="submit">Send</Button>
               </div>
               {research ? (
-                <label className="ds-chat-reference-label">
-                  Reference URL (optional)
-                  <input
-                    className="ds-chat-reference-input"
-                    type="url"
-                    maxLength={2048}
-                    disabled={inputDisabled}
-                    value={sourceUrl}
-                    onChange={(event) => setSourceUrl(event.target.value)}
-                    placeholder="Paste a YouTube video or reference link"
-                  />
-                </label>
+                <div>
+                  {learningVideo ? (
+                    <a className="block py-2 text-sm font-bold underline" href={learningVideo.url} target="_blank" rel="noopener noreferrer">
+                      Background video · {learningVideo.title} ({learningVideo.publisher})
+                    </a>
+                  ) : null}
+                  <a className="inline-block py-2 text-sm font-bold underline" href={`https://www.youtube.com/results?search_query=${encodeURIComponent(videoQuery)}`} target="_blank" rel="noopener noreferrer">Search YouTube for this part</a>
+                  <label className="ds-chat-reference-label">
+                    Reference URL (optional)
+                    <input
+                      className="ds-chat-reference-input"
+                      type="url"
+                      maxLength={2048}
+                      disabled={inputDisabled}
+                      value={sourceUrl}
+                      onChange={(event) => setSourceUrl(event.target.value)}
+                      placeholder="Paste a YouTube video or reference link"
+                    />
+                  </label>
+                </div>
               ) : null}
             </form>
           </section>

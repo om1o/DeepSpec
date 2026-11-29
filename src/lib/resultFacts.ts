@@ -1,3 +1,4 @@
+import { MAX_SCENE_COMPONENTS, normalizePartRectangle } from "./selectedPart";
 import { SCAN_CATEGORIES } from "../types";
 import type { IdentificationResult, SceneObject, VisualFocusBox } from "../types";
 import type { SimpleResultSummary } from "./simpleResultSummary";
@@ -154,15 +155,20 @@ export type SceneChip = {
   box: VisualFocusBox;
 };
 
+export function sceneObjectBox(object: SceneObject): VisualFocusBox | null {
+  const rectangle = normalizePartRectangle(object.rectangle);
+  return rectangle ? { ...rectangle, confidence: 0.5 } : regionLabelToBox(object.regionLabel);
+}
+
 /** Secondary objects that have a placeable region, for labelling on the image (capped). */
 export function getSceneChips(result: IdentificationResult): SceneChip[] {
   return getSecondarySceneObjects(result)
     .map((object) => {
-      const box = regionLabelToBox(object.regionLabel);
+      const box = sceneObjectBox(object);
       return box ? { object, box } : null;
     })
     .filter((chip): chip is SceneChip => Boolean(chip))
-    .slice(0, 4);
+    .slice(0, MAX_SCENE_COMPONENTS);
 }
 
 export type DerivedIssue = {

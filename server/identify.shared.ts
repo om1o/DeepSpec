@@ -1,4 +1,5 @@
-import { CONDITION_ASSESSMENT_PROMPT, PHOTO_REVIEW_PROMPT, IDENTIFY_PROMPT, IDENTIFY_PROMPT_VERSION, IDENTIFY_PIPELINE_VERSION } from "../src/services/systemPrompts.js";
+import { MAX_SCENE_COMPONENTS, normalizePartRectangle } from "../src/lib/selectedPart.js";
+import { SCENE_COMPONENT_PROMPT, CONDITION_ASSESSMENT_PROMPT, PHOTO_REVIEW_PROMPT, IDENTIFY_PROMPT, IDENTIFY_PROMPT_VERSION, IDENTIFY_PIPELINE_VERSION } from "../src/services/systemPrompts.js";
 import { normalizeConditionAssessment } from "../src/lib/conditionAssessment.js";
 import { normalizePhotoReview } from "../src/lib/photoReview.js";
 import { formatVehicleContext, providerVehicleContext } from "../src/lib/vehicleContext.js";
@@ -101,7 +102,7 @@ const CREDENTIALED_PROVIDER_HOSTS: Record<"gemini" | "groq" | "huggingface" | "h
 const GEMINI_IDENTIFY_PROMPT = [
   "Identify the main visible vehicle part or damage from the photo.",
   `Return only JSON with: partName, confidence, confidenceScore, confidenceRange, confirmationNeed, scanCategory, whatItDoes, visibleObservations, evidence, evidenceRegions, sceneObjects, concerns, conditionAssessment, photoReview, candidateMatches, primaryPart, candidateParts, possibleVehicleContexts, measurements, requiredNextEvidence, fitmentConfidence, safetyTriage, isSafetyCritical, nextAction, needsBetterPhoto, sourceLinks.`,
-  "sceneObjects: list every distinct visible object including background items (posters, tools, hands, other parts); set primary true only for the main part; return [] when only the main subject is visible.",
+  SCENE_COMPONENT_PROMPT,
   `scanCategory must be one of: ${SCAN_CATEGORIES.join(", ")}.`,
   "When visible exterior damage exists, name the damage type explicitly in visibleObservations, concerns, or evidence: dent, scratch, cracked, broken/damaged, missing/detached, paint chip, corrosion/rust. Do not say no visible damage when any of those are visible.",
   "Use only visible evidence. Do not invent OEM fitment, part numbers, prices, or exact engine codes.",
@@ -1519,7 +1520,7 @@ function toIdentificationResult(value: unknown, allowedPhotoIds: readonly string
     ? normalizeConditionAssessment(value.conditionAssessment, allowedPhotoIds)
     : undefined;
   if (isIdentificationResult(value)) {
-    const result = { ...value };
+    const result = { ...value, sceneObjects: coerceSceneObjects(value.sceneObjects) };
     delete result.conditionAssessment;
     delete result.photoReview;
     return { ...result, ...(conditionAssessment ? { conditionAssessment } : {}), ...(photoReview ? { photoReview } : {}) };
@@ -1861,10 +1862,11 @@ function coerceSceneObjects(value: unknown): SceneObject[] {
         : normalizedCategory;
       const regionLabel = typeof entry.regionLabel === "string" ? cleanText(entry.regionLabel, "Scanned area") : "Scanned area";
 
-      return { name, category, regionLabel, primary: entry.primary === true };
+      const rectangle = normalizePartRectangle(entry.rectangle);
+      return { name, category, regionLabel, primary: entry.primary === true, ...(rectangle ? { rectangle } : {}) };
     })
     .filter((entry): entry is SceneObject => Boolean(entry))
-    .slice(0, 8);
+    .slice(0, MAX_SCENE_COMPONENTS);
 }
 
 function coerceSourceLinks(value: unknown, partName: string): SourceLink[] {
@@ -3348,6 +3350,7 @@ function isSceneObjectArray(value: unknown): value is SceneObject[] {
     typeof item.name === "string" &&
     typeof item.category === "string" &&
     typeof item.regionLabel === "string" &&
+    (item.rectangle === undefined || normalizePartRectangle(item.rectangle) !== undefined) &&
     typeof item.primary === "boolean"
   ));
 }
