@@ -20,6 +20,33 @@ describe("identify eval summary gate", () => {
     });
   });
 
+  it.each([
+    { passCount: 2 },
+    { passCount: "unknown" },
+    { passCount: null },
+    { failureCount: -1 },
+    { attemptedCount: 0.5, passCount: 0.5, sampleSize: 0.5 },
+    { skippedCount: -1 },
+    { providerFailureCount: "invalid" },
+    { passCount: 1, failureCount: 1 },
+  ])("rejects invalid or contradictory counts %j", (overrides) => {
+    const summary = { attemptedCount: 1, passCount: 1, failureCount: 0, sampleSize: 1, ...overrides };
+    expect(classifyIdentifyEvalSummary(summary)).toMatchObject({ ok: false, kind: "invalid_summary" });
+  });
+
+  it.each([
+    { attemptedCount: 50, passCount: 50, providerStatus: "available" },
+    { attemptedCount: 50, passCount: 50, sampleSize: 50 },
+    { attemptedCount: 50, passCount: 50, sampleSize: 50, providerStatus: "unverified" },
+  ])("requires evidence of requested size and provider availability to pass", (summary) => {
+    expect(classifyIdentifyEvalSummary(summary)).toMatchObject({ ok: false, kind: "invalid_summary" });
+  });
+
+  it("requires a valid minimum when invoked by another release check", () => {
+    const summary = { attemptedCount: 1, passCount: 1 };
+    expect(classifyIdentifyEvalSummary(summary, { minSampleSize: "unknown" })).toMatchObject({ ok: false });
+  });
+
   it("fails as provider unavailable before judging model quality", () => {
     expect(
       classifyIdentifyEvalSummary({

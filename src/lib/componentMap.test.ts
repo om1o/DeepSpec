@@ -341,6 +341,19 @@ describe("seeding and explicit review", () => {
     expect(seedMapFromLookup(lookup())).toMatchObject({ version: 2, components: [] });
   });
 
+  it("reuses the matching saved crop and gives the neighboring same-name part its own bounds", () => {
+    const input = lookup();
+    const first = { x: .1, y: .1, width: .1, height: .1 };
+    const other = { ...first, x: .4 };
+    input.isolatedObjects = [{ name: "Hose", category: "engine", primary: false,
+      focusBox: { ...first, confidence: .8 }, isolatedImageBase64: "" }];
+    input.result = { partName: "Engine", sceneObjects: [first, other].map(rectangle => ({
+      name: "Hose", category: "engine", primary: false, regionLabel: "upper left", rectangle,
+    })) } as Lookup["result"];
+    const hoses = seedMapFromLookup(input).components.filter(item => item.label === "Hose");
+    expect(hoses.map(hose => hose.region?.box.x)).toEqual([.1, .4]);
+  });
+
   it("refuses excess occurrences or overlong location text without saving a partial seed", () => {
     const input = lookup();
     input.result = { partName: "Connector", sceneObjects: Array.from({ length: 99 }, () => ({ name: "Connector", primary: false, category: "engine", regionLabel: "left" })) } as Lookup["result"];

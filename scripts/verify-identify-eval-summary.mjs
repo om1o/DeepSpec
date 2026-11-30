@@ -6,7 +6,7 @@ const DEFAULT_SUMMARY = ".deepspec-eval/identify-summary.json";
 export function classifyIdentifyEvalSummary(summary, options = {}) {
   const minSampleSize = Number(options.minSampleSize ?? 1);
 
-  if (!summary || typeof summary !== "object") {
+  if (!summary || typeof summary !== "object" || Array.isArray(summary)) {
     return {
       ok: false,
       exitCode: 1,
@@ -15,7 +15,26 @@ export function classifyIdentifyEvalSummary(summary, options = {}) {
     };
   }
 
-  const providerFailureCount = Number(summary.providerFailureCount ?? 0);
+  if (!Number.isSafeInteger(minSampleSize) || minSampleSize < 1) {
+    return { ok: false, exitCode: 1, kind: "invalid_summary", message: "Minimum sample size must be a positive whole number." };
+  }
+
+  const {
+    attemptedCount, passCount, failureCount = 0, providerFailureCount = 0,
+    sampleSize = attemptedCount, skippedCount = sampleSize - attemptedCount,
+  } = summary;
+  const counts = [attemptedCount, passCount, failureCount, providerFailureCount, sampleSize, skippedCount];
+  if (!counts.every((count) => Number.isSafeInteger(count) && count >= 0)
+      || passCount + failureCount + providerFailureCount > attemptedCount
+      || attemptedCount > sampleSize || skippedCount !== sampleSize - attemptedCount) {
+    return {
+      ok: false,
+      exitCode: 1,
+      kind: "invalid_summary",
+      message: "Identify eval counts must be nonnegative whole numbers consistent with the requested and attempted samples.",
+    };
+  }
+
   if (
     summary.providerStatus === "blocked" ||
     summary.stoppedEarlyReason === "provider_availability" ||
@@ -29,11 +48,15 @@ export function classifyIdentifyEvalSummary(summary, options = {}) {
     };
   }
 
-  const attemptedCount = Number(summary.attemptedCount ?? 0);
-  const passCount = Number(summary.passCount ?? 0);
-  const failureCount = Number(summary.failureCount ?? 0);
-  const sampleSize = Number(summary.sampleSize ?? attemptedCount);
-  const skippedCount = Number(summary.skippedCount ?? Math.max(0, sampleSize - attemptedCount));
+  if (summary.sampleSize === undefined || summary.providerStatus !== "available") {
+    return {
+      ok: false,
+      exitCode: 1,
+      kind: "invalid_summary",
+      message: "Identify eval needs the requested sample size and a confirmed provider status.",
+    };
+  }
+
   if (attemptedCount < 1) {
     return {
       ok: false,
@@ -125,7 +148,7 @@ function parseMinSampleSize(value, fallback) {
   }
 
   const sampleSize = Number(value);
-  if (!Number.isInteger(sampleSize) || sampleSize < 1) {
+  if (!Number.isSafeInteger(sampleSize) || sampleSize < 1) {
     throw new Error("--min-sample-size must be a positive integer.");
   }
 

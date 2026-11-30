@@ -62,6 +62,21 @@ const PASSING_QA_REPORT = `# DeepSpec Real Website QA Report
 `;
 
 describe("classifyPaidLaunchReadiness", () => {
+  it.each([
+    "## What Passed\n- auth-login\n\n## What Failed\n- None\n\n## Scenario Details\n| billing-provider-fail-closed | blocked |",
+    "## What Passed\n- billing-provider-fail-closed\n\n## What Failed\n- None\n- scanner",
+  ])("blocks a report without an unambiguous billing pass and empty failure list", (websiteQaReportText) => {
+    const result = classifyPaidLaunchReadiness({
+      checkoutSummary: PASSING_CHECKOUT_SUMMARY,
+      env: VALID_POLAR_ENV,
+      identifySummary: PASSING_IDENTIFY_SUMMARY,
+      options: { target: "live" },
+      websiteQaReportText,
+      webhookReplaySummary: PASSING_REPLAY_SUMMARY,
+    });
+    expect(result.ok).toBe(false);
+  });
+
   it("blocks live launch when identify release is provider-blocked", () => {
     const result = classifyPaidLaunchReadiness({
       checkoutSummary: PASSING_CHECKOUT_SUMMARY,

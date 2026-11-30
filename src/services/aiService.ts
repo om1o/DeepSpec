@@ -824,13 +824,6 @@ function isScanCategory(value: unknown): value is ScanCategory {
   return typeof value === "string" && SCAN_CATEGORIES.includes(value as ScanCategory);
 }
 
-/**
- * The follow-up message: scan facts, recent chat, then the question — kept within the chat API's
- * CHAT_USER_MESSAGE_MAX_CHARS cut. The question used to come last with no budget, so a detailed
- * result plus a couple of long answers pushed it past the cut and the model never saw it. Now the
- * question's room is reserved first, facts are trimmed to fit, and recent chat fills what's left,
- * newest first.
- */
 function collapseWhitespace(value: string) {
   return value.trim().replace(/\s+/g, " ");
 }
@@ -864,8 +857,7 @@ function buildFollowUpContext(lookup: Lookup, question: string) {
     result ? `Original AI concerns (unverified): ${result.concerns.join("; ") || "none recorded"}` : "",
   ]
     .filter(Boolean)
-    .join("\n")
-    .slice(0, Math.max(0, CHAT_USER_MESSAGE_MAX_CHARS - questionLine.length - 1));
+    .join("\n");
 
   // Older saved conversations can end with an unanswered question being retried.
   // Compare collapsed whitespace so that question is not included twice in the prompt.
@@ -875,19 +867,13 @@ function buildFollowUpContext(lookup: Lookup, question: string) {
     history.pop();
   }
 
-  const chatHeader = "Recent chat:";
-  let room = CHAT_USER_MESSAGE_MAX_CHARS - questionLine.length - facts.length - chatHeader.length - 3;
-  const chatLines: string[] = [];
-  for (const message of history.slice(-6).reverse()) {
-    const line = `${message.role}: ${message.content}`;
-    if (line.length + 1 > room) {
-      break;
-    }
-    chatLines.unshift(line);
-    room -= line.length + 1;
-  }
-
-  return [facts, chatLines.length ? `${chatHeader}\n${chatLines.join("\n")}` : "", questionLine]
-    .filter(Boolean)
-    .join("\n");
+  // Reserve room for prior turns even when the scan has extensive condition notes.
+  // Limit each message separately so a long answer cannot displace its question.
+  const chatLines = history.slice(-6).map((message) => {
+    const excerpt = message.content.length > 300 ? message.content.slice(0, 299) + "…" : message.content;
+    return `${message.role}: ${excerpt}`;
+  });
+  const transcript = chatLines.length ? `Recent chat:\n${chatLines.join("\n")}` : "";
+  const factsBudget = Math.max(0, CHAT_USER_MESSAGE_MAX_CHARS - questionLine.length - transcript.length - 2);
+  return [facts.slice(0, factsBudget), transcript, questionLine].filter(Boolean).join("\n");
 }

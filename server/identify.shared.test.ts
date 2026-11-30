@@ -59,6 +59,23 @@ function makeTempDatasetRoot(prefix: string) {
 }
 
 describe("createIdentifyResponse", () => {
+  it("retains distinct first-photo component boxes and drops invalid geometry without discarding the component", async () => {
+    const rectangle = { x: .12, y: .21, width: .16, height: .18 };
+    const secondBox = { ...rectangle, x: .33 };
+    const parts = [rectangle, secondBox, { ...rectangle, x: .98 }].map((box, i) => ({
+      name: ["Oil cap", "Alternator", "Belt"][i], category: "engine", regionLabel: "upper left", primary: false, rectangle: box,
+    }));
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: JSON.stringify({ ...result, sceneObjects: parts }) }] }, finishReason: "STOP" }],
+    }), { headers: { "Content-Type": "application/json" } }));
+    const response = await createIdentifyResponse({ imageBase64 }, { GEMINI_API_KEY: "test-key" });
+    expect(response.status).toBe(200);
+    expect(String(fetchSpy.mock.calls[0][1]?.body)).toContain("first original photo");
+    const objects = (response.body as { result: { sceneObjects: typeof parts } }).result.sceneObjects;
+    expect(objects.map(o => o.rectangle)).toEqual([rectangle, secondBox, undefined]);
+    expect(objects[2].name).toBe("Belt");
+  });
+
   it.each([2, 3])("prioritizes condition evidence without fabricating missing findings for %s photos", async (count) => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({
       candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] }, finishReason: "STOP" }],

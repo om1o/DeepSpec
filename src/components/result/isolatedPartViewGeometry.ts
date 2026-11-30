@@ -1,3 +1,4 @@
+import { MAX_SCENE_COMPONENTS } from "../../lib/selectedPart";
 import type { CSSProperties } from "react";
 import type { IsolatedObject, VisualFocusBox } from "../../types";
 
@@ -44,9 +45,9 @@ function clamp01(value: number) {
   return Math.max(0, Math.min(1, value));
 }
 
-/** The order LensOverview renders objects in: primary first, capped at 4. */
+/** The order LensOverview renders objects in: primary first, in the same order used for corrections. */
 export function orderSceneObjects(objects: IsolatedObject[]): IsolatedObject[] {
-  return [...objects].sort((a, b) => Number(b.primary) - Number(a.primary)).slice(0, 4);
+  return [...objects].sort((a, b) => Number(b.primary) - Number(a.primary)).slice(0, MAX_SCENE_COMPONENTS);
 }
 
 /** Contain-fit the stage to the container while preserving the frame's aspect ratio. */

@@ -34,7 +34,11 @@ export function classifyDadPhonePaidBetaReadiness({
     blockers.push(url.message);
   }
 
-  if (websiteQa?.ok) {
+  if (websiteQa?.ok && url.ok && (
+    !URL.canParse(websiteQa.baseUrl) || new URL(websiteQa.baseUrl).origin !== new URL(publicUrl).origin
+  )) {
+    blockers.push("Run website QA on the same deployment as the phone test URL and supply that report.");
+  } else if (websiteQa?.ok) {
     checks.push(`Website QA passed for ${websiteQa.viewport || "unknown viewport"}.`);
   } else {
     blockers.push(websiteQa?.message || "Website QA report is missing. Run `npm run test:website -- --url <preview-url> --headless --viewport phone`.");
@@ -44,10 +48,10 @@ export function classifyDadPhonePaidBetaReadiness({
     warnings.push("Real physical phone scan is still manual evidence. Use `npm run qa:phone-card` after setting QA_BASE_URL to the preview URL.");
   } else {
     const phoneGrade = Number(phoneEvidence?.grade ?? options.phoneGrade ?? 0);
-    if (Number.isFinite(phoneGrade) && phoneGrade >= 8) {
+    if (Number.isFinite(phoneGrade) && phoneGrade >= 8 && phoneGrade <= 10) {
       checks.push(`Real phone QA grade is ${phoneGrade}/10.`);
     } else {
-      blockers.push("Real phone QA must be graded at least 8/10 with camera, AR placement, upload, result, history, and chat evidence.");
+      blockers.push("Real phone QA must be graded between 8 and 10 out of 10 with camera, AR placement, upload, result, history, and chat evidence.");
     }
 
     if (billingSandbox?.ok) {
@@ -128,12 +132,14 @@ export function classifyWebsiteQa(report) {
     };
   }
 
-  const failed = Array.isArray(report.failed) ? report.failed : [];
-  const passed = Array.isArray(report.passed) ? report.passed : [];
+  const { failed, passed } = report;
+  if (!Array.isArray(failed) || !Array.isArray(passed)) {
+    return { ok: false, message: "Website QA report needs both the passed and failed scenario lists." };
+  }
   if (failed.length > 0) {
     return {
       ok: false,
-      message: `Website QA has failures: ${failed.join(", ")}.`,
+      message: `Website QA has failed or blocked scenarios: ${failed.map((entry) => entry?.name || entry).join(", ")}.`,
     };
   }
 
@@ -158,6 +164,7 @@ export function classifyWebsiteQa(report) {
   return {
     ok: true,
     message: "Website QA passed required Dad-phone scenarios.",
+    baseUrl: report.baseUrl,
     viewport: report.viewport?.name,
   };
 }

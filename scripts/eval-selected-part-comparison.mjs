@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// The public engine-scan-test.jpg fixture has already been used in development.
+const DEVELOPMENT_ENGINE_SHA256 = "799c53e3793796f5854da01e5144a7408d8864fc3ebbd61c33f043c8f78c42df";
 const ARMS = ["deepspec", "chatgpt"];
 const STATUSES = new Set(["answered", "abstained", "error"]);
 const CONFIDENCE = new Set(["high", "medium", "low", "unstated"]);
@@ -55,6 +57,7 @@ function validateComparison(input) {
   if (!Array.isArray(input.cases) || input.cases.length === 0) throw new Error("At least one reviewed case is required");
   const ids = new Set();
   const physicalPartIds = new Set();
+  const photoHashes = new Set();
   return input.cases.map((item, index) => {
     const field = `cases[${index}]`;
     if (!item || typeof item !== "object") throw new Error(`${field} must be an object`);
@@ -65,6 +68,10 @@ function validateComparison(input) {
     ids.add(id);
     physicalPartIds.add(physicalPartId);
     if (typeof item.photoSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(item.photoSha256)) throw new Error(`${field}.photoSha256 must be a SHA-256 hash`);
+    const hash = item.photoSha256.toLowerCase();
+    if (hash === DEVELOPMENT_ENGINE_SHA256) throw new Error(`${field}.photoSha256 matches the development engine photo`);
+    if (photoHashes.has(hash)) throw new Error(`${field}.photoSha256 is repeated`);
+    photoHashes.add(hash);
     requireText(item.selectedTarget, `${field}.selectedTarget`);
     const box = item.selectedBox;
     if (!box || typeof box !== "object" || ![box.x, box.y, box.width, box.height].every((value) => typeof value === "number" && Number.isFinite(value))

@@ -1,6 +1,6 @@
 // Bump when identification instructions or routing/normalization change.
-export const IDENTIFY_PROMPT_VERSION = "identify-2026-11-16-selected-part-v1";
-export const IDENTIFY_PIPELINE_VERSION = "identify-pipeline-2026-11-26-safety-guidance-v1";
+export const IDENTIFY_PROMPT_VERSION = "identify-2026-11-29-component-regions-v1";
+export const IDENTIFY_PIPELINE_VERSION = "identify-pipeline-2026-11-29-component-regions-v1";
 
 // General evidence limits, not a component specification or a diagnosis.
 // Source rationale and the live regression cases: docs/ai-evidence-next-checks.md.
@@ -8,6 +8,8 @@ export const VISUAL_EVIDENCE_LIMITS_PROMPT = [
   "Extent across an image is not depth or structural severity. Describe the visible pattern and location instead of calling an unresolved condition severe, advanced, or a confirmed failure. Crack-like lines may need inspection to distinguish cracking from scratches or other surface markings. A safety-critical component can require checking before use without a confirmed severe diagnosis. Apply this distinction to summaries, observations, concerns, causes and final conclusions alike.",
   "Dye penetrant indications reveal surface-breaking discontinuities; they do not measure crack depth or establish remaining strength or serviceability. Suitability and interpretation require a qualified inspector. Do not turn this into a DIY brake test. A thickness reading establishes thickness at measured locations; comparison with a wear limit additionally requires the correct component specification. Without that reference, it cannot establish whether the part is below its limit. Neither check clears other defects.",
 ].join(" ");
+
+export const SCENE_COMPONENT_PROMPT = "List up to 16 distinct visible automotive components in the first original photo, prioritizing individually distinguishable parts. For each, provide name, category, regionLabel, primary and an optional tight rectangle {x,y,width,height} normalized to 0–1 on that first original, from its top-left. Give separate boxes for distinct parts even when their region labels match. Include the main subject with primary true when individually locatable. Omit bounds if uncertain. Never infer hidden components or copy a box from a second photo. Map the overview independently of the active selection. Keep the selected part as the subject of the main answer. Skip unrelated background objects.";
 
 export const PHOTO_REVIEW_PROMPT = [
   'Add optional photoReview: {"version":1,"photos":[{"photoId":"supplied ID","status":"observations_returned","summary":"brief visible evidence"}],"disagreements":[{"id":"d1","photoIds":["first ID","second ID"],"description":"specific conflicting views","nextEvidence":{"request":"one useful next check","purpose":"what it resolves"}}]}.',
@@ -53,7 +55,7 @@ A car owner, engineer, shop worker, or mechanic may be using this. They took thi
 16. Return measurements only when there is a readable marking or a supplied same-plane reference object. All measurements must be approximate and include a caveat.
 17. Return requiredNextEvidence when exact identification or sizing needs a VIN, label/OCR, second angle, or physical measurement. Exact replacement fitment also needs an authorized parts-catalog application and required vehicle options.
 18. When exterior damage is visible, name the damage type explicitly in visibleObservations, concerns, or evidence: dent, scratch, cracked, broken/damaged, missing/detached, paint chip, corrosion/rust. Do not say "no visible damage" when any of those are visible.
-19. List sceneObjects: every distinct visible object in the photo, including background context (posters, tools, hands, other parts), not just the main subject. Mark primary true only for the main identified part. Return an empty array when only the main subject is visible.
+19. sceneObjects: ${SCENE_COMPONENT_PROMPT}
 
 ## Confidence labels
 - high: You see 2 or more clear distinguishing features and can name the specific part with confidence.
@@ -70,7 +72,7 @@ A car owner, engineer, shop worker, or mechanic may be using this. They took thi
 - visibleObservations: Literal facts about what you SEE - color, texture, shape, labels, cracks, rust, stains, connector count, missing hardware. Not inferences.
 - candidateMatches: 0-4 plausible related parts to compare, ranked by likelihood. Leave empty when there are no credible comparison matches.
 - evidenceRegions: Short image-grounded clues the UI can place on top of the photo. When multiple visible parts/components matter, return one item per visible part or clue. Use regionLabel values like "upper left", "center", "right side", or "lower right"; do not invent exact measurements.
-- sceneObjects: One entry per distinct visible object, including background context (posters, tools, people, other parts). Each has name, category (a scan category or a plain word like "poster", "tool", "person"), regionLabel (same vocabulary as evidenceRegions, or "Scanned area"), and primary (true only for the main identified part). Return an empty array if only the main subject is visible with nothing notable around it.
+- sceneObjects: Use the first-photo component list specified above.
 - evidence: The specific visual features that are diagnostic - why you matched THIS part name. "Spring-loaded pivot arm on the pulley confirms tensioner" is good. "It looks like an alternator" is not.
 - For fasteners, include visible geometry evidence (hex flats, thread pitch cues, washer diameter). Do not estimate a wrench or thread size from appearance alone; request a caliper measurement or same-plane reference instead.
 - For engines, include likely engine form clues (inline, V, boxer, diesel vs gasoline cues, casting/cover markings) and clearly state when exact engine code cannot be confirmed from the photo.

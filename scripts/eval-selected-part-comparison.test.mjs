@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mkdtemp, rm, rmdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -87,6 +88,20 @@ describe("selected-part product comparison", () => {
     expect(scoreComparison(comparison({ cases: [{ ...first, runs: {
       deepspec: run({ elapsedSeconds: null }), chatgpt: run(),
     } }] })).timing.missingPairs).toBe(1);
+  });
+
+  it("rejects the committed development engine photo even with a different case label", async () => {
+    const fixture = await readFile(join(process.cwd(), "public", "test-fixtures", "engine-scan-test.jpg"));
+    const input = comparison();
+    input.cases[0].photoSha256 = createHash("sha256").update(fixture).digest("hex").toUpperCase();
+    expect(() => scoreComparison(input)).toThrow(/development engine photo/i);
+  });
+
+  it("rejects the same photo submitted under different case and part IDs", () => {
+    const input = comparison();
+    const first = input.cases[0];
+    input.cases.push({ ...first, id: "case-2", physicalPartId: "part-2", photoSha256: first.photoSha256.toUpperCase() });
+    expect(() => scoreComparison(input)).toThrow(/photoSha256 is repeated/i);
   });
 
   it("rejects missing paired runs, repeated physical parts, and absent ground truth", () => {

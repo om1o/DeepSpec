@@ -273,6 +273,8 @@ export type PhotoReview = {
 };
 
 export type SceneObject = {
+  /** Suggested bounds in the first original photo, normalized from its top left. */
+  rectangle?: SelectedPartReference["rectangle"];
   name: string;
   category: ScanCategory | string;
   regionLabel: string;

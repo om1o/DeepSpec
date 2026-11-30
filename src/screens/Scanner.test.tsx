@@ -723,7 +723,7 @@ describe("Scanner", () => {
     await userEvent.click(screen.getByRole("button", { name: "Select Wrench" }));
     expect(createFocusedScanCrop).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Analyze selected area" }));
-    expect(createFocusedScanCrop).toHaveBeenCalledExactlyOnceWith(originalImage, correctedBox);
+    await waitFor(() => expect(createFocusedScanCrop).toHaveBeenCalledExactlyOnceWith(originalImage, correctedBox, "selection"));
     expect(identifyCapturedFrame).toHaveBeenCalledTimes(1);
     await act(async () => {
       if (outcome === "account changed") setActiveAccount("other-user");
@@ -771,7 +771,7 @@ describe("Scanner", () => {
     expect(identifyCapturedFrame).toHaveBeenCalledTimes(2);
     await userEvent.click(screen.getByRole("button", { name: "Analyze selected area" }));
     await waitFor(() => expect(identifyCapturedFrame).toHaveBeenCalledTimes(3));
-    expect(createFocusedScanCrop).toHaveBeenCalledWith(originalImage, { ...focusBox, x: 0.4, confidence: 0 });
+    expect(createFocusedScanCrop).toHaveBeenCalledWith(originalImage, { ...focusBox, x: 0.4, confidence: 0 }, "selection");
     expect(identifyCapturedFrame.mock.calls[2][0]).toMatchObject({ imageBase64: originalImage });
     expect(identifyCapturedFrame.mock.calls[2][1]).toMatchObject({ imageBase64: "data:image/jpeg;base64,target-crop" });
     expect(identifyCapturedFrame.mock.calls[2][3]).toMatchObject({ selectedPart: {
@@ -2783,6 +2783,11 @@ describe("Scanner", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: "Turn on the camera" })).toBeInTheDocument();
     expect(screen.getByText(/Allow camera access for this site/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Scan now" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Upload photo")).not.toBeVisible();
+    expect(screen.getByRole("button", { name: "Upload photo", exact: true })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Switch camera" }));
+    expect(switchCamera).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("webcam-preview")).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Try camera again" }));

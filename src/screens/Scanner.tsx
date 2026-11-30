@@ -14,9 +14,11 @@ import { assertComponentCaptureCurrent, completeComponentCapture } from "../serv
 import { readComponentMapLookup } from "../services/componentMapCloud";
 import { readCaptureSource, verifyCaptureJobContext } from "../services/captureJobContext";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import Webcam from "react-webcam";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { sceneSelectionInputs } from "../lib/sceneSelectionInputs";
+import { analyzeScenePart } from "../services/scenePart";
+import { SelectedPartPicture } from "../components/result/SelectedPartPicture";
 import { IsolatedPartView } from "../components/result/IsolatedPartView";
 import { PhotoEvidenceStrip } from "../components/result/PhotoEvidenceStrip";
 import { PhotoReviewPanel } from "../components/result/PhotoReviewPanel";
@@ -39,7 +41,7 @@ import type { CameraObjectTarget } from "../hooks/useObjectTarget";
 import { assessImageQuality, type ImageQualityIssue, type ImageQualityResult } from "../lib/imageQuality";
 import { createFocusedScanCrop } from "../lib/focusCrop";
 import { createSegmentedProductIsolation, warmProductSegmentation } from "../lib/productSegmentation";
-import { createPromptedProductIsolation, createSceneCropFallbacks, isolateSceneObjects, isPromptableSegmentationEnabled, warmPromptableSegmentation, type SceneObjectInput } from "../lib/promptableSegmentation";
+import { createPromptedProductIsolation, createSceneCropFallbacks, isolateSceneObjects, isPromptableSegmentationEnabled, warmPromptableSegmentation } from "../lib/promptableSegmentation";
 import { supportsWebGpu } from "../lib/webgpu";
 import { getScanDebug, isScanDebugEnabled, recordScanDebug, resetScanDebug } from "../lib/scanDebug";
 import { getSimpleResultSummary } from "../lib/simpleResultSummary";
@@ -74,18 +76,10 @@ console.info(`[DeepSpec UI] Scanner chunk ${SCANNER_UI_TRACE} loaded`);
 
 const SECOND_FRAME_DELAY_MS = 120;
 
-function sceneSelectionInputs(result: IdentificationResult, focusBox: VisualFocusBox | undefined): SceneObjectInput[] {
-  const chips = getSceneChips(result);
-  // A missing main-part outline must not discard independently located components.
-  // Only include the main identity when its own geometry is available.
-  return chips.length ? [
-    ...(focusBox ? [{ name: getSimpleResultSummary(result).title, category: String(result.scanCategory), box: focusBox, primary: true }] : []),
-    ...chips.map((chip) => ({ name: chip.object.name, category: String(chip.object.category), box: chip.box, primary: false })),
-  ] : [];
-}
-
 function keepPrimaryCutout(objects: IsolatedObject[], focusBox: VisualFocusBox | undefined, focusMode: VisualFocusMode, image: string | undefined): IsolatedObject[] {
   return objects.map((object) => object.primary && object.focusMode === "crop" && focusBox && focusMode === "mask" && image
+    && object.focusBox.x === focusBox.x && object.focusBox.y === focusBox.y
+    && object.focusBox.width === focusBox.width && object.focusBox.height === focusBox.height
     ? { ...object, focusBox, focusMode: "mask" as const, isolatedImageBase64: image } : object);
 }
 
@@ -1303,7 +1297,7 @@ export default function Scanner() {
     : "the scan";
 
   const runObjectAnalysis = useCallback((index: number, object: IsolatedObject | undefined) => {
-    if (!isAccountScopeCurrent(accountScopeRef.current) || !object || startedObjectAnalysisRef.current.has(index)) {
+    if (!isAccountScopeCurrent(accountScopeRef.current) || !scanReview || !object || startedObjectAnalysisRef.current.has(index)) {
       return;
     }
     startedObjectAnalysisRef.current.add(index);
@@ -1311,51 +1305,23 @@ export default function Scanner() {
     // not overwrite another scan's card just because it uses the same object index.
     const analysisSession = startedObjectAnalysisRef.current;
     setObjectAnalyses((prev) => ({ ...prev, [index]: { status: "loading" } }));
-    const original = scanReview?.scanState.frame;
     const stillCurrent = () => isAccountScopeCurrent(accountScopeRef.current) && startedObjectAnalysisRef.current === analysisSession;
-    void (async () => {
-      const hasImage = (image: string | null | undefined): image is string => Boolean(image && /^data:image\/(?:jpeg|png|webp);base64,\S+$/.test(image));
-      const imageBase64 = object.focusMode !== "crop" && hasImage(object.isolatedImageBase64)
-        ? object.isolatedImageBase64
-        : original && hasImage(original.imageBase64)
-          ? await optionalVisual(createFocusedScanCrop(original.imageBase64, object.focusBox), 1000, null)
-          : null;
-      if (!stillCurrent()) return;
-      if (!hasImage(imageBase64) || !original || !hasImage(original.imageBase64)) {
-        setObjectAnalyses((prev) => ({ ...prev, [index]: { status: "error", message: "This selected area is unavailable. Keep the original photo and adjust the outline or retake it before analyzing this part." } }));
-        return;
-      }
-      const photoId = scanReview?.scanState.photos?.[0]?.id ?? "photo-1";
-      const cropPhotoId = photoId === "photo-2" ? "selected-crop" : "photo-2";
-      const photos: ScanPhoto[] = [
-        { ...original, id: photoId, label: "overview" },
-        { imageBase64, capturedAt: original.capturedAt, id: cropPhotoId, label: "close_up" },
-      ];
-      const selectedPart: SelectedPartReference = { photoId,
-        rectangle: { x: object.focusBox.x, y: object.focusBox.y, width: object.focusBox.width, height: object.focusBox.height }, cropPhotoId };
-      const analysisAttemptId = createAnalysisAttemptId();
-      const result = await identifyCapturedFrame(original, photos[1], undefined, { selectedPart, vehicleContext: scanReview?.scanState.vehicleContext,
-        photos, photoRelationship: "unknown" });
-      return { result, scanState: { frame: original, photos, photoRelationship: "unknown" as const, selectedPart,
-        focusBox: { ...object.focusBox }, focusMode: "crop" as const, result, analysisAttemptId,
-        analyzedAt: new Date().toISOString(), vehicleContext: scanReview?.scanState.vehicleContext,
-        provenance: { analysisSource: "ai_detection" as const, captureMode: scanReview?.scanState.provenance?.captureMode ?? "upload", savedAt: new Date().toISOString() } } };
-    })()
+    void analyzeScenePart(scanReview.scanState, object, stillCurrent, scanReview.lookup?.id)
       .then((analysis) => {
         if (!analysis || !stillCurrent()) return;
         setObjectAnalyses((prev) => ({ ...prev, [index]: { status: "done", ...analysis } }));
       })
       .catch((error) => {
         if (!isAccountScopeCurrent(accountScopeRef.current) || startedObjectAnalysisRef.current !== analysisSession) return;
-        setObjectAnalyses((prev) => ({ ...prev, [index]: { status: "error", message: getSimpleScanErrorMessage(error) } }));
+        setObjectAnalyses((prev) => ({ ...prev, [index]: { status: "error", message: error instanceof Error && !(error instanceof AIServiceError) ? error.message : getSimpleScanErrorMessage(error) } }));
       });
-  }, [scanReview?.scanState.frame, scanReview?.scanState.photos, scanReview?.scanState.provenance?.captureMode, scanReview?.scanState.vehicleContext]);
+  }, [scanReview]);
 
   function openFocusedObjectChat() {
     if (!isAccountScopeCurrent(accountScopeRef.current) || focusedObjectIndex === null) return;
     const analysis = objectAnalyses[focusedObjectIndex];
     if (analysis?.status !== "done") return;
-    const saved = createLookup(analysis.scanState, analysis.lookupId);
+    const saved = createLookup(analysis.scanState, analysis.lookupId ?? analysis.reservedId);
     if (!saved.ok) {
       setObjectAnalyses((prev) => ({ ...prev, [focusedObjectIndex]: { ...analysis, saveError: saved.message } }));
       return;
@@ -1480,6 +1446,7 @@ export default function Scanner() {
           onGallery={() => galleryInputRef.current?.click()}
           message={cameraError}
           onRetry={retryCamera}
+          onSwitchCamera={handleFlipCamera}
           onSelectCamera={selectCamera}
           selectedCameraId={selectedCameraId}
         />
@@ -1561,6 +1528,7 @@ export default function Scanner() {
             <div data-testid="scan-workspace-overview" className="min-h-0 overflow-y-auto border-t border-white/10 bg-[var(--ds-page)] lg:border-l lg:border-t-0">
               {focusedObject ? <FocusedObjectCard
                 object={focusedObject}
+                source={scanReview.scanState.frame.imageBase64}
                 analysis={focusedObjectIndex !== null ? objectAnalyses[focusedObjectIndex] : undefined}
                 primaryLabel={primaryObjectLabel}
                 prefs={scanCardPrefs}
@@ -1597,6 +1565,7 @@ export default function Scanner() {
         aria-label="Upload photo"
         accept="image/jpeg,image/png,image/webp"
         className="sr-only"
+        hidden={cameraState === "blocked"}
         disabled={isAnalyzing}
         multiple
         onChange={(event) => {
@@ -1615,7 +1584,7 @@ export default function Scanner() {
         requestedEvidence={activeComparisonTarget?.version === 2 ? activeComparisonTarget.requestedEvidence : undefined}
         savedActionLabel={activeComparisonTarget && getLookup(activeComparisonTarget.lookupId) ? activeDraftEnvelope?.target ? "Finish comparison and component link" : "Finish dated comparison" : undefined}
         busy={photoDraftBusy || isAnalyzing} message={captureError ?? photoDraftMessage} onChange={(photos) => void updatePhotoDraft(photos)} onAdd={() => galleryInputRef.current?.click()} onAnalyze={() => void analyzePhotoDraft()} onClose={() => setShowPhotoDraft(false)} onDiscard={() => void updatePhotoDraft(null)} /> : null}
-      {!scanReview && !cropBoxEnabled ? (
+      {cameraState !== "blocked" && !scanReview && !cropBoxEnabled ? (
         <LensBottomBar
           isAnalyzing={isAnalyzing}
           isShutterDisabled={cameraState !== "ready" || isAnalyzing}
@@ -1772,6 +1741,7 @@ function CameraBlocked({
   onGallery,
   onRetry,
   onSelectCamera,
+  onSwitchCamera,
   selectedCameraId,
 }: {
   devices: CameraDevice[];
@@ -1781,6 +1751,7 @@ function CameraBlocked({
   onGallery: () => void;
   onRetry: () => void;
   onSelectCamera: (deviceId: string) => void;
+  onSwitchCamera: () => void;
   selectedCameraId: string;
 }) {
   const denied = /denied|notallowed/i.test(message ?? "");
@@ -1788,8 +1759,8 @@ function CameraBlocked({
   const hasCameraChoices = devices.length > 1;
 
   return (
-    <div className="fixed inset-0 z-30 grid place-items-center bg-[var(--ds-bg)] px-6 text-center">
-      <div className="max-w-sm">
+    <div className="fixed inset-0 z-30 flex flex-col items-center overflow-y-auto bg-[var(--ds-bg)] px-6 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))] text-center">
+      <div className="my-auto w-full max-w-sm shrink-0">
         <div className="mx-auto mb-5 grid size-14 place-items-center rounded-2xl border border-[var(--ds-border)] bg-white/5 text-white/70">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden>
             <rect x="3" y="6.5" width="18" height="12.5" rx="2.5" stroke="currentColor" strokeWidth="1.6" />
@@ -1799,7 +1770,7 @@ function CameraBlocked({
         </div>
         <h1 className="text-2xl font-extrabold tracking-tight">Turn on the camera</h1>
         <p className="mt-3 text-sm leading-6 text-[#A1A1AA]">
-          Deep Spec scans parts through your camera. {denied || waiting ? "Allow camera access for this site, then try again." : "Enable camera access, then try again."}
+          {denied || waiting ? "Allow camera access for this site, then try again." : "You can keep scanning with a photo from your device."}
         </p>
         {message ? <p className="mt-3 text-xs text-white/48">{message}</p> : null}
         {notice ? (
@@ -1837,6 +1808,7 @@ function CameraBlocked({
           <Button variant="ghost" onClick={onRetry}>
             Try camera again
           </Button>
+          {!hasCameraChoices ? <Button variant="ghost" onClick={onSwitchCamera}>Switch camera</Button> : null}
         </div>
       </div>
     </div>
@@ -2138,13 +2110,14 @@ function ScanResultCard({
 
 type ObjectAnalysis =
   | { status: "loading" }
-  | { status: "done"; result: IdentificationResult; scanState: ScanAnalysisState; lookupId?: string; saveError?: string }
+  | { status: "done"; result: IdentificationResult; scanState: ScanAnalysisState; reservedId: string; lookupId?: string; saveError?: string }
   | { status: "error"; message: string };
 
 /** Detail card for a tapped secondary object — same sections as the primary card, fed by the
  *  lazy on-tap identify run on that object's cutout (loading spinner, then a real card). */
 function FocusedObjectCard({
   object,
+  source,
   analysis,
   primaryLabel,
   prefs,
@@ -2153,6 +2126,7 @@ function FocusedObjectCard({
   onAsk,
 }: {
   object: IsolatedObject;
+  source: string;
   analysis: ObjectAnalysis | undefined;
   primaryLabel: string;
   prefs: ScanCardPreferences;
@@ -2168,7 +2142,7 @@ function FocusedObjectCard({
     <section
       aria-live="polite"
       data-testid="focused-object-card"
-      className="relative flex min-w-0 flex-col px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-4 text-white"
+      className="relative flex min-w-0 flex-col px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-4 bg-slate-950 text-white"
     >
       <div className="mx-auto mb-3 h-1 w-10 shrink-0 rounded-full bg-white/18" />
 
@@ -2194,9 +2168,7 @@ function FocusedObjectCard({
       </div>
       <h3 className="text-[18px] font-black leading-tight tracking-[-0.02em]">{title}</h3>
 
-      {object.focusMode !== "crop" && object.isolatedImageBase64
-        ? <ItemViewPanel badge="Isolated" imageBase64={object.isolatedImageBase64} label={object.name} />
-        : <p className="mt-2 text-xs text-white/70">Selected area shown on the original photo above.</p>}
+      <SelectedPartPicture source={source} object={object} />
 
       <div className="mt-3">
         {!analysis ? <div className="space-y-2 text-sm text-white/80">
@@ -2233,52 +2205,6 @@ function FocusedObjectCard({
         ) : null}
       </div>
     </section>
-  );
-}
-
-function ItemViewPanel({
-  badge,
-  imageBase64,
-  label,
-}: {
-  badge: string;
-  imageBase64: string;
-  label: string;
-}) {
-  return (
-    <div
-      className="mt-3 overflow-hidden rounded-[12px] p-2"
-      data-testid="scan-item-view"
-      style={{
-        background: "rgba(2,6,23,0.64)",
-        border: "1px solid rgba(255,255,255,0.12)",
-        boxShadow: "0 14px 34px rgba(0,0,0,0.28)",
-      }}
-    >
-      <div className="flex items-center justify-between gap-3 px-1 pb-2">
-        <SectionTitle>Item view</SectionTitle>
-        <span
-          className="shrink-0 rounded-full px-2 py-1 text-[9px] font-black uppercase tracking-[0.10em] text-white/72"
-          style={{ background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.10)" }}
-        >
-          {badge}
-        </span>
-      </div>
-      <div className="relative grid h-44 place-items-center overflow-hidden rounded-[10px] bg-black/76">
-        <img
-          alt={`Item view for ${label}`}
-          className="max-h-full w-full object-contain"
-          data-testid="scan-item-view-image"
-          src={imageBase64}
-        />
-      </div>
-    </div>
-  );
-}
-
-function SectionTitle({ children }: { children: ReactNode }) {
-  return (
-    <p className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-white/48">{children}</p>
   );
 }
 

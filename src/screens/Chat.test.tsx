@@ -455,6 +455,18 @@ describe("Chat", () => {
     }));
   });
 
+  it("unlocks follow-ups when the sync transport throws after a local save", async () => {
+    sendFollowUpMock.mockResolvedValue("Continue testing the same part.");
+    syncLookupChatToCloudMock.mockRejectedValueOnce(new Error("Transport interrupted"));
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([lookup]));
+    renderChat(`/result/${lookup.id}/chat`);
+    await userEvent.type(screen.getByLabelText("Ask a follow-up question"), "What should I check?");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByRole("button", { name: "Retry cloud save" })).toBeEnabled();
+    expect(screen.getByLabelText("Ask a follow-up question")).toBeEnabled();
+    expect(getLookup(lookup.id)?.chatHistory).toHaveLength(2);
+  });
+
   it("keeps a local reply and retries cloud sync without another provider call", async () => {
     sendFollowUpMock.mockResolvedValue("Keep this answer locally.");
     syncLookupChatToCloudMock
@@ -675,6 +687,8 @@ describe("Chat", () => {
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([lookup]));
     renderChat(`/result/${lookup.id}/chat`);
     await userEvent.click(screen.getByRole("checkbox", { name: "Research web and video sources" }));
+    expect(screen.getByRole("link", { name: "Search YouTube for this part" })).toHaveAttribute("href", "https://www.youtube.com/results?search_query=Alternator");
+    expect(screen.getByRole("link", { name: /Background video.*RealPars/ })).toHaveAttribute("href", "https://www.youtube.com/watch?v=QXlOSRjJT8g");
     await userEvent.type(screen.getByLabelText("Reference URL (optional)"), "https://www.youtube.com/watch?v=inspection");
     await userEvent.type(screen.getByLabelText("Ask a follow-up question"), "Compare this reference with my photo.");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -944,6 +958,9 @@ describe("Chat", () => {
 
     expect(await screen.findByText("Follow-up chat is unavailable")).toBeInTheDocument();
     expect(screen.getByText("Follow-up chat is unavailable in this beta.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Research web and video sources" }));
+    expect(screen.getByRole("link", { name: "Search YouTube for this part" })).toHaveAttribute("href", "https://www.youtube.com/results?search_query=Alternator");
+    expect(screen.getByRole("link", { name: /Background video.*RealPars/ })).toHaveAttribute("href", "https://www.youtube.com/watch?v=QXlOSRjJT8g");
     expect(screen.queryByRole("button", { name: "Retry last question" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Ask a follow-up question")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();

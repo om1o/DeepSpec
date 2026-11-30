@@ -78,7 +78,7 @@ function IsolatedPartViewContent({
     if (!isVisible || !frameBase64) {
       return;
     }
-    const isLens = Boolean(objects && objects.length >= 2);
+    const isLens = Boolean(objects?.length);
     const cutout = Boolean(focusBox) && focusMode === "mask" && Boolean(isolatedImageBase64) && failedCutoutSource !== isolatedImageBase64;
     const cropWindow = !cutout && Boolean(focusBox) && (focusMode === "crop" || focusMode === "mask");
     const tier = isLens ? "Lens (multi-object)" : cutout ? "A · Isolated cutout" : cropWindow ? "B · Focused crop" : "C · In view";
@@ -96,7 +96,7 @@ function IsolatedPartViewContent({
   }
 
   // Keep successful cutouts and crop-only selections together in the same photo space.
-  if (objects && (objects.length >= 2 || objects.some((object) => !object.primary))) {
+  if (objects?.length) {
     return (
       <LensOverview
         frameBase64={frameBase64}
@@ -127,7 +127,7 @@ function IsolatedPartViewContent({
   const anchor = issue?.anchor ?? null;
 
   const testId = variant === "scanner" ? "focused-part-overlay" : "result-focus-frame";
-  const containerClass = variant === "scanner" ? "fixed inset-0 z-40" : "absolute inset-0";
+  const containerClass = "absolute inset-0";
   const frameAlt = variant === "scanner" ? "Reviewed scan photo" : "Captured car part";
 
   return (
@@ -360,7 +360,7 @@ function LensOverview({
   const cutoutCount = ordered.filter(hasCutout).length;
   const cropCount = ordered.length - cutoutCount;
   const testId = variant === "scanner" ? "focused-part-overlay" : "result-focus-frame";
-  const containerClass = variant === "scanner" ? "fixed inset-0 z-40" : "absolute inset-0";
+  const containerClass = "absolute inset-0";
   const frameAlt = variant === "scanner" ? "Reviewed scan photo" : "Captured car part";
 
   return (
@@ -371,7 +371,7 @@ function LensOverview({
       dataFocusMode={cropCount ? cutoutCount ? "mixed" : "crop" : "mask"}
       dataLens="multi"
       testId={testId}
-      controls={<PhotoViewControls view={view} onView={setView} editing={editing}
+      controls={<><PhotoViewControls view={view} onView={setView} editing={editing}
         canCorrect={Boolean(onCorrectFocus)} needsSelection={!focusedObject}
         selectionMessage={view !== "original" && !editing
           ? `Boxes mark approximate selected areas, not part outlines. Check the original and correct the area.${view === "cutout" && cropCount ? ` ${cutoutCount} cutout${cutoutCount === 1 ? "" : "s"}; ${cropCount} crop-only selection${cropCount === 1 ? "" : "s"}. Crops are not segmentation masks.` : ""}`
@@ -380,7 +380,20 @@ function LensOverview({
           if (focusedIndex === null || !focusedObject || !onCorrectFocus) return;
           setView("outline");
           setEditTarget({ frame: frameBase64, index: focusedIndex, box: { ...focusedObject.focusBox }, apply: onCorrectFocus });
-        }} />}
+        }} />
+        {!editing && <label className="mx-2 mb-2 flex min-h-11 shrink-0 items-center gap-2 text-sm font-bold text-white">
+          Parts
+          <select aria-label="Choose a part" className="min-h-11 min-w-0 flex-1 rounded-lg border border-white/30 bg-slate-950 px-3 text-base text-white"
+            value={focusedIndex ?? ""} onChange={(event) => {
+              const value = event.currentTarget.value;
+              setFocused(value === "" ? null : Number(value));
+              if (value !== "" && view === "original") setView("outline");
+            }}>
+            <option value="">Show all {ordered.length} {ordered.length === 1 ? "part" : "parts"}</option>
+            {ordered.map((object, index) => <option value={index} key={index}>{index + 1}. {object.name}</option>)}
+          </select>
+        </label>}
+      </>}
     >
       {/* Background: gently dimmed (not heavy-blurred) so the other objects stay readable */}
       <ScanThumb
@@ -460,7 +473,7 @@ function LensOverview({
       {/* Overview labels only when nothing is focused (the focused chip above replaces them). */}
       {view !== "original" && !editing && focusedIndex === null
         ? ordered.map((object, index) => (
-            <LensLabel key={`label-${object.name}-${index}`} object={object} index={index} cropOnly={view === "cutout" && !hasCutout(object)} />
+            <LensLabel key={`label-${object.name}-${index}`} object={object} index={index} cropOnly={view === "cutout" && !hasCutout(object)} onSelect={() => setFocused(index)} />
           ))
         : null}
 
@@ -496,19 +509,19 @@ function PhotoViewControls({ view, onView, editing, canCorrect, needsSelection, 
   </div>;
 }
 
-function LensLabel({ object, index, cropOnly }: { object: IsolatedObject; index: number; cropOnly?: boolean }) {
+function LensLabel({ object, index, cropOnly, onSelect }: { object: IsolatedObject; index: number; cropOnly?: boolean; onSelect: () => void }) {
   const box = object.focusBox;
   const cx = clamp01(box.x + box.width / 2);
   const above = box.y > 0.14;
   const leader = 10 + (index % 2) * 16; // stagger neighbouring labels so they don't overlap
   const anchorTop = above ? box.y : box.y + box.height;
   const label = (
-    <span
-      className={`block max-w-full truncate rounded-full px-2.5 py-1 text-[11px] font-bold shadow-[0_8px_22px_rgba(2,6,23,0.45)] ${object.primary ? "bg-[var(--ds-accent)] text-white" : "border border-white/25 bg-slate-950/75 text-white"}`}
+    <button type="button" aria-label={`Focus ${object.name}`} onClick={onSelect}
+      className={`pointer-events-auto block max-w-full truncate rounded-full px-2.5 py-1 text-[11px] font-bold shadow-[0_8px_22px_rgba(2,6,23,0.45)] ${object.primary ? "bg-[var(--ds-accent)] text-white" : "border border-white/25 bg-slate-950/75 text-white"}`}
     >
       {shortName(object.name)}
       {cropOnly ? <span className="block text-[10px] font-normal">Crop only</span> : null}
-    </span>
+    </button>
   );
   // The leader sits at cx of the label's own width, which (with the edge-safe shift) is exactly the anchor.
   const line = <span aria-hidden className="block w-px bg-white/55" style={{ height: leader, marginLeft: `${cx * 100}%` }} />;

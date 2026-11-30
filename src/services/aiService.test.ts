@@ -904,8 +904,8 @@ describe("aiService", () => {
       }),
     );
     const sentence = (n: number) => `Observation ${n}: ${"detail ".repeat(15).trim()}.`;
-    const question = "Is it safe to drive to the shop tomorrow?";
-    const longAnswer = `Answer: ${"The belt looks serviceable but check the tensioner. ".repeat(8).trim()}`;
+    const question = "Which visible features should I compare? ".repeat(15).slice(0, 500).trimEnd();
+    const longAnswer = `Answer: ${"The belt looks serviceable but check the tensioner. ".repeat(80).trim()}`;
     await sendFollowUp(
       {
         id: "lookup-long",
@@ -925,6 +925,8 @@ describe("aiService", () => {
         trainingLabel: "Alternator",
         trainingStatus: "raw_unreviewed",
         chatHistory: [
+          { id: "earlier1", role: "user", content: "Winding ".repeat(70), timestamp: "2026-05-16T00:00:00.000Z" },
+          { id: "earlier2", role: "assistant", content: longAnswer, timestamp: "2026-05-16T00:00:05.000Z" },
           { id: "m1", role: "user", content: "Is the belt worn?", createdAt: "2026-05-16T00:01:00.000Z" },
           { id: "m2", role: "assistant", content: longAnswer, createdAt: "2026-05-16T00:01:05.000Z" },
           { id: "m3", role: "user", content: "What about the pulley?", createdAt: "2026-05-16T00:02:00.000Z" },
@@ -939,7 +941,10 @@ describe("aiService", () => {
     const sent = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as { userMessage: string };
     const seenByServer = sent.userMessage.trim().slice(0, 3000); // server/chat.shared.ts parseChatRequest
     expect(seenByServer).toContain(`User question: ${question}`);
+    expect(sent.userMessage.length).toBeLessThanOrEqual(3000);
     expect(sent.userMessage.split(question)).toHaveLength(2); // sent exactly once
+    expect(seenByServer).toContain("user: What about the pulley?");
+    expect(seenByServer).toContain("assistant: Answer:");
     expect(seenByServer).toContain("Part name: Alternator");
   });
 

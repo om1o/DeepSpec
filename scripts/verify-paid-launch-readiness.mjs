@@ -240,14 +240,17 @@ function classifyWebsiteQaReport(reportText) {
     };
   }
 
-  if (!/## What Passed[\s\S]*billing-provider-fail-closed/i.test(reportText)) {
+  const sections = reportText.replaceAll("\r\n", "\n").split(/^## /m);
+  const passed = sections.find((section) => section.startsWith("What Passed\n"));
+  if (!passed?.split("\n").some((line) => line.trim() === "- billing-provider-fail-closed")) {
     return {
       ok: false,
       message: "Website QA report does not prove billing-provider-fail-closed passed.",
     };
   }
 
-  if (!/## What Failed\s*- None/i.test(reportText)) {
+  const failed = sections.find((section) => section.startsWith("What Failed\n"));
+  if (failed?.slice("What Failed\n".length).trim() !== "- None") {
     return {
       ok: false,
       message: "Website QA report contains failures.",

@@ -135,6 +135,16 @@ describe("storage", () => {
     vi.restoreAllMocks();
   });
 
+  it("restores distinct bounds for same-name components after reopening a scan", () => {
+    const objects = [0.12, 0.34].map(x => ({
+      name: "Connector", category: "electrical", regionLabel: "upper left", primary: false,
+      rectangle: { x, y: .1, width: .12, height: .16 },
+    }));
+    const saved = createLookup({ ...scanState, result: { ...scanState.result!, sceneObjects: objects } });
+    expect(saved.ok).toBe(true);
+    expect(getLookup(saved.value.id)?.result?.sceneObjects).toEqual(objects);
+  });
+
   it("reopens account scans with the obsolete guest flag without importing or changing guest records", () => {
     vi.stubEnv("VITE_DEEPSPEC_GUEST_PREVIEW", "true");
     const guestKey = "deep-spec:guest-preview:retired-browser-id:deep-spec:lookups";
