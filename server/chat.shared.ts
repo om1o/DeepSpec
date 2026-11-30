@@ -163,11 +163,11 @@ export async function createChatResponse(body: unknown, env: Record<string, stri
 }
 
 export function isChatEnabled(env: Record<string, string | undefined>) {
-  // Signed-in QA on the scanner preview uses the existing session and rate-limit checks.
-  if (env.VERCEL_ENV === "preview" && env.VERCEL_GIT_COMMIT_REF === "codex/scanner-qa-preview-20261129") return true;
   const configured = env.DEEPSPEC_ENABLE_CHAT?.trim().toLowerCase();
   if (configured === "true") return true;
   if (configured === "false") return false;
+  // Signed-in QA on the scanner preview uses the existing session and rate-limit checks.
+  if (env.VERCEL_ENV === "preview" && env.VERCEL_GIT_COMMIT_REF === "codex/scanner-qa-preview-20261129") return true;
   return env.NODE_ENV !== "production" && env.VERCEL_ENV !== "production";
 }
 
