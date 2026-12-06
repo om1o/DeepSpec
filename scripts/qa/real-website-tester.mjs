@@ -27,6 +27,9 @@ class QaIssue extends Error {
 
 loadQaEnv();
 
+const dailyMode = process.env.DEEP_SPEC_DAILY_BROWSER;
+const dailyWidth = Number(process.env.DEEP_SPEC_DAILY_WIDTH || 390);
+
 const parsedArgs = parseQaArgs(process.argv.slice(2));
 const baseUrl = resolveQaBaseUrl(parsedArgs);
 const artifactDir = resolveQaArtifactDir();
@@ -57,6 +60,7 @@ const scenarioHandlers = {
   "scanner-ai-engine": runScannerAiEngine,
   "saved-history": runSavedHistory,
   scanner: runScanner,
+  "daily-responsive": runDailyResponsive,
 };
 
 ensureDir(screenshotDir);
@@ -69,13 +73,12 @@ try {
 
   browser = await chromium.launch({ headless });
   context = await browser.newContext({
-    recordVideo: {
-      dir: videoDir,
-      size: { height: 900, width: 1440 },
-    },
-    viewport: { height: 900, width: 1440 },
+    ...(!dailyMode ? { recordVideo: { dir: videoDir, size: { height: 900, width: 1440 } } } : {}),
+    viewport: dailyMode ? { height: 844, width: dailyWidth } : { height: 900, width: 1440 },
+    ...(dailyMode ? { hasTouch: true, reducedMotion: "reduce", serviceWorkers: "block" } : {}),
   });
-  await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
+  if (dailyMode) await configureDailyBrowser(context);
+  await context.tracing.start({ screenshots: true, snapshots: true, sources: !dailyMode });
   page = await context.newPage();
   attachLoggers(page);
 
@@ -291,7 +294,9 @@ async function runAuthLogin() {
 
   return {
     category: "auth/session",
-    details: "DeepSpec no-email Supabase auth reached the protected scanner.",
+    details: dailyMode
+      ? "Synthetic browser auth reached the protected scanner."
+      : "DeepSpec no-email Supabase auth reached the protected scanner.",
     likelyFiles: ["src/screens/Auth.tsx", "src/services/auth.ts"],
     status: "pass",
   };
@@ -339,6 +344,7 @@ async function runScannerAiEngine() {
   await uploadInput.setInputFiles(fixture.path);
   const outcome = await waitForScannerAiOutcome();
   const analysisMs = Date.now() - uploadStartedAtMs;
+
   const lastIdentifyResponse = getLastNetworkResponse("/api/identify");
   const timingSummary = `scanner controls=${controlsReadyMs}ms, engine upload+AI=${analysisMs}ms, /api/identify=${lastIdentifyResponse?.status ?? "not observed"}`;
 
@@ -381,6 +387,26 @@ async function runScannerAiEngine() {
   }
 
   if (outcome.type === "result") {
+    if (dailyMode && lastIdentifyResponse?.status !== 200) {
+      throw new QaIssue("backend", "The result appeared without a successful identify API response.");
+    }
+    if (dailyMode === "synthetic") {
+      await expectText(/QA Engine Alternator/i, "synthetic engine result", "frontend", ["src/screens/Scanner.tsx"]);
+      const savedId = await page.evaluate(() => {
+        const lookups = JSON.parse(globalThis.localStorage.getItem("deep-spec:lookups") || "[]");
+        return lookups.find((lookup) => lookup.result?.partName === "QA Engine Alternator")?.id;
+      });
+      if (!savedId) throw new QaIssue("frontend", "The uploaded scan was not saved to history.");
+      await gotoPath("/history");
+      const savedScan = page.locator(`a[href="/result/${savedId}"]`);
+      await savedScan.click();
+      await expectText(/QA Engine Alternator/i, "reopened engine result", "frontend", ["src/screens/Result.tsx"]);
+      const photo = page.getByRole("img", { name: "Captured car part" });
+      await photo.waitFor({ state: "visible" });
+      if (!await photo.evaluate((image) => image.decode().then(() => true, () => false))) {
+        throw new QaIssue("frontend", "The saved upload photo did not reopen.");
+      }
+    }
     if (analysisMs > 90_000) {
       throw new QaIssue(
         "backend",
@@ -404,7 +430,9 @@ async function runScannerAiEngine() {
     }
 
     return {
-      details: `Engine fixture uploaded through scanner and produced a usable AI result. Fixture=${fixture.source}. ${timingSummary}. Visible result: ${outcome.text}`,
+      details: dailyMode === "synthetic"
+        ? `The synthetic result appeared, saved, and reopened with its photo. ${timingSummary}.`
+        : `Engine fixture uploaded through scanner and produced a usable AI result. Fixture=${fixture.source}. ${timingSummary}. Visible result: ${outcome.text}`,
       likelyFiles: ["src/screens/Scanner.tsx", "src/services/aiService.ts", "api/identify.shared.ts"],
       status: "pass",
     };
@@ -465,6 +493,11 @@ async function runResultChat() {
   await gotoPath("/result/qa-alternator-1/chat");
   await expectText(/Ask about this scan/i, "chat heading", "frontend", ["src/screens/Chat.tsx"]);
   await page.getByLabel(/Ask a follow-up question/i).fill("What should I check next?");
+  if (dailyMode === "synthetic") {
+    await page.getByRole("button", { name: /^Send$/i }).click();
+    await expectText(/QA follow-up: compare the connector and pulley/i, "synthetic chat response", "frontend", ["src/screens/Chat.tsx"]);
+    return { status: "pass", details: "Chat displayed the synthetic follow-up response." };
+  }
 
   return {
     details: "Chat route loaded from the saved scan. The tester typed a question but did not submit it, so no provider quota was spent.",
@@ -500,6 +533,11 @@ async function runApiCloudHealth() {
 
   if (chatStatus !== 405) {
     failures.push(`/api/chat returned HTTP ${chatStatus}; expected 405 for safe GET.`);
+  }
+
+  if (dailyMode) {
+    if (failures.length) throw new QaIssue("backend", failures.join(" "));
+    return { category: "backend", status: "pass", details: "Local API method guards returned HTTP 405." };
   }
 
   const supabaseUrl = process.env.VITE_SUPABASE_URL?.trim();
@@ -542,6 +580,115 @@ async function runApiCloudHealth() {
     likelyFiles: ["api/identify.shared.ts", "api/chat.shared.ts", "src/services/cloudSync.ts"],
     status: "pass",
   };
+}
+
+async function configureDailyBrowser(browserContext) {
+  const origin = new URL(baseUrl).origin;
+  const mockOrigin = "https://daily-qa.invalid";
+  if (new URL(origin).hostname !== "127.0.0.1" || process.env.VITE_SUPABASE_URL !== mockOrigin) {
+    throw new Error("Daily browser checks require a loopback app and synthetic Auth configuration.");
+  }
+
+  await browserContext.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      value: async () => { throw new DOMException("Camera denied by QA fixture", "NotAllowedError"); },
+    });
+  });
+
+  const user = {
+    id: "78981f43-29ff-4290-be26-04f886e978d0",
+    aud: "authenticated",
+    role: "authenticated",
+    is_anonymous: true,
+    app_metadata: { provider: "anonymous" },
+    user_metadata: {},
+    created_at: "2026-01-01T00:00:00.000Z",
+  };
+  const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+  const jwtPayload = Buffer.from(JSON.stringify({ sub: user.id, exp: expiresAt })).toString("base64url");
+  const session = {
+    access_token: `eyJhbGciOiJIUzI1NiJ9.${jwtPayload}.c3ludGhldGlj`,
+    refresh_token: "qa-refresh-token",
+    expires_at: expiresAt,
+    expires_in: 3600,
+    token_type: "bearer",
+    user,
+  };
+  let liveUploads = 0;
+  await browserContext.route("**/*", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin === mockOrigin) {
+      const headers = {
+        "access-control-allow-origin": origin,
+        "access-control-allow-methods": "GET, POST, OPTIONS",
+        "access-control-allow-headers": request.headers()["access-control-request-headers"] || "*",
+        "access-control-expose-headers": "content-range",
+        "content-range": "0-0/0",
+      };
+      if (request.method() === "OPTIONS") return route.fulfill({ headers, status: 204 });
+      if (url.pathname === "/auth/v1/signup") return route.fulfill({ headers, json: session });
+      if (url.pathname === "/auth/v1/user") return route.fulfill({ headers, json: user });
+      return route.fulfill({ headers, json: [] });
+    }
+    if (url.origin !== origin) return route.abort("blockedbyclient");
+    if (request.method() !== "POST") return route.continue();
+    if (url.pathname === "/api/identify") {
+      if (dailyMode === "live" && liveUploads++ === 0) return route.continue();
+      if (dailyMode === "synthetic") {
+        const result = { ...createSeedLookups()[0].result, partName: "QA Engine Alternator" };
+        return route.fulfill({ json: { result } });
+      }
+    }
+    if (url.pathname === "/api/chat" && dailyMode === "synthetic") {
+      return route.fulfill({ json: { message: "QA follow-up: compare the connector and pulley." } });
+    }
+    return route.abort("blockedbyclient");
+  });
+}
+
+async function runDailyResponsive() {
+  await requireAuthForProtectedRoute("daily-responsive");
+  await gotoPath("/scan");
+  await expectText(/Camera access needed/i, "camera-denied guidance", "frontend", ["src/screens/Scanner.tsx"]);
+  const upload = getUploadPhotoButton();
+  await upload.waitFor({ state: "visible" });
+  const metrics = await upload.evaluate((element) => {
+    element.focus();
+    const { width, height } = element.getBoundingClientRect();
+    const style = globalThis.getComputedStyle(element);
+    const pixel = globalThis.document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const luminance = (color) => {
+      pixel.clearRect(0, 0, 1, 1);
+      pixel.fillStyle = color;
+      pixel.fillRect(0, 0, 1, 1);
+      const channels = Array.from(pixel.getImageData(0, 0, 1, 1).data).slice(0, 3).map((channel) => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+    };
+    const colors = [luminance(style.color), luminance(style.backgroundColor)];
+    return {
+      contrast: (Math.max(...colors) + 0.05) / (Math.min(...colors) + 0.05),
+      focus: globalThis.document.activeElement === element,
+      focusVisible: element.matches(":focus-visible"),
+      fontSize: Number.parseFloat(style.fontSize),
+      height,
+      overflow: globalThis.document.documentElement.scrollWidth > globalThis.innerWidth,
+      reducedMotion: globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      width,
+    };
+  });
+  if (metrics.overflow || !metrics.focus || !metrics.focusVisible || !metrics.reducedMotion ||
+      metrics.height < 44 || metrics.width < 44 || metrics.fontSize < 14 || metrics.contrast < 4.5 || pageErrors.length) {
+    throw new QaIssue("frontend", `Mobile scanner checks failed at ${dailyWidth}px: ${JSON.stringify(metrics)}. Runtime errors: ${pageErrors.length}.`);
+  }
+  const browserErrors = consoleLogs.filter((entry) => entry.type === "error" && !/ERR_BLOCKED_BY_CLIENT/.test(entry.text));
+  if (browserErrors.length) {
+    throw new QaIssue("frontend", `Captured ${browserErrors.length} browser console errors at ${dailyWidth}px.`);
+  }
+  return { status: "pass", details: `Scanner upload fallback is usable at ${dailyWidth}px with denied camera and reduced motion.` };
 }
 
 async function requireAuthForProtectedRoute(scenario) {
@@ -807,9 +954,13 @@ async function createGeneratedEngineFixture() {
 }
 
 async function waitForScannerAiOutcome() {
-  const deadline = Date.now() + 120_000;
+  const deadline = Date.now() + (dailyMode === "synthetic" ? 35_000 : 120_000);
   while (Date.now() < deadline) {
     const text = await getBodyText();
+    if (dailyMode && await page.locator(".scanner-result-panel").isVisible() &&
+        getLastNetworkResponse("/api/identify")?.status === 200) {
+      return { text: compactText(await page.locator(".scanner-result-panel").innerText()), type: "result" };
+    }
     if (/Lens result|Best match|Complete brief|Tell me more/i.test(text)) {
       return { text: compactText(text), type: "result" };
     }
