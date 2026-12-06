@@ -31,7 +31,7 @@ env:
 
 jobs:
   baseline:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
       ran: ${{ steps.window.outputs.ran }}
@@ -61,13 +61,14 @@ jobs:
             echo 'Baseline: not run. Fewer than 30 minutes remain in the Eastern work window.' >> "$GITHUB_STEP_SUMMARY"
           fi
       - if: steps.window.outputs.ran == 'true'
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
+        run: npm ci
       - id: check
         if: steps.window.outputs.ran == 'true'
         continue-on-error: true
         run: npm run check
+      - name: Install Chromium for browser QA
+        if: steps.window.outputs.ran == 'true'
+        run: npx playwright install --with-deps chromium
       - id: browser
         if: steps.window.outputs.ran == 'true'
         continue-on-error: true
@@ -92,7 +93,9 @@ jobs:
           if [[ "$CHECK" == "success" && "$BROWSER" == "success" ]]; then
             echo "regression=false" >> "$GITHUB_OUTPUT"
           else
-            echo "regression=true" >> "$GITHUB_OUTPUT"
+            if [[ "$CHECK" == "failure" || "$BROWSER" == "failure" ]]; then
+              echo "regression=true" >> "$GITHUB_OUTPUT"
+            fi
             exit 1
           fi
 
@@ -103,7 +106,7 @@ jobs:
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
       (github.event_name == 'schedule' || inputs.allow_optional_work) &&
       vars.DAILY_CLOUD_STAGING == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: deepspec-daily-staging
     env:
@@ -175,7 +178,7 @@ jobs:
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
       (github.event_name == 'schedule' || inputs.allow_optional_work) &&
       vars.DAILY_CLOUD_AUTOFIX == 'true' && github.run_attempt == 1
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -211,7 +214,7 @@ jobs:
   patch:
     needs: [baseline, select]
     if: always() && !cancelled() && needs.select.outputs.issue != ''
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: deepspec-daily-codex
     env:
@@ -271,7 +274,7 @@ jobs:
   verify:
     needs: [baseline, patch]
     if: always() && !cancelled() && needs.patch.outputs.status == 'patch generated'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       DAILY_CLOUD_STARTED_AT: ${{ needs.baseline.outputs.started_at }}
@@ -315,7 +318,7 @@ jobs:
     if: >-
       always() && !cancelled() && needs.verify.outputs.verified == 'true' &&
       vars.DAILY_CLOUD_DRAFTS == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
@@ -361,7 +364,7 @@ jobs:
   handoff:
     needs: [baseline, staging, select, patch, verify, publish]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 3
     env:
       BASELINE: ${{ needs.baseline.result }}
