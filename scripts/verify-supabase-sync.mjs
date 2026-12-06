@@ -11,13 +11,23 @@ const TEST_IMAGE_BYTES = Buffer.from(
 const TEST_IMAGE_MIME_TYPE = "image/jpeg";
 const TEST_IMAGE_HASH = createHash("sha256").update(TEST_IMAGE_BYTES).digest("hex");
 
-loadLocalEnv(".env.local");
-loadLocalEnv(".env");
+const dailyStaging = process.argv.includes("--daily-staging");
+if (!dailyStaging) {
+  loadLocalEnv(".env.local");
+  loadLocalEnv(".env");
+}
 
-const config = {
-  key: process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim(),
-  url: process.env.VITE_SUPABASE_URL?.trim(),
-};
+const config = dailyStaging
+  ? readDailyStagingConfig()
+  : {
+      key: process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim(),
+      url: process.env.VITE_SUPABASE_URL?.trim(),
+    };
+
+if (dailyStaging && !config) {
+  console.error("Staging sync blocked: configure the dedicated DAILY_QA project, publishable key, and two distinct test accounts.");
+  process.exit(2);
+}
 
 if (!config.url || !config.key) {
   fail(
@@ -35,23 +45,30 @@ let userId;
 let imagePath;
 let secondImagePath;
 let ownerClient;
+let otherClient;
 let failureMessage;
 
 try {
-  console.log("[0/9] Checking Supabase Auth settings...");
-  await runPreflight(config);
-  console.log("      Anonymous sign-ins are enabled in Supabase Auth settings.");
+  if (!dailyStaging) {
+    console.log("[0/9] Checking Supabase Auth settings...");
+    await runPreflight(config);
+    console.log("      Anonymous sign-ins are enabled in Supabase Auth settings.");
+  }
 
-  ownerClient = createClient(config.url, config.key, {
-    auth: {
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-      persistSession: false,
-    },
-  });
-
-  console.log("[1/9] Signing in as an anonymous Supabase user...");
-  const firstUser = await signInAnonymously(ownerClient, config);
+  ownerClient = createVerifierClient(config);
+  console.log(dailyStaging
+    ? "[1/9] Signing in as two dedicated staging test users..."
+    : "[1/9] Signing in as an anonymous Supabase user...");
+  const firstUser = dailyStaging
+    ? await signInDailyAccount(ownerClient, config.owner)
+    : await signInAnonymously(ownerClient, config);
+  if (dailyStaging) {
+    otherClient = createVerifierClient(config);
+    const otherUser = await signInDailyAccount(otherClient, config.other);
+    if (otherUser.id === firstUser.id) {
+      throw new Error("Staging sync requires two different confirmed users.");
+    }
+  }
   userId = firstUser.id;
   imagePath = `${userId}/${testId}.jpg`;
   secondImagePath = `${userId}/${secondTestId}.jpg`;
@@ -73,8 +90,8 @@ try {
   );
 
   console.log("[3/9] Writing multiple scan_lookups rows through RLS...");
-  await writeScanLookupRow(ownerClient, userId, testId, imagePath, "Phase 8 Test Part");
-  await writeScanLookupRow(ownerClient, userId, secondTestId, secondImagePath, "Phase 8 Second Test Part");
+  const firstScan = await writeScanLookupRow(ownerClient, userId, testId, imagePath, "Phase 8 Test Part");
+  const secondScan = await writeScanLookupRow(ownerClient, userId, secondTestId, secondImagePath, "Phase 8 Second Test Part");
 
   console.log("[4/9] Writing durable dataset detail rows through RLS...");
   await writeDatasetDetailRows(ownerClient, userId, testId);
@@ -101,16 +118,18 @@ try {
   await assertOwnerDatasetRows(ownerClient, testId);
   await assertOwnerDatasetRows(ownerClient, secondTestId);
   await assertOwnerScanCount(ownerClient, [testId, secondTestId]);
+  if (dailyStaging) {
+    await assertDailyReviewFields(ownerClient, firstScan);
+    await assertDailyReviewFields(ownerClient, secondScan);
+  }
 
-  console.log("[6/9] Proving another anonymous user cannot read those scan datasets...");
-  const otherClient = createClient(config.url, config.key, {
-    auth: {
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-      persistSession: false,
-    },
-  });
-  await signInAnonymously(otherClient, config);
+  console.log(dailyStaging
+    ? "[6/9] Proving the second staging user cannot read those scan datasets..."
+    : "[6/9] Proving another anonymous user cannot read those scan datasets...");
+  if (!otherClient) {
+    otherClient = createVerifierClient(config);
+    await signInAnonymously(otherClient, config);
+  }
   await assertCrossUserCannotRead(otherClient, "scan_lookups", "local_id", testId);
   await assertCrossUserCannotRead(otherClient, "scan_candidates", "scan_local_id", testId);
   await assertCrossUserCannotRead(otherClient, "scan_evidence", "scan_local_id", testId);
@@ -125,58 +144,135 @@ try {
   await assertCrossUserCannotRead(otherClient, "sync_events", "scan_local_id", secondTestId);
 
   console.log("[7/9] Downloading the private images as the owner...");
-  await assertNoError(await ownerClient.storage.from(SCAN_BUCKET).download(imagePath), "Owner storage download failed");
-  await assertNoError(await ownerClient.storage.from(SCAN_BUCKET).download(secondImagePath), "Second owner storage download failed");
+  await verifyScanImage(ownerClient, otherClient, imagePath);
+  await verifyScanImage(ownerClient, otherClient, secondImagePath);
 
   console.log("[8/9] Confirmed one user can save multiple private scan records.");
-  console.log("Phase 8 cloud sync verification passed.");
 } catch (error) {
   failureMessage = error instanceof Error ? error.message : "Unknown verification error.";
 } finally {
-  if (ownerClient && userId && imagePath) {
-    await cleanupTestData(ownerClient, userId, testId, imagePath);
-  }
-  if (ownerClient && userId && secondImagePath) {
-    await cleanupTestData(ownerClient, userId, secondTestId, secondImagePath);
+  if (ownerClient && userId && imagePath && secondImagePath) {
+    for (const [scanId, path] of [[testId, imagePath], [secondTestId, secondImagePath]]) {
+      try {
+        await cleanupTestData(ownerClient, userId, scanId, path);
+      } catch {
+        failureMessage = [failureMessage, "Could not clean up a synthetic verification record or image."]
+          .filter(Boolean).join(" ");
+      }
+    }
   }
 
   if (failureMessage) {
     fail(failureMessage);
+  } else {
+    console.log(dailyStaging ? "Daily staging sync and isolation passed." : "Phase 8 cloud sync verification passed.");
   }
 }
 
 async function writeScanLookupRow(supabase, userId, localId, rowImagePath, trainingLabel) {
+  const timestamp = new Date().toISOString();
+  const row = {
+    analyzed_at: timestamp,
+    captured_at: timestamp,
+    chat_history: [],
+    correction: dailyStaging ? "Synthetic part review" : null,
+    created_at: timestamp,
+    error_code: null,
+    error_message: null,
+    image_path: rowImagePath,
+    image_byte_length: TEST_IMAGE_BYTES.length,
+    image_hash: TEST_IMAGE_HASH,
+    image_mime_type: TEST_IMAGE_MIME_TYPE,
+    local_id: localId,
+    notes: "Phase 8 verification row. Safe to delete.",
+    rating: dailyStaging ? "down" : null,
+    result_json: {
+      confidence: "high",
+      partName: trainingLabel,
+      safetyTriage: "can_help",
+    },
+    scan_category: dailyStaging ? "engine" : "unknown",
+    training_label: trainingLabel,
+    training_status: dailyStaging ? "user_corrected" : "raw_unreviewed",
+    user_id: userId,
+  };
   await assertNoError(
-    await supabase.from("scan_lookups").upsert(
-      {
-        analyzed_at: new Date().toISOString(),
-        captured_at: new Date().toISOString(),
-        chat_history: [],
-        correction: null,
-        created_at: new Date().toISOString(),
-        error_code: null,
-        error_message: null,
-        image_path: rowImagePath,
-        image_byte_length: TEST_IMAGE_BYTES.length,
-        image_hash: TEST_IMAGE_HASH,
-        image_mime_type: TEST_IMAGE_MIME_TYPE,
-        local_id: localId,
-        notes: "Phase 8 verification row. Safe to delete.",
-        rating: null,
-        result_json: {
-          confidence: "high",
-          partName: trainingLabel,
-          safetyTriage: "can_help",
-        },
-        scan_category: "unknown",
-        training_label: trainingLabel,
-        training_status: "raw_unreviewed",
-        user_id: userId,
-      },
-      { onConflict: "user_id,local_id" },
-    ),
+    await supabase.from("scan_lookups").upsert(row, { onConflict: "user_id,local_id" }),
     "scan_lookups upsert failed",
   );
+  return row;
+}
+
+function readDailyStagingConfig() {
+  const projectRef = process.env.DAILY_QA_PROJECT_REF?.trim();
+  const expectedUrl = `https://${projectRef}.supabase.co`;
+  const url = process.env.DAILY_QA_SUPABASE_URL?.trim().replace(/\/$/, "");
+  const key = process.env.DAILY_QA_SUPABASE_PUBLISHABLE_KEY?.trim();
+  const owner = { email: process.env.DAILY_QA_EMAIL?.trim(), password: process.env.DAILY_QA_PASSWORD };
+  const other = { email: process.env.DAILY_QA_OTHER_EMAIL?.trim(), password: process.env.DAILY_QA_OTHER_PASSWORD };
+  if (!/^[a-z0-9]{20}$/.test(projectRef ?? "") || url !== expectedUrl || !isPublishableKey(key)
+    || !owner.email || !owner.password || !other.email || !other.password
+    || owner.email.toLowerCase() === other.email.toLowerCase()) {
+    return null;
+  }
+  return { url, key, owner, other };
+}
+
+function isPublishableKey(key) {
+  if (!key) return false;
+  if (key.startsWith("sb_publishable_")) return true;
+  const parts = key.split(".");
+  if (parts.length !== 3) return false;
+  try {
+    return JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")).role === "anon";
+  } catch {
+    return false;
+  }
+}
+
+function createVerifierClient(config) {
+  return createClient(config.url, config.key, {
+    auth: { autoRefreshToken: false, detectSessionInUrl: false, persistSession: false },
+  });
+}
+
+async function signInDailyAccount(supabase, credentials) {
+  const { data, error } = await supabase.auth.signInWithPassword(credentials);
+  if (error || !data.session || !data.user?.email_confirmed_at || data.user.is_anonymous) {
+    throw new Error("Staging password sign-in failed or did not return a confirmed test user.");
+  }
+  return data.user;
+}
+
+async function assertDailyReviewFields(supabase, expected) {
+  const fields = ["scan_category", "rating", "correction", "notes", "training_label", "training_status"];
+  const result = await supabase.from("scan_lookups")
+    .select([...fields, "result_json", "created_at", "captured_at", "analyzed_at"].join(","))
+    .eq("local_id", expected.local_id).single();
+  await assertNoError(result, "Staging review field read failed");
+  const row = result.data;
+  if (fields.some((field) => row?.[field] !== expected[field])
+    || Object.entries(expected.result_json).some(([key, value]) => row?.result_json?.[key] !== value)
+    || ["created_at", "captured_at", "analyzed_at"].some((field) => Date.parse(row?.[field]) !== Date.parse(expected[field]))) {
+    throw new Error("A saved scan lost or changed its model result, review values, or timestamps.");
+  }
+}
+
+async function verifyScanImage(owner, other, path) {
+  const owned = await owner.storage.from(SCAN_BUCKET).download(path);
+  await assertNoError(owned, "Owner storage download failed");
+  if (!dailyStaging) return;
+
+  const hash = owned.data && createHash("sha256").update(Buffer.from(await owned.data.arrayBuffer())).digest("hex");
+  if (hash !== TEST_IMAGE_HASH) throw new Error("The reopened scan photo did not match the stored fixture.");
+
+  const crossRead = await other.storage.from(SCAN_BUCKET).download(path);
+  if (!crossRead.error || crossRead.data) throw new Error("Another staging account could read a private scan image.");
+  const denialCodes = ["403", "404", "NoSuchKey", "AccessDenied"];
+  if (!denialCodes.includes(crossRead.error.statusCode)
+    && ![403, 404].includes(crossRead.error.status)) {
+    throw new Error("Cross-user image check did not return a permission denial or a hidden object.");
+  }
 }
 
 async function signInAnonymously(supabase, config) {
@@ -427,7 +523,7 @@ async function assertCrossUserCannotRead(supabase, table, idColumn, scanLocalId)
   await assertNoError(crossRead, `${table} cross-user RLS check failed`);
 
   if ((crossRead.data ?? []).length !== 0) {
-    throw new Error(`RLS failed: another anonymous user could read ${table}.`);
+    throw new Error(`RLS failed: another user could read ${table}.`);
   }
 }
 
@@ -455,9 +551,12 @@ function formatSupabaseError(error) {
 }
 
 async function cleanupTestData(supabase, userId, testId, imagePath) {
-  await supabase.from("sync_events").delete().eq("user_id", userId).eq("scan_local_id", testId);
-  await supabase.from("scan_lookups").delete().eq("user_id", userId).eq("local_id", testId);
-  await supabase.storage.from(SCAN_BUCKET).remove([imagePath]);
+  const events = await supabase.from("sync_events").delete().eq("user_id", userId).eq("scan_local_id", testId);
+  const scan = await supabase.from("scan_lookups").delete().eq("user_id", userId).eq("local_id", testId);
+  const image = await supabase.storage.from(SCAN_BUCKET).remove([imagePath]);
+  if (dailyStaging && (events.error || scan.error || image.error)) {
+    throw new Error("Staging fixture cleanup failed.");
+  }
 }
 
 function loadLocalEnv(filename) {
