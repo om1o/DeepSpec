@@ -5,7 +5,7 @@ describe("createChatResponse", () => {
     vi.restoreAllMocks();
   });
 
-  it("requires a server-side Gemini key", async () => {
+  it("requires a server-side AI provider key", async () => {
     await expect(createChatResponse({ userMessage: "What does it do?" }, {})).resolves.toMatchObject({
       status: 500,
       body: {
@@ -13,6 +13,41 @@ describe("createChatResponse", () => {
           code: "not_configured",
         },
       },
+    });
+  });
+
+  it("returns a Groq chat answer when Gemini is absent", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ choices: [{ message: { content: "  The alternator charges the battery.  " } }] }),
+    );
+
+    await expect(createChatResponse({ userMessage: "What does it do?" }, { GROQ_API_KEY: "test-key" }))
+      .resolves.toEqual({ status: 200, body: { message: "The alternator charges the battery." } });
+    expect(fetchSpy).toHaveBeenCalledWith("https://api.groq.com/openai/v1/chat/completions", expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: "Bearer test-key" }),
+    }));
+    const request = JSON.parse(fetchSpy.mock.calls[0][1]?.body as string);
+    expect(request).toMatchObject({
+      model: "openai/gpt-oss-20b",
+      messages: [
+        { role: "system", content: expect.any(String) },
+        { role: "user", content: "What does it do?" },
+      ],
+    });
+  });
+
+  it("keeps Groq rate limits retryable and rejects missing choices", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ error: { message: "Rate limited" } }, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({ choices: [] }));
+    const question = { userMessage: "What does it do?" };
+    const env = { GROQ_API_KEY: "test-key" };
+
+    await expect(createChatResponse(question, env)).resolves.toMatchObject({
+      status: 429, body: { error: { code: "rate_limited" } },
+    });
+    await expect(createChatResponse(question, env)).resolves.toMatchObject({
+      status: 502, body: { error: { code: "invalid_response" } },
     });
   });
 

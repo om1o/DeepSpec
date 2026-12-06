@@ -60,7 +60,7 @@ describe("createIdentifyResponse", () => {
     rmSync(resolve(process.cwd(), "tmp-test-dataset-index"), { force: true, recursive: true });
   });
 
-  it("requires a server-side Gemini key", async () => {
+  it("requires a server-side AI provider", async () => {
     await expect(createIdentifyResponse({ imageBase64 }, {})).resolves.toMatchObject({
       status: 500,
       body: {
@@ -69,6 +69,37 @@ describe("createIdentifyResponse", () => {
         },
       },
     });
+  });
+
+  it("uses Groq for identification when Gemini has no server key", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] }),
+    );
+
+    await expect(createIdentifyResponse({ imageBase64 }, { GROQ_API_KEY: "groq-test" })).resolves.toMatchObject({
+      status: 200,
+      body: { modelRun: { provider: "groq", model: "qwen/qwen3.8-27b" } },
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0][0]).toBe("https://api.groq.com/openai/v1/chat/completions");
+    expect(JSON.parse(fetchSpy.mock.calls[0][1]?.body as string)).toMatchObject({
+      reasoning_effort: "none",
+      response_format: {
+        type: "json_schema",
+        json_schema: { schema: { required: expect.arrayContaining(["partName", "safetyTriage", "evidenceRegions"]) } },
+      },
+    });
+  });
+
+  it("reports the configured backup's rate limit when Gemini is absent", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ error: { message: "Rate limited" } }, { status: 429 }),
+    );
+
+    await expect(createIdentifyResponse({ imageBase64 }, {
+      GROQ_API_KEY: "groq-test",
+      DEEPSPEC_BACKUP_RATE_LIMIT_RETRIES: "0",
+    })).resolves.toMatchObject({ status: 429, body: { error: { code: "rate_limited" } } });
   });
 
   it("rejects invalid image payloads", async () => {

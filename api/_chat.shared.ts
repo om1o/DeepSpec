@@ -21,17 +21,23 @@ export type ChatResponse =
 
 const DEFAULT_MODEL = "gemini-2.5-flash";
 const DEFAULT_FALLBACK_MODELS = ["gemini-2.5-flash-lite"];
+const GROQ_CHAT_MODEL = "openai/gpt-oss-20b";
 const RETRYABLE_PROVIDER_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 
 export async function createChatResponse(body: unknown, env: Record<string, string | undefined>): Promise<ChatResponse> {
-  const apiKey = env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return errorResponse(500, "not_configured", "Deep Spec chat is not configured. Add GEMINI_API_KEY on the server.");
+  const apiKey = env.GEMINI_API_KEY?.trim() || "";
+  const groqKey = env.GROQ_API_KEY?.trim();
+  if (!apiKey && !groqKey) {
+    return errorResponse(500, "not_configured", "Deep Spec chat is not configured. Add GEMINI_API_KEY or GROQ_API_KEY on the server.");
   }
 
   const parsed = parseChatRequest(body);
   if ("error" in parsed) {
     return parsed.error;
+  }
+
+  if (!apiKey && groqKey) {
+    return createGroqChatResponse(parsed.userMessage, groqKey);
   }
 
   const models = getChatModels(env);
@@ -101,6 +107,44 @@ export async function createChatResponse(body: unknown, env: Record<string, stri
   return rateLimited
     ? errorResponse(429, "rate_limited", "Too many AI chat requests right now. Try again in a few minutes.")
     : lastRetryableError ?? errorResponse(502, "provider_error", "The AI provider rejected this request.");
+}
+
+async function createGroqChatResponse(userMessage: string, apiKey: string): Promise<ChatResponse> {
+  const startedAt = Date.now();
+  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    signal: AbortSignal.timeout(20_000),
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: GROQ_CHAT_MODEL,
+      messages: [
+        { role: "system", content: FOLLOWUP_PROMPT },
+        { role: "user", content: userMessage },
+      ],
+      reasoning_effort: "low",
+      include_reasoning: false,
+      max_completion_tokens: 600,
+    }),
+  }).catch(() => null);
+  if (!response) {
+    return errorResponse(502, "network", "Deep Spec could not reach Groq.");
+  }
+  if (response.status === 429) {
+    return errorResponse(429, "rate_limited", "Too many AI chat requests right now. Try again in a few minutes.");
+  }
+  const payload = await response.json().catch(() => null);
+  const body = isRecord(payload) ? payload : null;
+  if (!response.ok) {
+    return errorResponse(response.status, "provider_error", getProviderErrorMessage(body));
+  }
+  const firstChoice = Array.isArray(body?.choices) ? body.choices[0] : null;
+  const content = isRecord(firstChoice) && isRecord(firstChoice.message) ? firstChoice.message.content : null;
+  const message = cleanChatMessage(typeof content === "string" ? content : null);
+  if (!message) {
+    return errorResponse(502, "invalid_response", "Groq did not return a usable chat answer.");
+  }
+  console.info("[DeepSpec Chat]", { provider: "groq", model: GROQ_CHAT_MODEL, latencyMs: Date.now() - startedAt, success: true });
+  return { status: 200, body: { message } };
 }
 
 function getChatModels(env: Record<string, string | undefined>) {
