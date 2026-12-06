@@ -29,7 +29,7 @@ describe("findMissingPublicTargets", () => {
     await mkdir(path.join(root, "brand"));
     await writeFile(
       path.join(root, "index.html"),
-      '<meta property="og:image" content="https://deepspec.app/brand/missing.png"><a href="/articles/guide.html">Guide</a><a href="/articles/missing.html">Missing guide</a>',
+      '<meta property="og:image" content="https://deepspec.vercel.app/brand/missing.png"><a href="/articles/guide.html">Guide</a><a href="/articles/missing.html">Missing guide</a>',
     );
     await writeFile(path.join(root, "articles", "guide.html"), '<a href="/">Home</a>');
     await writeFile(path.join(root, "articles", "guide.md"), "Related: https://deepspec.app/articles/guide.html\n");
@@ -48,7 +48,7 @@ describe("findMissingPublicTargets", () => {
       },
       {
         source: "index.html",
-        reference: "https://deepspec.app/brand/missing.png",
+        reference: "https://deepspec.vercel.app/brand/missing.png",
         target: "brand/missing.png",
       },
     ]);
