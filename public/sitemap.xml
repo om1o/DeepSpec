@@ -1,47 +1,47 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://deepspec.app/</loc>
+    <loc>https://deepspec.vercel.app/</loc>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://deepspec.app/articles/ai-car-part-finding.html</loc>
+    <loc>https://deepspec.vercel.app/articles/ai-car-part-finding.html</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://deepspec.app/articles/ai-car-parts-scanner.html</loc>
+    <loc>https://deepspec.vercel.app/articles/ai-car-parts-scanner.html</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://deepspec.app/articles/car-damage-ai-scanner.html</loc>
+    <loc>https://deepspec.vercel.app/articles/car-damage-ai-scanner.html</loc>
     <changefreq>monthly</changefreq>
     <priority>0.75</priority>
   </url>
   <url>
-    <loc>https://deepspec.app/articles/visual-ai-inspection-tools.html</loc>
+    <loc>https://deepspec.vercel.app/articles/visual-ai-inspection-tools.html</loc>
     <changefreq>monthly</changefreq>
     <priority>0.75</priority>
   </url>
   <url>
-    <loc>https://deepspec.app/articles/ai-car-part-finding.md</loc>
+    <loc>https://deepspec.vercel.app/articles/ai-car-part-finding.md</loc>
     <changefreq>monthly</changefreq>
     <priority>0.4</priority>
   </url>
   <url>
-    <loc>https://deepspec.app/articles/ai-car-parts-scanner.md</loc>
+    <loc>https://deepspec.vercel.app/articles/ai-car-parts-scanner.md</loc>
     <changefreq>monthly</changefreq>
     <priority>0.4</priority>
   </url>
   <url>
-    <loc>https://deepspec.app/articles/car-damage-ai-scanner.md</loc>
+    <loc>https://deepspec.vercel.app/articles/car-damage-ai-scanner.md</loc>
     <changefreq>monthly</changefreq>
     <priority>0.4</priority>
   </url>
   <url>
-    <loc>https://deepspec.app/articles/visual-ai-inspection-tools.md</loc>
+    <loc>https://deepspec.vercel.app/articles/visual-ai-inspection-tools.md</loc>
     <changefreq>monthly</changefreq>
     <priority>0.4</priority>
   </url>

@@ -1,4 +1,4 @@
-import { IDENTIFY_PROMPT } from "../src/services/systemPrompts";
+import { IDENTIFY_PROMPT } from "../src/services/systemPrompts.js";
 import {
   SCAN_CATEGORIES,
   type CandidatePart,
@@ -15,7 +15,7 @@ import {
   type ScanCategory,
   type SourceLink,
   type VehicleContext,
-} from "../src/types";
+} from "../src/types/index.js";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -54,7 +54,7 @@ const DEFAULT_MODEL = "gemini-2.5-flash";
 const DEFAULT_FALLBACK_MODELS = ["gemini-2.5-flash-lite"];
 const DEFAULT_HF_IDENTIFY_MODEL = "Qwen/Qwen2.5-VL-7B-Instruct";
 const DEFAULT_HF_ROUTER_CHAT_COMPLETIONS_URL = "https://router.huggingface.co/v1/chat/completions";
-const DEFAULT_GROQ_IDENTIFY_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct";
+const DEFAULT_GROQ_IDENTIFY_MODEL = "qwen/qwen3.8-27b";
 const DEFAULT_GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions";
 const DEFAULT_OLLAMA_IDENTIFY_MODEL = "llava:latest";
 const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
@@ -240,18 +240,14 @@ export async function createIdentifyResponse(body: unknown, env: Record<string, 
   const hasHfFallback = isHfIdentifyFallbackConfigured(env);
   const hasGroqFallback = isGroqIdentifyFallbackConfigured(env);
   const hasOllamaFallback = isOllamaIdentifyFallbackEnabled(env);
-  const apiKey = env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return hasOllamaFallback
-      ? createOllamaIdentifyResponse(parsed, ocr, env)
-      : errorResponse(500, "not_configured", "Deep Spec AI is not configured. Add GEMINI_API_KEY on the server.");
-  }
-
+  const apiKey = env.GEMINI_API_KEY?.trim();
   const models = getIdentifyModels(env);
   let rateLimited = false;
-  let lastRetryableError: IdentifyResponse | null = null;
+  let lastRetryableError: IdentifyResponse | null = apiKey
+    ? null
+    : errorResponse(500, "not_configured", "Deep Spec AI is not configured. Configure a server-side AI provider.");
 
-  for (let index = 0; index < models.length; index += 1) {
+  for (let index = 0; apiKey && index < models.length; index += 1) {
     const model = models[index];
     const hasFallback = index < models.length - 1;
     const fallbackAvailable = hasFallback || hasHfFallback || hasGroqFallback || hasOllamaFallback;
@@ -349,6 +345,7 @@ export async function createIdentifyResponse(body: unknown, env: Record<string, 
     if ("error" in response.body && response.body.error.code === "invalid_response") {
       return response;
     }
+    if (!apiKey) lastRetryableError = response;
   }
 
   if (hasHfFallback && lastRetryableError) {
@@ -363,11 +360,12 @@ export async function createIdentifyResponse(body: unknown, env: Record<string, 
     if ("error" in response.body && response.body.error.code === "invalid_response") {
       return response;
     }
+    if (!apiKey) lastRetryableError = response;
   }
 
   if (hasOllamaFallback && lastRetryableError) {
     const response = await createOllamaIdentifyResponse(parsed, ocr, env);
-    if (response.status === 200) {
+    if (!apiKey || response.status === 200) {
       return response;
     }
 
@@ -592,6 +590,7 @@ function fetchBackendIdentify(
   ocr: { text: string; model: string } | null,
   sourceContext: string | null,
 ) {
+  const usesQwenSchema = backend.provider === "groq" && backend.model === DEFAULT_GROQ_IDENTIFY_MODEL;
   const content = [
     {
       type: "text",
@@ -641,7 +640,15 @@ function fetchBackendIdentify(
       ],
       max_tokens: HF_IDENTIFY_MAX_OUTPUT_TOKENS,
       temperature: 0.1,
-      response_format: { type: "json_object" },
+      ...(usesQwenSchema
+        ? {
+            reasoning_effort: "none",
+            response_format: {
+              type: "json_schema",
+              json_schema: { name: "deep_spec_identification", schema: IDENTIFICATION_RESPONSE_SCHEMA },
+            },
+          }
+        : { response_format: { type: "json_object" } }),
     }),
   }).catch(() => null);
 }

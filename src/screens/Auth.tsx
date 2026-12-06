@@ -2,6 +2,7 @@ import { ClipboardEvent, FormEvent, useCallback, useEffect, useMemo, useRef, use
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   getVerifiedAuthUser,
+  isAnonymousAuthEnabled,
   isGitHubAuthEnabled,
   isGoogleAuthEnabled,
   normalizePostAuthRedirectPath,
@@ -40,6 +41,7 @@ export default function Auth() {
   const githubAuthEnabled = isGitHubAuthEnabled();
   const oauthEnabled = googleAuthEnabled || githubAuthEnabled;
   const canSubmit = supabaseConfigured;
+  const [anonymousAuthEnabled, setAnonymousAuthEnabled] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("password");
   const [passwordMode, setPasswordMode] = useState<PasswordMode>("signin");
   const [step, setStep] = useState<AuthStep>("email");
@@ -98,6 +100,16 @@ export default function Auth() {
       isMounted = false;
     };
   }, [finishVerifiedLogin]);
+
+  useEffect(() => {
+    let active = true;
+    void isAnonymousAuthEnabled().then((enabled) => {
+      if (active) setAnonymousAuthEnabled(enabled);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (step === "code") {
@@ -164,7 +176,14 @@ export default function Auth() {
           return;
         }
       } catch (authError) {
-        setError(formatAuthError(authError));
+        if (passwordMode === "anonymous" && typeof authError === "object" && authError !== null
+          && "code" in authError && authError.code === "anonymous_provider_disabled") {
+          setAnonymousAuthEnabled(false);
+          setPasswordMode("signin");
+          setError("Guest sign-in is unavailable. Sign in with a password or email link.");
+        } else {
+          setError(formatAuthError(authError));
+        }
       } finally {
         setIsSubmitting(false);
       }
@@ -306,7 +325,7 @@ export default function Auth() {
             </div>
             <div className="grid grid-cols-3 gap-3">
               <StatusCell label="Auth" value="Password first" />
-              <StatusCell label="Email" value="Optional" />
+              <StatusCell label="Email" value={anonymousAuthEnabled ? "Optional" : "Sign-in link"} />
               <StatusCell label="Session" value="Verified" />
             </div>
           </div>
@@ -324,7 +343,9 @@ export default function Auth() {
             <p className="text-sm font-black uppercase tracking-[0.14em] text-[var(--ds-accent)]">Deep Spec account</p>
             <h1 className="mt-3 text-4xl font-black tracking-normal text-white">Sign in</h1>
             <p className="mt-3 text-base font-semibold leading-7 text-white/68">
-              Use an existing password account or start a private Supabase session without email.
+              {anonymousAuthEnabled
+                ? "Sign in with email or continue as a guest."
+                : "Sign in with your password or an email link to scan and save car parts."}
             </p>
           </div>
 
@@ -410,7 +431,7 @@ export default function Auth() {
 
               {authMode === "password" ? (
                 <>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className={anonymousAuthEnabled ? "grid grid-cols-3 gap-2" : "grid grid-cols-2 gap-2"}>
                     <button
                       type="button"
                       onClick={() => setPasswordMode("signin")}
@@ -425,13 +446,15 @@ export default function Auth() {
                     >
                       Create
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setPasswordMode("anonymous")}
-                      className={passwordMode === "anonymous" ? "h-11 rounded-[8px] border border-[var(--ds-accent)] bg-[var(--ds-accent-soft)] text-sm font-black text-white" : "h-11 rounded-[8px] border border-white/12 bg-white/5 text-sm font-black text-white/62"}
-                    >
-                      No email
-                    </button>
+                    {anonymousAuthEnabled ? (
+                      <button
+                        type="button"
+                        onClick={() => setPasswordMode("anonymous")}
+                        className={passwordMode === "anonymous" ? "h-11 rounded-[8px] border border-[var(--ds-accent)] bg-[var(--ds-accent-soft)] text-sm font-black text-white" : "h-11 rounded-[8px] border border-white/12 bg-white/5 text-sm font-black text-white/62"}
+                      >
+                        No email
+                      </button>
+                    ) : null}
                   </div>
                   {passwordMode !== "anonymous" ? (
                     <label className="block">

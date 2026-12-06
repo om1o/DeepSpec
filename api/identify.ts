@@ -1,4 +1,4 @@
-import { createIdentifyResponse } from "./identify.shared";
+import { createIdentifyResponse } from "./_identify.shared.js";
 
 type VercelRequest = {
   method?: string;

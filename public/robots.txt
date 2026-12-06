@@ -31,4 +31,4 @@ Allow: /
 User-agent: Google-Extended
 Allow: /
 
-Sitemap: https://deepspec.app/sitemap.xml
+Sitemap: https://deepspec.vercel.app/sitemap.xml

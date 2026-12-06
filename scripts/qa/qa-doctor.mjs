@@ -320,6 +320,14 @@ async function checkPageLoad(state, baseUrl) {
   }
 
   try {
+    if (["synthetic", "live"].includes(process.env.DEEP_SPEC_DAILY_BROWSER) && new URL(baseUrl).hostname === "127.0.0.1") {
+      await state.page.route("https://daily-qa.invalid/auth/v1/settings", (route) =>
+        route.fulfill({
+          headers: { "access-control-allow-origin": baseUrl, "access-control-allow-headers": "apikey" },
+          json: { external: { anonymous_users: true } },
+        }),
+      );
+    }
     const response = await state.page.goto(`${baseUrl}/auth`, {
       waitUntil: "commit",
       timeout: 30_000,
@@ -459,7 +467,7 @@ async function checkSelectors(state) {
         hasNoEmailPath: text.includes("No email"),
       };
     });
-    const passed = selectorState.hasEmailInput && selectorState.hasPrimarySubmit && selectorState.hasNoEmailPath;
+    const passed = selectorState.hasEmailInput && selectorState.hasPrimarySubmit;
 
     return checkResult(
       "selectors are not stale",
@@ -482,8 +490,7 @@ async function waitForAuthSurface(page) {
   await page.waitForFunction(() => {
     const text = globalThis.document.body?.innerText ?? "";
     return Boolean(globalThis.document.querySelector("input[name='email']"))
-      && text.includes("Sign in")
-      && text.includes("No email");
+      && text.includes("Sign in to scanner");
   }, { timeout: 30_000 });
 }
 

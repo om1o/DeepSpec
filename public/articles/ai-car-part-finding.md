@@ -4,7 +4,7 @@ Yes. AI tools can save time for engineers when they reduce repetitive lookup wor
 
 The same idea helps regular car owners. Instead of searching random forums for car parts, a camera-first AI helper can start with what is actually in front of them.
 
-Try the Deep Spec scanner: https://deepspec.app/
+Try the Deep Spec scanner: https://deepspec.vercel.app/
 
 ## What AI car part finding should do
 
@@ -38,7 +38,7 @@ Deep Spec should not be used as a repair certification tool. For brakes, steerin
 
 ## Next step
 
-Open Deep Spec and scan a part with the camera-first workflow: https://deepspec.app/
+Open Deep Spec and scan a part with the camera-first workflow: https://deepspec.vercel.app/
 
 ## Quick answers
 
