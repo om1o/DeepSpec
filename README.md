@@ -1,6 +1,6 @@
 # Deep Spec
 
-Mobile-first PWA scanner for identifying car parts. The current build covers scanning, AI identification, trust checks, saved scan records, and follow-up chat through server-side Gemini proxies.
+Mobile-first PWA scanner for identifying car parts. The current build covers scanning, AI identification, trust checks, saved scan records, and follow-up chat through server-side AI endpoints.
 
 See `docs/PROJECT_GOAL.md` for the Deep Spec engineering, UI, UX, framework, and definition-of-done standard.
 
@@ -23,7 +23,7 @@ GEMINI_CHAT_MODEL=gemini-3.5-flash-lite
 GEMINI_CHAT_FALLBACK_MODELS=
 ```
 
-Do not use a `VITE_` API key. The app calls `/api/identify` and `/api/chat`, and the server-side proxies send the key to Gemini.
+Keep provider keys on the server. The app calls `/api/identify` and `/api/chat`. A server-side `GROQ_API_KEY` supports identification and also powers follow-up chat when `GEMINI_API_KEY` is absent.
 
 The default model has no automatic Gemini fallback. Add comma-separated fallback models only when your project can use them. Explicit model overrides remain supported; selecting a Gemini 2.5 Flash primary retains the Gemini 2.5 Flash-Lite fallback for projects that still have access to those models.
 
@@ -207,4 +207,4 @@ The app includes search metadata, JSON-LD, `robots.txt`, `sitemap.xml`, `llms.tx
 
 Each article also has a `.md` version for AI-readable discovery.
 
-Before launch, replace `https://deepspec.app` in SEO files with the real production domain. Buying or connecting a domain needs parent help.
+The SEO files use `https://deepspec.vercel.app`. Update the canonical URLs, public links, and sitemap together if Deep Spec moves to a custom domain.

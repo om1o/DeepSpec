@@ -66,4 +66,4 @@ Disallow: /
 User-agent: *
 Allow: /
 
-Sitemap: https://deepspec.app/sitemap.xml
+Sitemap: https://deepspec.vercel.app/sitemap.xml

@@ -1040,7 +1040,7 @@ async function ensureCloudUser(supabase: SupabaseClient, scope: AccountScope): P
 }
 
 function assertVerifiedCloudUser(user: User) {
-  if (user.is_anonymous === true || (!user.email_confirmed_at && !user.phone_confirmed_at)) {
+  if (user.is_anonymous !== true && !user.email_confirmed_at && !user.phone_confirmed_at) {
     throw new Error("Sign in to a verified account before syncing. Confirm your email or phone first.");
   }
 }

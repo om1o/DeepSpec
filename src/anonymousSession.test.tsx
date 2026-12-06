@@ -40,42 +40,39 @@ async function open(path: string) {
   return render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
 }
 
-it.each(["/scan", "/auth"])("keeps legacy anonymous session on credential form from %s without mounting scanner", async path => {
+it.each(["/scan", "/auth"])("reopens a verified guest workspace from %s", async path => {
   localStorage.setItem("deep-spec:account:legacy-user:lookups", "preserved");
   await open(path);
-  await screen.findByRole("heading", { name: "Sign in to DeepSpec" });
+  await screen.findByText("Scanner screen");
   await waitFor(() => expect(mocks.getUser).toHaveBeenCalled());
-  await act(async () => {});
-  expect(mocks.scannerMount).not.toHaveBeenCalled();
   expect(localStorage.getItem("deep-spec:account:legacy-user:lookups")).toBe("preserved");
   expect(mocks.signOut).not.toHaveBeenCalled();
 });
-it("keeps anonymous reload blocked after the first mount", async () => {
+it("keeps the verified guest workspace on reload", async () => {
   const view = await open("/scan");
-  await screen.findByRole("heading", { name: "Sign in to DeepSpec" });
+  await screen.findByText("Scanner screen");
   view.unmount();
   await open("/scan");
-  await screen.findByRole("heading", { name: "Sign in to DeepSpec" });
-  expect(mocks.scannerMount).not.toHaveBeenCalled();
+  await screen.findByText("Scanner screen");
 });
-it("removes an allowed scanner immediately when an anonymous token event arrives", async () => {
+it("verifies a new guest owner after the account changes", async () => {
   mocks.getUser.mockResolvedValue({ data: { user: user(false) }, error: null });
   await open("/scan");
   await screen.findByText("Scanner screen");
   const listener = mocks.onAuthStateChange.mock.calls[0][0];
   mocks.getUser.mockResolvedValue({ data: { user: user(true) }, error: null });
   await act(async () => { listener("TOKEN_REFRESHED", { user: user(true) }); });
-  await screen.findByRole("heading", { name: "Sign in to DeepSpec" });
-  expect(screen.queryByText("Scanner screen")).not.toBeInTheDocument();
   const { getAccountScope } = await import("./lib/accountScope");
-  expect(getAccountScope().userId).toBeNull();
+  await waitFor(() => expect(getAccountScope().userId).toBe("legacy-user"));
+  await screen.findByText("Scanner screen");
 });
 it("allows a permanent user through the real auth service", async () => {
   mocks.getUser.mockResolvedValue({ data: { user: user(false) }, error: null });
   await open("/scan");
   await screen.findByText("Scanner screen");
 });
-it("allows a permanent password sign-in from the blocked legacy credential form", async () => {
+it("allows a permanent password sign-in from the credential form", async () => {
+  mocks.getUser.mockResolvedValue({ data: { user: null }, error: null });
   await open("/scan");
   await screen.findByRole("heading", { name: "Sign in to DeepSpec" });
   mocks.getUser.mockResolvedValue({ data: { user: user(false) }, error: null });

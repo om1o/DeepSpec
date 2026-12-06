@@ -2,7 +2,7 @@ import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SITE_ORIGIN = "https://deepspec.app";
+const SITE_ORIGIN = "https://deepspec.vercel.app";
 const DEFAULT_DIST_DIR = "dist";
 // These public links are served by the app entrypoint, rather than asset files.
 const APP_ROUTES = new Set(["/auth", "/scan"]);

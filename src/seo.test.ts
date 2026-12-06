@@ -13,7 +13,7 @@ describe("SEO assets", () => {
     expect(html).toContain("AI car parts scanner");
     expect(html).toContain("identify car parts with camera");
     expect(html).toContain("application/ld+json");
-    expect(html).toContain("https://deepspec.app/brand/deepspec-site-logo-v2-social.png");
+    expect(html).toContain("https://deepspec.vercel.app/brand/deepspec-site-logo-v2-social.png");
     expect(html).toContain("/articles/ai-car-part-finding.html");
     expect(html).toContain("/articles/visual-ai-inspection-tools.html");
   });
@@ -26,10 +26,10 @@ describe("SEO assets", () => {
     expect(robots).toContain("User-agent: OAI-SearchBot");
     expect(robots).toContain("User-agent: ClaudeBot");
     expect(robots).toContain("User-agent: PerplexityBot");
-    expect(sitemap).toContain("https://deepspec.app/articles/ai-car-part-finding.html");
-    expect(sitemap).toContain("https://deepspec.app/articles/ai-car-parts-scanner.html");
-    expect(sitemap).toContain("https://deepspec.app/articles/car-damage-ai-scanner.html");
-    expect(sitemap).toContain("https://deepspec.app/articles/visual-ai-inspection-tools.html");
+    expect(sitemap).toContain("https://deepspec.vercel.app/articles/ai-car-part-finding.html");
+    expect(sitemap).toContain("https://deepspec.vercel.app/articles/ai-car-parts-scanner.html");
+    expect(sitemap).toContain("https://deepspec.vercel.app/articles/car-damage-ai-scanner.html");
+    expect(sitemap).toContain("https://deepspec.vercel.app/articles/visual-ai-inspection-tools.html");
     expect(llms).toContain("AI car part finding");
     expect(llms).toContain("Follow-up chat attached to saved scans");
     expect(llms).not.toContain("AI identification is the next planned phase");
@@ -54,7 +54,7 @@ describe("SEO assets", () => {
     expect(article).toContain("Try the Deep Spec scanner");
     expect(article).toContain('"@type": "FAQPage"');
     expect(markdown).toContain("AI carpart finding");
-    expect(markdown).toContain("https://deepspec.app/");
+    expect(markdown).toContain("https://deepspec.vercel.app/");
     expect(markdown).not.toContain("AI identification in the next phase");
   });
 

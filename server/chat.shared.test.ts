@@ -168,9 +168,9 @@ describe("createChatResponse", () => {
     vi.restoreAllMocks();
   });
 
-  it("requires a server-side Gemini key", async () => {
+  it("requires a configured chat provider", async () => {
     await expect(createChatResponse({ userMessage: "What does it do?" }, {})).resolves.toMatchObject({
-      status: 500,
+      status: 503,
       body: {
         error: {
           code: "not_configured",
@@ -179,7 +179,24 @@ describe("createChatResponse", () => {
     });
   });
 
-  it("disables production chat unless it is explicitly enabled", async () => {
+  it("uses production Groq chat with photo and scoped evidence", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      choices: [{ finish_reason: "stop", message: { content: "A clear photo of the label would help." } }],
+    }));
+    const env = { GROQ_API_KEY: "test-key", NODE_ENV: "production" };
+    await expect(createChatResponse({
+      userMessage: "What photo would help?",
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+    }, env)).resolves.toMatchObject({ status: 200, body: { message: "A clear photo of the label would help." } });
+    expect(fetchSpy).toHaveBeenCalledOnce();
+    const [url, options] = fetchSpy.mock.calls[0];
+    expect(url).toBe("https://api.groq.com/openai/v1/chat/completions");
+    expect(JSON.parse(String(options?.body)).messages[1].content).toContainEqual({
+      type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" },
+    });
+  });
+
+  it("disables production chat without an explicit flag or the configured production provider", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     await expect(createChatResponse(
       { userMessage: "What does it do?" },

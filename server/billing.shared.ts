@@ -540,13 +540,13 @@ export async function reserveScanCredit(
   if (getQaScanAccess(user, env)) return { enforced: false, ok: true };
   const { data, error } = await supabase.rpc("reserve_scan_credit", {
     p_user_id: user.id,
-    p_free_eligible: user.is_anonymous !== true && Boolean(user.email_confirmed_at || user.phone_confirmed_at),
+    p_free_eligible: user.is_anonymous === true || Boolean(user.email_confirmed_at || user.phone_confirmed_at),
   });
   if (error || !isRecord(data)) {
     return { ok: false, error: errorResponse(503, "entitlement_unavailable", "DeepSpec could not reserve a scan credit. Try again later.") };
   }
   if (data.ok !== true) {
-    return { ok: false, error: errorResponse(402, "scan_limit_reached", "No scan credits are available. Verify your account for five free scans or check your paid allowance.") };
+    return { ok: false, error: errorResponse(402, "scan_limit_reached", "No scan credits are available. Check your free or paid scan allowance.") };
   }
   return {
     enforced: true,

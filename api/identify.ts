@@ -33,7 +33,7 @@ export default withAIRequestDiagnostics("/api/identify", async function handler(
 
   const headers = request.headers ?? {};
 
-  const session = await requireSession(headers, process.env);
+  const session = await requireSession(headers, process.env, true);
   if (session.ok === false) {
     response.status(session.status).json(session.body);
     return;

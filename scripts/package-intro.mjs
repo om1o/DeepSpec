@@ -19,8 +19,8 @@ await cp(path.join(source, "assets"), path.join(target, "assets"), { recursive: 
 
 let html = await readFile(path.join(source, "index.html"), "utf8");
 html = prefixAssets(html)
-  .replace(/^\s*<link rel="canonical"[^>]*>\n/gm, "")
-  .replace(/https:\/\/[^"\s]+\.chatgpt\.site\/assets\//g, "/intro/assets/")
+  .replace(/<link rel="canonical"[^>]*>/, '<link rel="canonical" href="https://deepspec.vercel.app/">')
+  .replace(/https:\/\/[^"\s]+\.chatgpt\.site\/assets\//g, "https://deepspec.vercel.app/intro/assets/")
   .replaceAll('href="/site.webmanifest"', 'href="/intro/site.webmanifest"');
 
 const resources = [

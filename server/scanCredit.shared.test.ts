@@ -22,11 +22,11 @@ describe("server scan credit gate", () => {
     expect(rpc).toHaveBeenCalledWith("reserve_scan_credit", { p_user_id: "user-1", p_free_eligible: true });
   });
 
-  it.each(["anonymous", "unconfirmed"])("does not grant a fresh free allowance to an %s account", async (kind) => {
+  it.each([true, false])("allows free reservations for guests (%s) but requires confirmation for permanent users", async (isAnonymous) => {
     const { getUser, rpc } = setup({ ok: false });
-    getUser.mockResolvedValue({ data: { user: { id: "user-1", is_anonymous: kind === "anonymous" } }, error: null });
+    getUser.mockResolvedValue({ data: { user: { id: "user-1", is_anonymous: isAnonymous } }, error: null });
     await expect(reserveScanCredit(HEADERS, ENV)).resolves.toMatchObject({ ok: false, error: { status: 402 } });
-    expect(rpc).toHaveBeenCalledWith("reserve_scan_credit", { p_user_id: "user-1", p_free_eligible: false });
+    expect(rpc).toHaveBeenCalledWith("reserve_scan_credit", { p_user_id: "user-1", p_free_eligible: isAnonymous });
   });
 
   it("returns the limit response when the database rejects the sixth scan", async () => {

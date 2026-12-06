@@ -9,6 +9,7 @@ import {
   normalizePostAuthRedirectPath,
   isSupabaseAuthConfigured,
   sendEmailSignInLink,
+  signInAsGuest,
   signInWithGitHub,
   signInWithGoogle,
   signInWithPassword,
@@ -59,7 +60,8 @@ export default function Auth() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [isGitHubLoading, setIsGitHubLoading] = useState(false);
-  const isBusy = isSubmitting || isGoogleLoading || isGitHubLoading;
+  const [isGuestLoading, setIsGuestLoading] = useState(false);
+  const isBusy = isSubmitting || isGoogleLoading || isGitHubLoading || isGuestLoading;
   const requestPending = useRef(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const codeInputRef = useRef<HTMLInputElement | null>(null);
@@ -222,6 +224,23 @@ export default function Auth() {
     } finally {
       requestPending.current = false;
       setIsSubmitting(false);
+    }
+  }
+
+  async function handleGuestSignIn() {
+    if (requestPending.current) return;
+    requestPending.current = true;
+    setIsGuestLoading(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await signInAsGuest();
+      await finishVerifiedLogin();
+    } catch (authError) {
+      setError(formatAuthError(authError));
+    } finally {
+      requestPending.current = false;
+      setIsGuestLoading(false);
     }
   }
 
@@ -528,9 +547,7 @@ export default function Auth() {
               <button
                 className="ds-auth-primary h-14 w-full px-4 text-base font-semibold disabled:pointer-events-none disabled:opacity-50"
                 disabled={
-                  isSubmitting
-                  || isGoogleLoading
-                  || isGitHubLoading
+                  isBusy
                   || !canSubmit
                   || (authMode === "link" && step === "sent" && resendCooldown > 0)
                 }
@@ -550,6 +567,19 @@ export default function Auth() {
             >
               {passwordMode === "signup" ? "I already have an account. Sign in" : "I don't have an account"}
             </Link>
+            {supabaseConfigured ? (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={handleGuestSignIn}
+                  disabled={isBusy}
+                  className="h-12 w-full rounded-[8px] border border-white/15 bg-white/5 px-4 text-sm font-semibold text-white active:bg-white/10 disabled:opacity-50"
+                >
+                  {isGuestLoading ? "Opening guest workspace…" : "Continue as guest"}
+                </button>
+                <p className="text-xs text-[var(--ds-fg-3)]">Guest scans stay with this browser session. An email account lets you return on another device.</p>
+              </div>
+            ) : null}
             <p className="ds-auth-footnote">Review AI suggestions before relying on them. A photo cannot confirm that a part works.</p>
 
             {authMode === "link" && step !== "email" ? (

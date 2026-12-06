@@ -63,7 +63,7 @@ export default defineConfig(async ({ mode }) => {
               response.end(JSON.stringify(identifyRateLimit.body));
               return;
             }
-            const identifySession = await requireSession(request.headers, serverEnv);
+            const identifySession = await requireSession(request.headers, serverEnv, true);
             if (!identifySession.ok) {
               response.statusCode = identifySession.status;
               response.setHeader("Content-Type", "application/json");
@@ -124,7 +124,7 @@ export default defineConfig(async ({ mode }) => {
               response.end(JSON.stringify(chatRateLimit.body));
               return;
             }
-            const chatSession = await requireSession(request.headers, serverEnv);
+            const chatSession = await requireSession(request.headers, serverEnv, true);
             if (!chatSession.ok) {
               response.statusCode = chatSession.status;
               response.setHeader("Content-Type", "application/json");

@@ -28,6 +28,7 @@ export type ChatResponse =
     };
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const GROQ_CHAT_MODEL = "qwen/qwen3.8-27b";
 const LEGACY_FALLBACK_MODELS = ["gemini-2.5-flash-lite"];
 const RETRYABLE_PROVIDER_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const BLOCKED_FINISH_REASONS = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION"]);
@@ -60,9 +61,14 @@ export async function createChatResponse(body: unknown, env: Record<string, stri
     return { status: 200, body: { message: SAFETY_CHAT_ACTION } };
   }
 
-  const apiKey = env.GEMINI_API_KEY;
+  const apiKey = env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    return errorResponse(500, "not_configured", "Deep Spec chat is not configured. Add GEMINI_API_KEY on the server.");
+    const groqKey = env.GROQ_API_KEY?.trim();
+    if (!groqKey) return errorResponse(503, "not_configured", "Follow-up chat is currently unavailable.");
+    if (parsed.research) {
+      return errorResponse(503, "research_unavailable", "Web research is currently unavailable. You can still ask about your saved scan in Chat.");
+    }
+    return createGroqChatResponse(parsed, groqKey);
   }
 
   const models = getChatModels(env);
@@ -168,7 +174,8 @@ export function isChatEnabled(env: Record<string, string | undefined>) {
   if (configured === "false") return false;
   // Signed-in QA on the scanner preview uses the existing session and rate-limit checks.
   if (env.VERCEL_ENV === "preview" && env.VERCEL_GIT_COMMIT_REF === "codex/scanner-qa-preview-20261129") return true;
-  return env.NODE_ENV !== "production" && env.VERCEL_ENV !== "production";
+  return Boolean(env.GROQ_API_KEY?.trim())
+    || (env.NODE_ENV !== "production" && env.VERCEL_ENV !== "production");
 }
 
 function getChatModels(env: Record<string, string | undefined>) {
@@ -202,6 +209,75 @@ function uniqueStrings(values: string[]) {
   });
 }
 
+function chatEvidencePrompt(request: ChatRequest, researchContext = "") {
+  return [
+    request.userMessage,
+    formatVehicleContext(request.vehicleContext),
+    researchContext,
+    buildPhotoEvidencePrompt(request.photos, request.photoRelationship, request.selectedPart),
+    savedIdentityScopePrompt(request.savedIdentityScope),
+    savedConditionPrompt(request),
+    savedPhotoReviewPrompt(request),
+  ].filter(Boolean).join("\n\n");
+}
+
+async function createGroqChatResponse(request: ChatRequest, apiKey: string): Promise<ChatResponse> {
+  if (request.photos.length > 3) {
+    return errorResponse(400, "too_many_photos", "Choose up to three photos for this chat question.");
+  }
+
+  const signal = AbortSignal.timeout(20_000);
+  try {
+    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      signal,
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: GROQ_CHAT_MODEL,
+        messages: [
+          { role: "system", content: FOLLOWUP_PROMPT },
+          {
+            role: "user",
+            content: [
+              { type: "text", text: chatEvidencePrompt(request) },
+              ...request.photos.flatMap((photo, index) => [
+                { type: "text", text: photoCaption(photo, index) },
+                { type: "image_url", image_url: { url: `data:${photo.mimeType};base64,${photo.base64}` } },
+              ]),
+            ],
+          },
+        ],
+        reasoning_effort: "low",
+        include_reasoning: false,
+        max_completion_tokens: 1800,
+      }),
+    });
+    if (response.status === 429) {
+      return errorResponse(429, "rate_limited", "AI chat is currently limited by provider quota or traffic. Try again later.");
+    }
+    if (!response.ok) {
+      return errorResponse(502, "provider_error", "The AI provider could not complete this request. Try again later.");
+    }
+
+    const body: unknown = await response.json().catch(() => null);
+    const choice = isRecord(body) && Array.isArray(body.choices) ? body.choices[0] : null;
+    if (isRecord(choice) && choice.finish_reason === "content_filter") {
+      return errorResponse(422, "response_blocked", "The AI provider declined this request. No answer was saved. Try a different question.");
+    }
+    if (!isRecord(choice) || choice.finish_reason !== "stop") {
+      return errorResponse(502, "incomplete_response", "The AI reply was incomplete. Try asking a shorter, more specific question.");
+    }
+    const content = isRecord(choice.message) ? choice.message.content : null;
+    const message = cleanChatMessage(typeof content === "string" ? content : null);
+    if (!message || message.length > 6000) {
+      return errorResponse(502, "invalid_response", "The AI provider did not return a usable chat answer.");
+    }
+    return { status: 200, body: { message: guardSelectedPartIdentifierAnswer(message, request) } };
+  } catch {
+    return signal.aborted ? chatTimeoutError() : errorResponse(502, "network", "DeepSpec could not reach the AI provider.");
+  }
+}
+
 async function fetchGeminiChat(model: string, request: ChatRequest, apiKey: string, timeoutMs: number): Promise<
   { response: Response; responseBody: JsonObject | null } | { failure: "timeout" | "network" }
 > {
@@ -231,7 +307,7 @@ async function fetchGeminiChat(model: string, request: ChatRequest, apiKey: stri
           {
             role: "user",
             parts: [
-              { text: [request.userMessage, formatVehicleContext(request.vehicleContext), researchContext, buildPhotoEvidencePrompt(request.photos, request.photoRelationship, request.selectedPart), savedIdentityScopePrompt(request.savedIdentityScope), savedConditionPrompt(request), savedPhotoReviewPrompt(request)].filter(Boolean).join("\n\n") },
+              { text: chatEvidencePrompt(request, researchContext) },
               ...request.photos.flatMap((photo, index) => [
                 { text: photoCaption(photo, index) },
                 { inlineData: { mimeType: photo.mimeType, data: photo.base64 } },

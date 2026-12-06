@@ -5,6 +5,7 @@ const supabaseMock = vi.hoisted(() => ({
     exchangeCodeForSession: vi.fn(),
     getUser: vi.fn(),
     onAuthStateChange: vi.fn(),
+    signInAnonymously: vi.fn(),
     signInWithOtp: vi.fn(),
     signInWithPassword: vi.fn(),
     signOut: vi.fn(),
@@ -30,6 +31,7 @@ describe("auth service", () => {
     supabaseMock.auth.exchangeCodeForSession.mockReset();
     supabaseMock.auth.getUser.mockReset();
     supabaseMock.auth.onAuthStateChange.mockReset();
+    supabaseMock.auth.signInAnonymously.mockReset();
     supabaseMock.auth.signInWithOtp.mockReset();
     supabaseMock.auth.signInWithPassword.mockReset();
     supabaseMock.auth.signOut.mockReset();
@@ -202,7 +204,7 @@ describe("auth service", () => {
     expect(supabaseMock.auth.getUser).not.toHaveBeenCalled();
   });
 
-  it("rejects legacy anonymous users without caching or deleting their device records", async () => {
+  it("restores verified guests and preserves their device records", async () => {
     const { getVerifiedAuthUser } = await import("./auth");
     const { getAccountScope, setActiveAccount } = await import("../lib/accountScope");
     setActiveAccount("legacy-user");
@@ -212,15 +214,15 @@ describe("auth service", () => {
       data: { user: { ...makeAuthUser("legacy-user"), is_anonymous: true } }, error: null,
     });
 
-    expect(await getVerifiedAuthUser()).toBeNull();
-    expect(getAccountScope().userId).toBeNull();
-    expect(await getVerifiedAuthUser()).toBeNull();
-    expect(supabaseMock.auth.getUser).toHaveBeenCalledTimes(2);
+    expect(await getVerifiedAuthUser()).toMatchObject({ id: "legacy-user", is_anonymous: true });
+    expect(getAccountScope().userId).toBe("legacy-user");
+    expect(await getVerifiedAuthUser()).toMatchObject({ id: "legacy-user" });
+    expect(supabaseMock.auth.getUser).toHaveBeenCalledOnce();
     expect(supabaseMock.auth.signOut).not.toHaveBeenCalled();
     expect(localStorage.getItem(recordKey)).toBe("preserved-records");
   });
 
-  it.each(["INITIAL_SESSION", "SIGNED_IN", "TOKEN_REFRESHED", "USER_UPDATED"])("blocks anonymous %s events immediately, including the same account ID", async (event) => {
+  it.each(["INITIAL_SESSION", "SIGNED_IN", "TOKEN_REFRESHED", "USER_UPDATED"])("verifies guest %s events before allowing account access", async (event) => {
     vi.useFakeTimers();
     const { subscribeToAuthChanges } = await import("./auth");
     const { getAccountScope, setActiveAccount } = await import("../lib/accountScope");
@@ -230,18 +232,20 @@ describe("auth service", () => {
     const cleanup = await subscribeToAuthChanges(onChange, onVerifying);
     try {
       const listener = supabaseMock.auth.onAuthStateChange.mock.calls[0][0];
-      listener(event, { user: { ...makeAuthUser("legacy-user"), is_anonymous: true } });
-      expect(onChange).toHaveBeenCalledExactlyOnceWith(null);
-      expect(getAccountScope().userId).toBeNull();
-      expect(onVerifying).not.toHaveBeenCalled();
+      const user = { ...makeAuthUser("legacy-user"), is_anonymous: true };
+      supabaseMock.auth.getUser.mockResolvedValue({ data: { user }, error: null });
+      listener(event, { user });
+      expect(onChange).not.toHaveBeenCalled();
+      expect(onVerifying).toHaveBeenCalledWith("legacy-user");
       await vi.advanceTimersByTimeAsync(0);
-      expect(supabaseMock.auth.getUser).not.toHaveBeenCalled();
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(user);
+      expect(getAccountScope().userId).toBe("legacy-user");
     } finally {
       cleanup();
     }
   });
 
-  it("rejects an anonymous server result even when an auth event claims a permanent user", async () => {
+  it("trusts the verified guest identity over client metadata", async () => {
     vi.useFakeTimers();
     const { subscribeToAuthChanges } = await import("./auth");
     const { getAccountScope } = await import("../lib/accountScope");
@@ -254,8 +258,8 @@ describe("auth service", () => {
       const listener = supabaseMock.auth.onAuthStateChange.mock.calls[0][0];
       listener("SIGNED_IN", { user: { ...makeAuthUser("legacy-user"), is_anonymous: false } });
       await vi.advanceTimersByTimeAsync(0);
-      expect(onChange).toHaveBeenCalledExactlyOnceWith(null);
-      expect(getAccountScope().userId).toBeNull();
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "legacy-user", is_anonymous: true }));
+      expect(getAccountScope().userId).toBe("legacy-user");
     } finally {
       cleanup();
     }
@@ -274,7 +278,7 @@ describe("auth service", () => {
     expect(getAccountScope().userId).toBeNull();
   });
 
-  it("allows a verified permanent password sign-in after rejecting a legacy anonymous session", async () => {
+  it("allows a verified permanent password sign-in after a guest session", async () => {
     const { getVerifiedAuthUser, signInWithPassword } = await import("./auth");
     const { getAccountScope } = await import("../lib/accountScope");
     const permanentUser = { ...makeAuthUser("permanent-user"), is_anonymous: false };
@@ -283,11 +287,20 @@ describe("auth service", () => {
       .mockResolvedValueOnce({ data: { user: permanentUser }, error: null });
     supabaseMock.auth.signInWithPassword.mockResolvedValue({ data: { user: permanentUser }, error: null });
 
-    expect(await getVerifiedAuthUser()).toBeNull();
+    expect(await getVerifiedAuthUser()).toMatchObject({ id: "legacy-user", is_anonymous: true });
     expect(await signInWithPassword("user@example.com", "synthetic-password")).toEqual(permanentUser);
     expect(getAccountScope().userId).toBe("permanent-user");
     expect(await getVerifiedAuthUser()).toEqual(permanentUser);
     expect(supabaseMock.auth.getUser).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens a guest workspace only after server verification", async () => {
+    const { signInAsGuest } = await import("./auth");
+    const user = { ...makeAuthUser("guest-user"), is_anonymous: true };
+    supabaseMock.auth.signInAnonymously.mockResolvedValue({ data: { user }, error: null });
+    supabaseMock.auth.getUser.mockResolvedValue({ data: { user }, error: null });
+    await expect(signInAsGuest()).resolves.toEqual(user);
+    expect(supabaseMock.auth.getUser).toHaveBeenCalledOnce();
   });
 
   it("fails closed when Supabase user verification hangs", async () => {
@@ -413,7 +426,7 @@ describe("auth service", () => {
     expect(window.location.search).toBe("?next=%2Fscan");
   });
 
-  it("verifies auth-change sessions with Supabase before reporting a user", async () => {
+  it("rejects an auth event with a different server-verified user", async () => {
     const { subscribeToAuthChanges } = await import("./auth");
     const onChange = vi.fn();
     supabaseMock.auth.getUser.mockResolvedValue({
@@ -437,8 +450,7 @@ describe("auth service", () => {
       },
     });
 
-    await vi.waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ id: "verified-user" })));
-    expect(onChange).not.toHaveBeenCalledWith(expect.objectContaining({ id: "event-user" }));
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledExactlyOnceWith(null));
   });
 
   it("reports a cold saved session as pending, not signed out, until verified", async () => {
@@ -479,7 +491,7 @@ describe("auth service", () => {
     const listener = supabaseMock.auth.onAuthStateChange.mock.calls[0][0];
     listener("SIGNED_IN", {
       user: {
-        id: "event-user",
+        id: "verified-user",
       },
     });
 

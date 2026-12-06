@@ -92,7 +92,7 @@ export async function getVerifiedAuthUser(): Promise<User | null> {
   return verifyAuthUser(client, revision);
 }
 
-async function verifyAuthUser(client: SupabaseClient, revision = authRevision, expectedUserId?: string, explicitSignIn = false): Promise<User | null> {
+async function verifyAuthUser(client: SupabaseClient, revision = authRevision, expectedUserId?: string, explicitSignIn = false, identity?: "guest" | "account"): Promise<User | null> {
   const initialLock = readSignOutLock();
   const generation = readSignOutGeneration();
   const isCurrent = () => !pendingSignOuts && revision === authRevision
@@ -108,7 +108,9 @@ async function verifyAuthUser(client: SupabaseClient, revision = authRevision, e
   }
 
   const cachedUser = getCachedVerifiedAuthUser();
-  if (cachedUser) {
+  const matchesIdentity = (user: User) => (!expectedUserId || user.id === expectedUserId)
+    && (identity === undefined || (user.is_anonymous === true) === (identity === "guest"));
+  if (cachedUser && matchesIdentity(cachedUser)) {
     setActiveAccount(cachedUser.id);
     return cachedUser;
   }
@@ -122,7 +124,7 @@ async function verifyAuthUser(client: SupabaseClient, revision = authRevision, e
   }
 
   const { data, error } = result;
-  if (error || !data.user || data.user.is_anonymous === true || (expectedUserId && data.user.id !== expectedUserId)) {
+  if (error || !data.user || !matchesIdentity(data.user)) {
     clearVerifiedAuthUserCache();
     setActiveAccount(null);
     return null;
@@ -192,7 +194,7 @@ export async function verifyEmailCode(email: string, token: string) {
 
   assertSignInCurrent(signOutAtStart);
   clearVerifiedAuthUserCache();
-  const user = await verifyAuthUser(client, ++authRevision, result.data?.user?.id, true);
+  const user = await verifyAuthUser(client, ++authRevision, result.data?.user?.id, true, "account");
   if (!user) {
     throw new Error("Could not verify this session. Request a new code and try again.");
   }
@@ -216,7 +218,7 @@ export async function signInWithPassword(email: string, password: string) {
 
   assertSignInCurrent(signOutAtStart);
   clearVerifiedAuthUserCache();
-  const user = await verifyAuthUser(client, ++authRevision, result.data?.user?.id, true);
+  const user = await verifyAuthUser(client, ++authRevision, result.data?.user?.id, true, "account");
   if (!user) {
     throw new Error("Could not verify this session. Check your email and password and try again.");
   }
@@ -247,11 +249,25 @@ export async function signUpWithPassword(email: string, password: string, redire
   if (!result.data.session) return null;
 
   clearVerifiedAuthUserCache();
-  const user = await verifyAuthUser(client, ++authRevision, result.data?.user?.id, true);
+  const user = await verifyAuthUser(client, ++authRevision, result.data?.user?.id, true, "account");
   if (!user) {
     throw new Error("Could not verify this new account session. Try signing in again.");
   }
 
+  return user;
+}
+
+export async function signInAsGuest() {
+  const signOutAtStart = { revision: signOutRevision, lock: readSignOutLock(), generation: readSignOutGeneration() };
+  assertSignInCurrent(signOutAtStart);
+  const client = await getRequiredAuthClient();
+  assertSignInCurrent(signOutAtStart);
+  const result = await client.auth.signInAnonymously();
+  if (result.error) throw new Error(result.error.message);
+  assertSignInCurrent(signOutAtStart);
+  clearVerifiedAuthUserCache();
+  const user = await verifyAuthUser(client, ++authRevision, result.data.user?.id, true, "guest");
+  if (!user) throw new Error("Could not verify this guest session. Try again.");
   return user;
 }
 
@@ -359,7 +375,7 @@ export async function subscribeToAuthChanges(
     if (getAccountScope().userId !== (session?.user?.id ?? null)) {
       setActiveAccount(null);
     }
-    if (!session?.user || session.user.is_anonymous === true) {
+    if (!session?.user) {
       clearVerifiedAuthUserCache();
       setActiveAccount(null);
       onChange(null);
@@ -369,7 +385,7 @@ export async function subscribeToAuthChanges(
     onVerifying?.(session.user.id);
     setTimeout(() => {
       if (!active || revision !== authRevision) return;
-      void verifyAuthUser(client)
+      void verifyAuthUser(client, revision, session.user.id)
         .then((user) => { if (active && revision === authRevision) onChange(user); })
         .catch(() => {
           if (!active || revision !== authRevision) return;

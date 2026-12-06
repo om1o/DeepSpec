@@ -51,7 +51,7 @@ describe("requireSession", () => {
     });
   });
 
-  it("rejects a verified anonymous session", async () => {
+  it("requires opt-in to accept a verified guest session", async () => {
     supabaseMock.createClient.mockReturnValue({
       auth: { getUser: vi.fn(async () => ({ data: { user: { id: "anon-1", is_anonymous: true } }, error: null })) },
     });
@@ -60,6 +60,7 @@ describe("requireSession", () => {
       status: 401,
       body: { error: { code: "invalid_session" } },
     });
+    await expect(requireSession({ authorization: "Bearer good" }, ENV_ON, true)).resolves.toEqual({ ok: true, userId: "anon-1" });
   });
 
   it("returns 503 when Supabase session verification rejects", async () => {

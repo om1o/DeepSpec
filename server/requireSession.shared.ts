@@ -1,8 +1,7 @@
 import { createSupabaseAdminClient, getSupabaseAdminKey } from "./supabaseAdmin.shared.js";
 
-// Paid AI endpoints always require a non-anonymous Supabase session. This is an auth
-// gate, not a complete cost-control layer; IP rate limiting (rateLimit.shared.ts) and
-// scan credits cap API cost.
+// Every caller needs a verified Supabase session. Scan and chat accept guests
+// and enforce their own usage limits.
 
 type SessionEnv = Record<string, string | undefined>;
 
@@ -26,6 +25,7 @@ const createSessionClient = createSupabaseAdminClient as unknown as (
 export async function requireSession(
   headers: Record<string, string | string[] | undefined>,
   env: SessionEnv,
+  allowGuest = false,
 ): Promise<SessionDecision> {
   const token = parseBearerToken(headers.authorization ?? headers.Authorization);
   if (!token) {
@@ -60,7 +60,7 @@ export async function requireSession(
   if (isRetryableSessionError(error)) {
     return sessionUnavailable();
   }
-  if (error || !data.user || data.user.is_anonymous === true) {
+  if (error || !data.user || (!allowGuest && data.user.is_anonymous === true)) {
     return {
       ok: false,
       status: 401,

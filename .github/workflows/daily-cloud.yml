@@ -1,0 +1,397 @@
+name: Daily DeepSpec Cloud
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+      timezone: America/New_York
+  workflow_dispatch:
+    inputs:
+      allow_optional_work:
+        description: Run already approved staging and Codex jobs
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - ".github/workflows/daily-cloud.yml"
+      - ".github/codex/daily-cloud.md"
+      - "scripts/qa/daily-cloud*.mjs"
+      - "scripts/qa/real-website-tester.mjs"
+      - "scripts/verify-supabase-sync.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-deepspec-${{ github.event_name == 'pull_request' && github.ref || 'scheduled' }}
+  cancel-in-progress: false
+
+env:
+  DAILY_CLOUD_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  DAILY_CLOUD_TASK_FILE: ${{ github.workspace }}/artifacts/daily-cloud/issue.json
+
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      ran: ${{ steps.window.outputs.ran }}
+      started_at: ${{ steps.window.outputs.started_at }}
+      regression: ${{ steps.result.outputs.regression }}
+    env:
+      QA_ARTIFACT_DIR: artifacts/qa/daily-${{ github.run_id }}-${{ github.run_attempt }}/synthetic
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: npm
+      - id: window
+        run: |
+          started_at="$(date -u +%FT%TZ)"
+          echo "started_at=$started_at" >> "$GITHUB_OUTPUT"
+          echo "DAILY_CLOUD_STARTED_AT=$started_at" >> "$GITHUB_ENV"
+          node scripts/qa/daily-cloud.mjs window qa
+          minutes="$(sed -n 's/^minutes=//p' "$GITHUB_OUTPUT")"
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" || "$minutes" -ge 30 ]]; then
+            echo "ran=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ran=false" >> "$GITHUB_OUTPUT"
+            echo 'Baseline: not run. Fewer than 30 minutes remain in the Eastern work window.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.window.outputs.ran == 'true'
+        run: npm ci
+      - id: check
+        if: steps.window.outputs.ran == 'true'
+        continue-on-error: true
+        run: npm run check
+      - name: Install Chromium for browser QA
+        if: steps.window.outputs.ran == 'true'
+        run: npx playwright install --with-deps chromium
+      - id: browser
+        if: steps.window.outputs.ran == 'true'
+        continue-on-error: true
+        run: node scripts/qa/daily-cloud.mjs browser synthetic
+      - id: evidence
+        if: always() && steps.window.outputs.ran == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: daily-deepspec-browser
+          path: ${{ env.QA_ARTIFACT_DIR }}
+          retention-days: 14
+      - id: result
+        if: always() && steps.window.outputs.ran == 'true'
+        env:
+          CHECK: ${{ steps.check.outcome }}
+          BROWSER: ${{ steps.browser.outcome }}
+          EVIDENCE_URL: ${{ steps.evidence.outputs.artifact-url }}
+        run: |
+          echo "Full lint, test and build check: ${CHECK:-not run}." >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$EVIDENCE_URL" ]]; then echo "[Browser reports, screenshots and traces]($EVIDENCE_URL)" >> "$GITHUB_STEP_SUMMARY"; fi
+          node scripts/qa/daily-cloud.mjs summary synthetic
+          if [[ "$CHECK" == "success" && "$BROWSER" == "success" ]]; then
+            echo "regression=false" >> "$GITHUB_OUTPUT"
+          else
+            if [[ "$CHECK" == "failure" || "$BROWSER" == "failure" ]]; then
+              echo "regression=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit 1
+          fi
+
+  staging:
+    needs: baseline
+    if: >-
+      needs.baseline.outputs.ran == 'true' && needs.baseline.result == 'success' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name == 'schedule' || inputs.allow_optional_work) &&
+      vars.DAILY_CLOUD_STAGING == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: deepspec-daily-staging
+    env:
+      DAILY_CLOUD_STARTED_AT: ${{ needs.baseline.outputs.started_at }}
+      QA_ARTIFACT_DIR: artifacts/qa/daily-${{ github.run_id }}-${{ github.run_attempt }}/live
+    outputs:
+      sync: ${{ steps.sync.outputs.status }}
+      provider: ${{ steps.provider.outputs.status }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: npm
+      - id: window
+        run: node scripts/qa/daily-cloud.mjs window qa
+      - if: steps.window.outputs.open == 'true' && fromJSON(steps.window.outputs.minutes) >= 20
+        run: npm ci
+      - id: sync
+        if: steps.window.outputs.open == 'true' && fromJSON(steps.window.outputs.minutes) >= 20
+        env:
+          DAILY_QA_PROJECT_REF: ${{ vars.DAILY_QA_PROJECT_REF }}
+          DAILY_QA_SUPABASE_URL: ${{ secrets.DAILY_QA_SUPABASE_URL }}
+          DAILY_QA_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.DAILY_QA_SUPABASE_PUBLISHABLE_KEY }}
+          DAILY_QA_EMAIL: ${{ secrets.DAILY_QA_EMAIL }}
+          DAILY_QA_PASSWORD: ${{ secrets.DAILY_QA_PASSWORD }}
+          DAILY_QA_OTHER_EMAIL: ${{ secrets.DAILY_QA_OTHER_EMAIL }}
+          DAILY_QA_OTHER_PASSWORD: ${{ secrets.DAILY_QA_OTHER_PASSWORD }}
+        run: |
+          code=0
+          timeout 4m npm run verify:supabase -- --daily-staging || code=$?
+          case "$code" in
+            0) echo "status=pass" >> "$GITHUB_OUTPUT" ;;
+            2) echo "status=blocked (staging configuration)" >> "$GITHUB_OUTPUT" ;;
+            *) echo "status=fail (inspect verifier output)" >> "$GITHUB_OUTPUT"; exit "$code" ;;
+          esac
+      - if: steps.sync.outputs.status == 'pass' && vars.DAILY_CLOUD_LIVE_PROVIDER == 'true' && github.run_attempt == 1
+        run: npx playwright install --with-deps chromium
+      - id: provider
+        if: steps.sync.outputs.status == 'pass' && vars.DAILY_CLOUD_LIVE_PROVIDER == 'true' && github.run_attempt == 1
+        env:
+          DAILY_QA_GEMINI_KEY: ${{ secrets.DAILY_QA_GEMINI_KEY }}
+        run: |
+          node scripts/qa/daily-cloud.mjs window qa > "$RUNNER_TEMP/provider-window"
+          if ! grep -q '^open=true$' "$RUNNER_TEMP/provider-window" || [[ "$(sed -n 's/^minutes=//p' "$RUNNER_TEMP/provider-window")" -lt 6 ]]; then
+            echo "status=not run (Eastern cutoff)" >> "$GITHUB_OUTPUT"
+          elif [[ -z "$DAILY_QA_GEMINI_KEY" ]]; then
+            echo "status=blocked (provider key missing)" >> "$GITHUB_OUTPUT"
+          else
+            result=0
+            timeout 5m node scripts/qa/daily-cloud.mjs browser live || result=$?
+            node scripts/qa/daily-cloud.mjs summary live
+            if [[ "$result" -eq 0 ]]; then
+              echo "status=pass" >> "$GITHUB_OUTPUT"
+            elif [[ "$result" -eq 2 ]]; then
+              echo "status=not run (Eastern cutoff)" >> "$GITHUB_OUTPUT"
+            else
+              echo "status=fail (inspect hosted provider summary)" >> "$GITHUB_OUTPUT"
+              exit "$result"
+            fi
+          fi
+
+  select:
+    needs: baseline
+    if: >-
+      always() && !cancelled() && needs.baseline.outputs.regression != '' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name == 'schedule' || inputs.allow_optional_work) &&
+      vars.DAILY_CLOUD_AUTOFIX == 'true' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      issue: ${{ steps.select.outputs.issue }}
+      branch: ${{ steps.select.outputs.branch }}
+      next_action: ${{ steps.select.outputs.next_action }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - id: window
+        run: node scripts/qa/daily-cloud.mjs window work
+      - id: select
+        if: steps.window.outputs.open == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DAILY_CLOUD_ALLOW_WORK: "true"
+          DAILY_CLOUD_HAS_REGRESSION: ${{ needs.baseline.outputs.regression }}
+        run: |
+          mkdir -p "$(dirname "$DAILY_CLOUD_TASK_FILE")"
+          node scripts/qa/daily-cloud-queue.mjs select
+      - if: steps.select.outputs.issue != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: daily-deepspec-task
+          path: ${{ env.DAILY_CLOUD_TASK_FILE }}
+          if-no-files-found: error
+          retention-days: 3
+
+  patch:
+    needs: [baseline, select]
+    if: always() && !cancelled() && needs.select.outputs.issue != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: deepspec-daily-codex
+    env:
+      DAILY_CLOUD_STARTED_AT: ${{ needs.baseline.outputs.started_at }}
+    outputs:
+      status: ${{ steps.capture.outputs.status }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: daily-deepspec-task
+          path: artifacts/daily-cloud
+      - run: npm ci
+      - id: window
+        run: node scripts/qa/daily-cloud.mjs window work
+      - id: api
+        env:
+          AVAILABLE: ${{ secrets.DAILY_CLOUD_OPENAI_API_KEY != '' }}
+        run: echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
+      - id: codex
+        if: steps.window.outputs.open == 'true' && steps.api.outputs.available == 'true'
+        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1
+        timeout-minutes: 18
+        with:
+          openai-api-key: ${{ secrets.DAILY_CLOUD_OPENAI_API_KEY }}
+          prompt-file: .github/codex/daily-cloud.md
+          output-file: artifacts/daily-cloud/codex-result.md
+          codex-args: '["--ephemeral"]'
+          sandbox: workspace-write
+          safety-strategy: drop-sudo
+          allow-bots: true
+      - id: capture
+        if: steps.codex.outcome == 'success'
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "status=no patch (see Codex output)" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=patch generated" >> "$GITHUB_OUTPUT"
+            git diff --cached --binary > "$RUNNER_TEMP/daily-deepspec.patch"
+          fi
+      - if: always() && steps.codex.outcome != 'skipped'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: daily-deepspec-patch
+          path: |
+            ${{ runner.temp }}/daily-deepspec.patch
+            artifacts/daily-cloud/codex-result.md
+          retention-days: 7
+
+  verify:
+    needs: [baseline, patch]
+    if: always() && !cancelled() && needs.patch.outputs.status == 'patch generated'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      DAILY_CLOUD_STARTED_AT: ${{ needs.baseline.outputs.started_at }}
+    outputs:
+      verified: ${{ steps.verify.outputs.verified }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: npm
+      - id: window
+        run: node scripts/qa/daily-cloud.mjs window qa
+      - if: steps.window.outputs.open == 'true' && fromJSON(steps.window.outputs.minutes) >= 25
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: daily-deepspec-patch
+          path: ${{ runner.temp }}/daily-deepspec-patch
+      - id: verify
+        if: steps.window.outputs.open == 'true' && fromJSON(steps.window.outputs.minutes) >= 25
+        run: |
+          patch="$(find "$RUNNER_TEMP/daily-deepspec-patch" -name daily-deepspec.patch -type f -print -quit)"
+          git apply --index "$patch"
+          node scripts/qa/daily-cloud-queue.mjs validate-patch
+          npm ci
+          npm run check
+          npx playwright install --with-deps chromium
+          QA_ARTIFACT_DIR="$RUNNER_TEMP/daily-deepspec-verified" node scripts/qa/daily-cloud.mjs browser synthetic
+          echo "verified=true" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.verify.outcome != 'skipped'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: daily-deepspec-patch-browser
+          path: ${{ runner.temp }}/daily-deepspec-verified
+          retention-days: 14
+
+  publish:
+    needs: [baseline, select, verify]
+    if: >-
+      always() && !cancelled() && needs.verify.outputs.verified == 'true' &&
+      vars.DAILY_CLOUD_DRAFTS == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: write
+    env:
+      DAILY_CLOUD_STARTED_AT: ${{ needs.baseline.outputs.started_at }}
+      DAILY_CLOUD_ISSUE: ${{ needs.select.outputs.issue }}
+      DAILY_CLOUD_BRANCH: ${{ needs.select.outputs.branch }}
+    outputs:
+      pr_url: ${{ steps.publish.outputs.pr_url }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - id: window
+        run: node scripts/qa/daily-cloud.mjs window qa
+      - if: steps.window.outputs.open == 'true' && fromJSON(steps.window.outputs.minutes) >= 5
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: daily-deepspec-patch
+          path: ${{ runner.temp }}/daily-deepspec-patch
+      - id: publish
+        if: steps.window.outputs.open == 'true' && fromJSON(steps.window.outputs.minutes) >= 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          patch="$(find "$RUNNER_TEMP/daily-deepspec-patch" -name daily-deepspec.patch -type f -print -quit)"
+          git apply --index "$patch"
+          node scripts/qa/daily-cloud-queue.mjs validate-patch
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Fix DeepSpec issue #$DAILY_CLOUD_ISSUE"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          upstream="$(git -c "http.extraheader=AUTHORIZATION: basic $auth" ls-remote origin "refs/heads/$DAILY_CLOUD_DEFAULT_BRANCH" | cut -f1)"
+          if [[ "$upstream" != "$GITHUB_SHA" ]]; then
+            echo "::error::The default branch advanced after verification. The verified patch remains in this run's artifacts."
+            exit 1
+          fi
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" push origin "HEAD:refs/heads/$DAILY_CLOUD_BRANCH"
+          DAILY_CLOUD_COMMIT="$(git rev-parse HEAD)" node scripts/qa/daily-cloud-queue.mjs publish
+
+  handoff:
+    needs: [baseline, staging, select, patch, verify, publish]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    env:
+      BASELINE: ${{ needs.baseline.result }}
+      SYNC: ${{ needs.staging.outputs.sync }}
+      PROVIDER: ${{ needs.staging.outputs.provider }}
+      NEXT_ACTION: ${{ needs.select.outputs.next_action }}
+      ISSUE: ${{ needs.select.outputs.issue }}
+      PATCH: ${{ needs.patch.outputs.status }}
+      VERIFIED: ${{ needs.verify.outputs.verified }}
+      DRAFT: ${{ needs.publish.outputs.pr_url }}
+    steps:
+      - run: |
+          {
+            echo '## Daily DeepSpec handoff'
+            echo
+            printf 'Commit: \`%s\`  \n' "$GITHUB_SHA"
+            printf 'Baseline: %s  \n' "$BASELINE"
+            printf 'Staging save and isolation: %s  \n' "${SYNC:-not run (check baseline, staging approval and credentials)}"
+            printf 'Hosted inference: %s  \n' "${PROVIDER:-not run (requires a staging pass and approved provider budget)}"
+            printf 'Physical-device checks: not run  \n'
+            printf 'Approved work: %s  \n' "${NEXT_ACTION:-no candidate selected (check approval and start window)}"
+            printf 'Issue: %s  \n' "${ISSUE:-none}"
+            printf 'Patch: %s  \n' "${PATCH:-not run}"
+            printf 'Independent check: %s  \n' "${VERIFIED:-not verified}"
+            if [[ -n "$DRAFT" ]]; then
+              printf 'Draft: %s (review and PR-triggered CI approval pending)  \n' "$DRAFT"
+            else
+              echo 'Draft: none. If present, see the patch and Codex notes in this run’s artifacts.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

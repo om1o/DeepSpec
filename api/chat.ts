@@ -38,7 +38,7 @@ export default withAIRequestDiagnostics("/api/chat", async function handler(requ
 
   const headers = request.headers ?? {};
 
-  const session = await requireSession(headers, process.env);
+  const session = await requireSession(headers, process.env, true);
   if (session.ok === false) {
     response.status(session.status).json(session.body);
     return;

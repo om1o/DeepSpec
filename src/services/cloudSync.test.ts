@@ -1521,14 +1521,14 @@ describe("cloudSync", () => {
     expect(getCloudHealthSnapshot().overall).toBe("ready");
   });
 
-  it.each(["signed-out", "anonymous", "unconfirmed", "different-owner", "account-switch", "server-error"])("blocks health checks before writes for %s", async (mode) => {
+  it.each(["signed-out", "unconfirmed", "different-owner", "account-switch", "server-error"])("blocks health checks before writes for %s", async (mode) => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
     const { setActiveAccount } = await import("../lib/accountScope");
     const upload = vi.fn();
     const getUser = vi.fn().mockImplementation(async () => {
       if (mode === "account-switch") setActiveAccount("other-user");
-      return { data: { user: { id: mode === "different-owner" ? "other-user" : "user-1", is_anonymous: mode === "anonymous", email_confirmed_at: mode === "unconfirmed" ? null : "2026-10-11T00:00:00Z" } }, error: mode === "server-error" ? { message: "Invalid token" } : null };
+      return { data: { user: { id: mode === "different-owner" ? "other-user" : "user-1", email_confirmed_at: mode === "unconfirmed" ? null : "2026-10-11T00:00:00Z" } }, error: mode === "server-error" ? { message: "Invalid token" } : null };
     });
     mocks.createClient.mockReturnValue({ auth: {
       getSession: vi.fn().mockResolvedValue({ data: { session: mode === "signed-out" ? null : { access_token: "token" } }, error: null }), getUser,
@@ -1544,11 +1544,11 @@ describe("cloudSync", () => {
     if (mode === "account-switch") expect(localStorage.length).toBe(0);
   });
 
-  it.each(["anonymous", "unconfirmed"])("refuses normal cloud sync for a legacy %s session", async (mode) => {
+  it("refuses normal cloud sync for an unconfirmed permanent session", async () => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
     const upload = vi.fn();
-    mocks.createClient.mockReturnValue({ auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { user: { id: "user-1", is_anonymous: mode === "anonymous", email_confirmed_at: mode === "unconfirmed" ? null : "2026-10-11T00:00:00Z" } } }, error: null }) }, storage: { from: vi.fn().mockReturnValue({ upload }) } });
+    mocks.createClient.mockReturnValue({ auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { user: { id: "user-1", is_anonymous: false, email_confirmed_at: null } } }, error: null }) }, storage: { from: vi.fn().mockReturnValue({ upload }) } });
     const { LOOKUPS_STORAGE_KEY } = await import("./storage");
     const { accountStorageKey } = await import("../lib/accountScope");
     const { syncLookupToCloud } = await import("./cloudSync");

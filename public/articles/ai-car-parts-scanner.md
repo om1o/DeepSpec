@@ -4,7 +4,7 @@ An AI car parts scanner should help a normal car owner understand what they are 
 
 Deep Spec is built around that idea: open the scanner, point the rear camera at a car part, hold steady, capture a clear frame, and get a cautious explanation. The goal is simple: identify car parts with camera evidence first, then use AI as a careful helper.
 
-Try Deep Spec: https://deepspec.app/
+Try Deep Spec: https://deepspec.vercel.app/
 
 ## What a useful scanner explains
 
@@ -32,6 +32,6 @@ For brakes, steering, suspension, fuel, airbags, electrical burning, severe leak
 
 ## Related Deep Spec guides
 
-- AI car part finding: https://deepspec.app/articles/ai-car-part-finding.html
-- Car damage AI scanner: https://deepspec.app/articles/car-damage-ai-scanner.html
-- Visual AI inspection tools: https://deepspec.app/articles/visual-ai-inspection-tools.html
+- AI car part finding: https://deepspec.vercel.app/articles/ai-car-part-finding.html
+- Car damage AI scanner: https://deepspec.vercel.app/articles/car-damage-ai-scanner.html
+- Visual AI inspection tools: https://deepspec.vercel.app/articles/visual-ai-inspection-tools.html
