@@ -129,7 +129,7 @@ describe("identify HTTP credit gate", () => {
     vi.mocked(requireSession).mockResolvedValueOnce({ ok: false, status: 401, body: { error: { code: "missing_session", message: "Sign in" } } });
     const res = response();
     await handler({ method: "POST", body }, res);
-    expect(requireSession).toHaveBeenCalledWith({}, process.env);
+    expect(requireSession).toHaveBeenCalledWith({}, process.env, true);
     expect(enforceRateLimit).not.toHaveBeenCalled();
     expect(mocks.createClient).not.toHaveBeenCalled();
     expect(mocks.identify).not.toHaveBeenCalled();

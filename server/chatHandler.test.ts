@@ -71,7 +71,7 @@ it.each([[401, "missing_session"], [401, "invalid_session"], [500, "not_configur
   await handler({ method: "POST", headers: { authorization: "Bearer test-session" } }, res);
   expect(res.status).toHaveBeenCalledWith(status);
   expect(res.json).toHaveBeenCalledWith(body);
-  expect(requireSession).toHaveBeenCalledWith({ authorization: "Bearer test-session" }, process.env);
+  expect(requireSession).toHaveBeenCalledWith({ authorization: "Bearer test-session" }, process.env, true);
   expect(enforceRateLimit).not.toHaveBeenCalled();
   expect(fetchMock).not.toHaveBeenCalled();
 });
@@ -121,7 +121,7 @@ it("requires a verified session for enabled chat despite obsolete guest flags", 
   vi.stubGlobal("fetch", fetchMock);
   const res = response();
   await handler({ method: "POST", body: { userMessage: "What next?" } }, res);
-  expect(requireSession).toHaveBeenCalledWith({}, process.env);
+  expect(requireSession).toHaveBeenCalledWith({}, process.env, true);
   expect(enforceRateLimit).not.toHaveBeenCalled();
   expect(res.status).toHaveBeenCalledWith(401);
   expect(fetchMock).not.toHaveBeenCalled();
@@ -175,7 +175,7 @@ it("still verifies supplied preview credentials when regular chat is enabled", a
   vi.stubGlobal("fetch", fetchMock);
   const res = response();
   await handler({ method: "POST", headers: { authorization: "Bearer invalid" }, body: { userMessage: "What next?" } }, res);
-  expect(requireSession).toHaveBeenCalledWith({ authorization: "Bearer invalid" }, process.env);
+  expect(requireSession).toHaveBeenCalledWith({ authorization: "Bearer invalid" }, process.env, true);
   expect(enforceRateLimit).not.toHaveBeenCalled();
   expect(res.status).toHaveBeenCalledWith(401);
   expect(fetchMock).not.toHaveBeenCalled();
