@@ -175,11 +175,13 @@ vi.mock("react-webcam", () => ({
 vi.mock("../services/aiService", () => ({
   AIServiceError: class AIServiceError extends Error {
     code: string;
+    requestId?: string;
 
-    constructor(code: string, message: string) {
+    constructor(code: string, message: string, requestId?: string) {
       super(message);
       this.name = "AIServiceError";
       this.code = code;
+      this.requestId = requestId;
     }
   },
   getAIErrorMessage: (error: unknown) => (error instanceof Error ? error.message : "AI failed"),
@@ -2995,6 +2997,7 @@ describe("Scanner", () => {
   });
 
   it.each([
+    ["not_configured", "server setup is incomplete"],
     ["rate_limit_unavailable", "Request limits could not be verified"],
     ["scan_limit_reached", "No scan credits are available"],
     ["entitlement_unavailable", "Scan credits could not be verified"],
@@ -3007,6 +3010,17 @@ describe("Scanner", () => {
     await userEvent.click(screen.getByRole("button", { name: "Scan now" }));
 
     expect(await screen.findByText(new RegExp(expectedMessage))).toBeInTheDocument();
+    expect(screen.queryByText("Raw server detail")).not.toBeInTheDocument();
+  });
+
+  it("keeps a safe request reference with a failed scan and does not ask for more photos", async () => {
+    const { AIServiceError } = await import("../services/aiService");
+    const requestId = "a6b23374-3215-4bd1-8e3a-ace11195cb11";
+    identifyCapturedFrame.mockRejectedValueOnce(new AIServiceError("not_configured", "Raw server detail", requestId));
+    render(<MemoryRouter><Scanner /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "Scan now" }));
+    expect(await screen.findByText(new RegExp(`Reference: ${requestId}`))).toHaveTextContent("More photos will not fix this");
+    expect(getLookups()[0].errorMessage).toContain(requestId);
     expect(screen.queryByText("Raw server detail")).not.toBeInTheDocument();
   });
 

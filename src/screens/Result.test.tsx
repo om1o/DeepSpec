@@ -871,6 +871,23 @@ describe("Result", () => {
     expect(getLookup(local.id)?.isolatedObjects).toBeUndefined();
   });
 
+  it("exposes named part cards that open the matching crop and part conversation action", async () => {
+    const box = { x: 0.05, y: 0.1, width: 0.3, height: 0.4, confidence: 0.8 };
+    renderResult({ ...successfulScan, isolatedObjects: [
+      { name: "Alternator", category: "electrical", primary: true, focusBox: box, isolatedImageBase64: "" },
+      { name: "Bracket", category: "engine", primary: false, focusBox: { ...box, x: 0.6 }, focusMode: "mask", isolatedImageBase64: "data:image/png;base64,YQ==" },
+    ] });
+    const parts = screen.getByRole("region", { name: "Parts in this photo" });
+    await userEvent.click(within(parts).getByRole("button", { name: "Bracket", exact: true }));
+    const details = screen.getByRole("region", { name: "Selected part details" });
+    expect(details).toHaveTextContent("Bracket");
+    expect(within(details).getByRole("button", { name: "Open part chat" })).toBeEnabled();
+    expect(screen.getByTestId("lens-focused-label")).toHaveTextContent("Bracket");
+    await userEvent.click(within(details).getByRole("button", { name: "Back to all parts" }));
+    expect(screen.getByRole("region", { name: "Parts in this photo" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Text output" })).toBeInTheDocument();
+  });
+
   it("opens the selected component as a separate saved conversation and resumes it without a second analysis", async () => {
     const box = { x: 0.05, y: 0.1, width: 0.3, height: 0.4, confidence: 0.8 };
     const local = makeLookup({ isolatedObjects: [

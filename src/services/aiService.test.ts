@@ -694,6 +694,12 @@ describe("aiService", () => {
       category: "model_response",
       title: "AI response was unreadable",
     });
+    expect(getAIErrorDetails("not_configured")).toMatchObject({
+      category: "setup",
+      title: "DeepSpec setup is incomplete",
+      retryLabel: "Setup required",
+    });
+    expect(getAIErrorDetails("not_configured").description).toContain("Session verification or AI provider");
     expect(getAIErrorDetails("feature_disabled")).toMatchObject({
       category: "setup",
       title: "Follow-up chat is unavailable",

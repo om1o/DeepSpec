@@ -631,9 +631,9 @@ export function getAIErrorDetails(code: string | undefined | null): AIErrorDetai
     case "not_configured":
       return {
         category: "setup",
-        description: "The server is missing its AI provider configuration. This needs a deployment fix before retries will work.",
-        retryLabel: "Try again",
-        title: "AI is not configured",
+        description: "DeepSpec's server setup is incomplete. Session verification or AI provider configuration needs attention before analysis can work. Adding more photos will not fix this.",
+        retryLabel: "Setup required",
+        title: "DeepSpec setup is incomplete",
       };
     case "image_too_large":
     case "invalid_input":

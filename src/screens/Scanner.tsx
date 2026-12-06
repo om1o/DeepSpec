@@ -46,6 +46,7 @@ import { supportsWebGpu } from "../lib/webgpu";
 import { getScanDebug, isScanDebugEnabled, recordScanDebug, resetScanDebug } from "../lib/scanDebug";
 import { getSimpleResultSummary } from "../lib/simpleResultSummary";
 import { getIntakeReview } from "../lib/intakeReview";
+import { isAIRequestId } from "../lib/aiRequestId";
 import { deriveIssue, getAnswerBody, getSceneChips } from "../lib/resultFacts";
 import { getCachedScanResult, hashImageDataUrl, setCachedScanResult } from "../lib/scanCache";
 import { getScanCardPreferences, type ScanCardPreferences } from "../lib/scanResultCardSettings";
@@ -831,7 +832,7 @@ export default function Scanner() {
       return persistAnalyzedReview(
         {
           frame,
-          errorMessage: getSimpleScanErrorMessage(analysisError),
+          errorMessage: getSimpleScanErrorMessage(analysisError) + (analysisError instanceof AIServiceError && isAIRequestId(analysisError.requestId) ? ` Reference: ${analysisError.requestId}` : ""),
           photos: evidencePhotos,
           photoRelationship: scanPhotoRelationship,
           selectedPart,
@@ -1360,6 +1361,8 @@ export default function Scanner() {
           key={cameraRequestId}
           ref={webcamRef}
           audio={false}
+          muted
+          playsInline
           className="absolute inset-0 h-full w-full object-cover"
           mirrored={false}
           screenshotFormat="image/jpeg"
@@ -1773,6 +1776,7 @@ function CameraBlocked({
           {denied || waiting ? "Allow camera access for this site, then try again." : "You can keep scanning with a photo from your device."}
         </p>
         {message ? <p className="mt-3 text-xs text-white/48">{message}</p> : null}
+        {denied ? <p className="mt-3 text-sm leading-6 text-white/75">On iPhone or iPad, check camera access in the browser app settings and this site's permissions. Return here and tap Try camera again. One uploaded photo also works.</p> : null}
         {notice ? (
           <div
             className="mt-5 rounded-[14px] px-4 py-3 text-left"
@@ -2550,7 +2554,7 @@ function getSimpleScanErrorMessage(error: unknown) {
       case "provider_error":
         return "The photo is saved. Try again.";
       case "not_configured":
-        return "The photo is saved. AI setup needs attention.";
+        return "The photo is saved. DeepSpec's server setup is incomplete. Session verification or AI provider settings need to be configured before analysis can work. More photos will not fix this.";
       case "image_too_large":
       case "invalid_input":
         return error.message || "Use a smaller photo and try again.";

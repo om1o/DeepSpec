@@ -92,8 +92,17 @@ export function useCamera() {
       }
     };
     const onReturn = () => {
-      if (document.visibilityState === "visible" && track.readyState === "ended" && isCurrentRequest()) {
+      if (document.visibilityState !== "visible" || !isCurrentRequest()) return;
+      if (track.readyState === "ended") {
         startCameraRequest();
+        return;
+      }
+      // Safari can pause the preview during an app switch without ending its track.
+      const video = webcamRef.current?.video;
+      if (video?.paused) {
+        void video.play().catch(() => {
+          markError("Camera preview could not resume. Try the camera again or upload a photo.");
+        });
       }
     };
     track.addEventListener("ended", onEnded);
@@ -189,6 +198,10 @@ function hasCameraCapture() {
 }
 
 function getCameraErrorMessage(message: string) {
+  if (/notallowederror|permission denied/i.test(message)) {
+    return "Permission denied or restricted by this browser. Allow Camera in this website’s browser settings, open this page directly in Safari or Chrome, then try again. You can also upload a photo.";
+  }
+
   if (/device in use|notreadable|could not start video source/i.test(message)) {
     return CAMERA_DEVICE_IN_USE_MESSAGE;
   }

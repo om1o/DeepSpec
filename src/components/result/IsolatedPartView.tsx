@@ -137,6 +137,7 @@ function IsolatedPartViewContent({
       containerClassName={`pointer-events-none ${containerClass}`}
       dataFocusMode={hasBox ? focusMode : "full_frame"}
       testId={testId}
+      editing={editing}
       controls={<PhotoViewControls view={view} onView={setView} editing={editing} canCorrect={Boolean(onCorrectFocus)}
         selectionMessage={!hasBox && !editing ? "No saved selection for this photo. Original is available."
           : view === "outline" && hasBox && !editing ? "The box marks an approximate selected area, not the part's outline."
@@ -236,6 +237,7 @@ function ArStage({
   testId,
   children,
   controls,
+  editing = false,
 }: {
   frameBase64: string;
   ariaLabel: string;
@@ -245,10 +247,22 @@ function ArStage({
   testId: string;
   children: ReactNode;
   controls?: ReactNode;
+  editing?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const [containerSize, setContainerSize] = useState<{ width: number; height: number } | null>(null);
   const [frameAspect, setFrameAspect] = useState<number | null>(null);
+  const [zoomLevel, setZoom] = useState(1);
+  // The editor's controls and drawing surface must remain reachable on touch devices.
+  const zoom = editing ? 1 : zoomLevel;
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
+    viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2;
+  }, [zoom]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -287,6 +301,12 @@ function ArStage({
       data-testid={testId}
     >
       {controls}
+      <div role="group" aria-label="Photo zoom" className="pointer-events-auto mx-2 mb-2 flex min-h-11 shrink-0 items-center gap-2 text-xs font-bold text-white">
+        <button type="button" aria-label="Zoom out photo" disabled={editing || zoom === 1} onClick={() => setZoom((value) => Math.max(1, value - 1))} className="min-h-11 rounded-lg border border-white/30 px-3 disabled:opacity-40">−</button>
+        <button type="button" aria-label="Reset photo zoom" disabled={editing} onClick={() => setZoom(1)} className="min-h-11 rounded-lg border border-white/30 px-3 disabled:opacity-40">{zoom}×</button>
+        <button type="button" aria-label="Zoom in photo" disabled={editing || zoom === 3} onClick={() => setZoom((value) => Math.min(3, value + 1))} className="min-h-11 rounded-lg border border-white/30 px-3 disabled:opacity-40">+</button>
+        {zoom > 1 ? <span>Scroll or swipe to inspect. Tap {zoom}× to reset.</span> : null}
+      </div>
       {/* Measure only the photo region; the toolbar must not cover selectable parts. */}
       <div ref={containerRef} className="relative min-h-0 flex-1 overflow-hidden" data-testid="ar-photo-region">
       {/* Blurred, dimmed fill for the letterbox area around the aspect-locked stage. */}
@@ -299,10 +319,12 @@ function ArStage({
       <div aria-hidden className="absolute inset-0 bg-slate-950/40" />
 
       {/* The stage: frame + overlays, one shared coordinate space. */}
-      <div className="absolute inset-0 flex items-center justify-center">
-        <div className="overflow-hidden" data-testid="ar-stage" style={getContainedStageStyle(containerSize, frameAspect)}>
+      <div ref={viewportRef} tabIndex={zoom > 1 ? 0 : undefined} aria-label="Zoomed inspection photo" className="pointer-events-auto absolute inset-0 overflow-auto" style={{ touchAction: zoom > 1 ? "pan-x pan-y" : "auto" }}>
+      <div className="relative flex items-center justify-center" data-testid="ar-zoom-surface" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}>
+        <div className="overflow-hidden" data-testid="ar-stage" style={getContainedStageStyle(containerSize ? { width: containerSize.width * zoom, height: containerSize.height * zoom } : null, frameAspect)}>
           {children}
         </div>
+      </div>
       </div>
       </div>
     </div>
@@ -371,6 +393,7 @@ function LensOverview({
       dataFocusMode={cropCount ? cutoutCount ? "mixed" : "crop" : "mask"}
       dataLens="multi"
       testId={testId}
+      editing={editing}
       controls={<><PhotoViewControls view={view} onView={setView} editing={editing}
         canCorrect={Boolean(onCorrectFocus)} needsSelection={!focusedObject}
         selectionMessage={view !== "original" && !editing

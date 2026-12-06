@@ -92,6 +92,8 @@ describe("PhotoGroupReview", () => {
   it("keeps a one-photo draft valid and offers another angle until the four-photo limit", async () => {
     const actions = callbacks();
     const { rerender } = render(<PhotoGroupReview photos={[photos[0]]} busy={false} message={null} {...actions} />);
+    expect(screen.getByText(/You can analyze one photo now/)).toBeInTheDocument();
+    expect(screen.getByText(/Extra views are optional/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Remove photo/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add another photo" }));
     expect(actions.onAdd).toHaveBeenCalledTimes(1);
@@ -100,6 +102,20 @@ describe("PhotoGroupReview", () => {
     rerender(<PhotoGroupReview photos={photos} busy={false} message={null} {...actions} />);
     expect(screen.getByRole("button", { name: "Add another photo" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Analyze 4 photos" })).toBeEnabled();
+  });
+
+  it("makes the chosen main photo first without relabeling or dropping other originals", async () => {
+    const actions = callbacks();
+    render(<PhotoGroupReview photos={photos} busy={false} message={null} {...actions} />);
+    await userEvent.click(screen.getByRole("button", { name: "Use photo 3 as main photo" }));
+    expect(actions.onChange).toHaveBeenCalledExactlyOnceWith([photos[2], photos[0], photos[1], photos[3]]);
+    expect(actions.onAnalyze).not.toHaveBeenCalled();
+    expect(actions.onRelationshipChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps the main photo fixed when finishing an already saved link", () => {
+    render(<PhotoGroupReview photos={photos} savedActionLabel="Finish dated comparison" busy={false} message={null} {...callbacks()} />);
+    expect(screen.queryByRole("button", { name: /as main photo/ })).not.toBeInTheDocument();
   });
 
   it("separates keeping a draft from explicitly discarding it", async () => {

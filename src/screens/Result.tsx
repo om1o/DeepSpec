@@ -443,6 +443,16 @@ function ResultView({ id }: { id: string | undefined }) {
               object={focusedObject} scan={scanState} parentId={lookup?.id} disabled={retryInProgress || hasPendingRetryResult}
               onBack={() => setFocusedObjectIndex(null)} />
           ) : <>
+          {isOverviewPhoto && sceneObjects.length > 0 ? <section aria-label="Parts in this photo" className="rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-surface)] p-4">
+            <h2 className="text-sm font-bold">Parts in this photo</h2>
+            <p className="mt-1 text-xs text-[var(--ds-fg-3)]">Choose a suggested area to inspect its crop and open a separate part conversation.</p>
+            <div className="mt-3 grid grid-cols-2 gap-2">{orderSceneObjects(sceneObjects).map((object, index) => <button key={`${object.name}-${index}`} type="button"
+              disabled={retryInProgress || hasPendingRetryResult}
+              className="min-h-11 rounded-xl border border-[var(--ds-border)] px-3 py-3 text-left text-sm font-semibold disabled:opacity-45"
+              onClick={() => setFocusedObjectIndex(index)}>
+              {object.name}
+            </button>)}</div>
+          </section> : null}
           {scanState?.result ? (
             <AnalysisResult
               result={scanState.result}
