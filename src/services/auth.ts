@@ -15,6 +15,25 @@ export function isSupabaseAuthConfigured() {
   return Boolean(getSupabaseAuthConfig());
 }
 
+export async function isAnonymousAuthEnabled() {
+  const config = getSupabaseAuthConfig();
+  if (!config) return false;
+
+  try {
+    const response = await fetch(`${config.url.replace(/\/$/, "")}/auth/v1/settings`, {
+      headers: { apikey: config.key },
+      cache: "no-store",
+      signal: AbortSignal.timeout(4_000),
+    });
+    if (!response.ok) return false;
+
+    const settings = await response.json();
+    return settings?.disable_signup !== true && settings?.external?.anonymous_users === true;
+  } catch {
+    return false;
+  }
+}
+
 export function isGoogleAuthEnabled() {
   return isOAuthProviderEnabled(import.meta.env.VITE_ENABLE_GOOGLE_AUTH);
 }
@@ -137,7 +156,7 @@ export async function signInAnonymously() {
   const result = await client.auth.signInAnonymously();
 
   if (result.error) {
-    throw new Error(result.error.message);
+    throw result.error;
   }
 
   const user = await getVerifiedAuthUser();

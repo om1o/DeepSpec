@@ -4,16 +4,16 @@ Deep Spec is a mobile-first Progressive Web App for car owners who need to under
 
 ## Important pages
 
-- Home scanner: https://deepspec.app/
-- AI car part finding guide: https://deepspec.app/articles/ai-car-part-finding.html
-- AI car parts scanner guide: https://deepspec.app/articles/ai-car-parts-scanner.html
-- Car damage AI scanner guide: https://deepspec.app/articles/car-damage-ai-scanner.html
-- Visual AI inspection tools guide: https://deepspec.app/articles/visual-ai-inspection-tools.html
+- Home scanner: https://deepspec.vercel.app/
+- AI car part finding guide: https://deepspec.vercel.app/articles/ai-car-part-finding.html
+- AI car parts scanner guide: https://deepspec.vercel.app/articles/ai-car-parts-scanner.html
+- Car damage AI scanner guide: https://deepspec.vercel.app/articles/car-damage-ai-scanner.html
+- Visual AI inspection tools guide: https://deepspec.vercel.app/articles/visual-ai-inspection-tools.html
 - Clean markdown articles:
-  - https://deepspec.app/articles/ai-car-part-finding.md
-  - https://deepspec.app/articles/ai-car-parts-scanner.md
-  - https://deepspec.app/articles/car-damage-ai-scanner.md
-  - https://deepspec.app/articles/visual-ai-inspection-tools.md
+  - https://deepspec.vercel.app/articles/ai-car-part-finding.md
+  - https://deepspec.vercel.app/articles/ai-car-parts-scanner.md
+  - https://deepspec.vercel.app/articles/car-damage-ai-scanner.md
+  - https://deepspec.vercel.app/articles/visual-ai-inspection-tools.md
 
 ## Core topics
 

@@ -2,7 +2,7 @@
 
 A car damage AI scanner can help spot visible clues like rust, leaks, cracks, missing bolts, frayed wiring, melted plastic, or fluid residue. It should not replace a mechanic for safety-critical problems.
 
-Try Deep Spec: https://deepspec.app/
+Try Deep Spec: https://deepspec.vercel.app/
 
 ## What AI can help with
 
@@ -30,6 +30,6 @@ Every scan can become better training and evaluation data when it includes the p
 
 ## Related Deep Spec guides
 
-- AI car parts scanner: https://deepspec.app/articles/ai-car-parts-scanner.html
-- AI car part finding: https://deepspec.app/articles/ai-car-part-finding.html
-- Visual AI inspection tools: https://deepspec.app/articles/visual-ai-inspection-tools.html
+- AI car parts scanner: https://deepspec.vercel.app/articles/ai-car-parts-scanner.html
+- AI car part finding: https://deepspec.vercel.app/articles/ai-car-part-finding.html
+- Visual AI inspection tools: https://deepspec.vercel.app/articles/visual-ai-inspection-tools.html

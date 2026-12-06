@@ -143,4 +143,4 @@ The app includes search metadata, JSON-LD, `robots.txt`, `sitemap.xml`, `llms.tx
 
 Each article also has a `.md` version for AI-readable discovery.
 
-Before launch, replace `https://deepspec.app` in SEO files with the real production domain. Buying or connecting a domain needs parent help.
+The SEO files use `https://deepspec.vercel.app`. Update the canonical URLs, public links, and sitemap together if Deep Spec moves to a custom domain.

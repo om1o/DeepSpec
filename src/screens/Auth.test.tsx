@@ -30,6 +30,9 @@ vi.mock("../services/cloudSync", () => ({
 describe("Auth", () => {
   beforeEach(() => {
     vi.resetModules();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      external: { anonymous_users: false },
+    })));
     localStorage.clear();
     vi.stubEnv("VITE_SUPABASE_URL", "https://deep-spec.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "public-test-key");
@@ -66,6 +69,7 @@ describe("Auth", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 
   it("uses Deep Spec branding and defaults to account sign-in without unconfigured OAuth providers", async () => {
@@ -233,7 +237,36 @@ describe("Auth", () => {
     expect(screen.queryByText("Scanner opened")).not.toBeInTheDocument();
   });
 
+  it("offers email sign-in without advertising guest access when the provider is disabled", async () => {
+    await renderAuth();
+
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(
+      "https://deep-spec.supabase.co/auth/v1/settings",
+      expect.objectContaining({ headers: { apikey: "public-test-key" } }),
+    ));
+    expect(screen.queryByRole("button", { name: "No email" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Email link" })).toBeInTheDocument();
+    expect(supabaseMock.auth.signInAnonymously).not.toHaveBeenCalled();
+  });
+
+  it("returns to email sign-in when the provider disables guest access during sign-in", async () => {
+    vi.mocked(fetch).mockResolvedValue(Response.json({ external: { anonymous_users: true } }));
+    supabaseMock.auth.signInAnonymously.mockResolvedValueOnce({
+      error: Object.assign(new Error("Anonymous sign-ins are disabled"), { code: "anonymous_provider_disabled" }),
+    });
+    const user = userEvent.setup();
+    await renderAuth();
+    await user.click(await screen.findByRole("button", { name: "No email" }));
+    await user.click(screen.getByRole("button", { name: "Continue without email" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sign in with a password or email link.");
+    expect(screen.queryByRole("button", { name: "No email" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in to scanner" })).toBeInTheDocument();
+  });
+
   it("opens the scanner with a no-email Supabase session", async () => {
+    vi.mocked(fetch).mockResolvedValue(Response.json({ external: { anonymous_users: true } }));
     const user = userEvent.setup();
     supabaseMock.auth.getUser
       .mockResolvedValueOnce({ data: { user: null }, error: null })

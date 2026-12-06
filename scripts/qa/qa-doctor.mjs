@@ -459,7 +459,7 @@ async function checkSelectors(state) {
         hasNoEmailPath: text.includes("No email"),
       };
     });
-    const passed = selectorState.hasEmailInput && selectorState.hasPrimarySubmit && selectorState.hasNoEmailPath;
+    const passed = selectorState.hasEmailInput && selectorState.hasPrimarySubmit;
 
     return checkResult(
       "selectors are not stale",
@@ -482,8 +482,7 @@ async function waitForAuthSurface(page) {
   await page.waitForFunction(() => {
     const text = globalThis.document.body?.innerText ?? "";
     return Boolean(globalThis.document.querySelector("input[name='email']"))
-      && text.includes("Sign in")
-      && text.includes("No email");
+      && text.includes("Sign in to scanner");
   }, { timeout: 30_000 });
 }
 

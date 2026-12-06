@@ -4,7 +4,7 @@ Visual AI inspection tools can save time when they organize what is visible, cap
 
 Deep Spec is a focused visual AI inspection tool for regular car owners: scan a car part, get a cautious explanation, save the result, and ask short follow-up questions.
 
-Try Deep Spec: https://deepspec.app/
+Try Deep Spec: https://deepspec.vercel.app/
 
 ## Can AI tools save time for engineers?
 
@@ -36,6 +36,6 @@ That data can later support evaluation, model comparison, and safer fine-tuning.
 
 ## Related Deep Spec guides
 
-- AI car part finding: https://deepspec.app/articles/ai-car-part-finding.html
-- AI car parts scanner: https://deepspec.app/articles/ai-car-parts-scanner.html
-- Car damage AI scanner: https://deepspec.app/articles/car-damage-ai-scanner.html
+- AI car part finding: https://deepspec.vercel.app/articles/ai-car-part-finding.html
+- AI car parts scanner: https://deepspec.vercel.app/articles/ai-car-parts-scanner.html
+- Car damage AI scanner: https://deepspec.vercel.app/articles/car-damage-ai-scanner.html
