@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { consumeReservedScanCredit, createAccountEntitlementResponse, reserveScanCredit } from "./billing.shared";
+import {
+  consumeReservedScanCredit,
+  createAccountEntitlementResponse,
+  reconcileExpiredScanCreditReservations,
+  reserveScanCredit,
+} from "./billing.shared";
 
 const supabaseMock = vi.hoisted(() => ({ createClient: vi.fn() }));
 vi.mock("@supabase/supabase-js", () => supabaseMock);
@@ -130,5 +135,108 @@ describe("server scan credit gate", () => {
     const { rpc } = setup();
     rpc.mockResolvedValue({ data: null, error: { code: "PGRST202" } });
     await expect(reserveScanCredit(HEADERS, ENV)).resolves.toMatchObject({ ok: false, error: { status: 503 } });
+  });
+
+  it("surfaces reservation expiresAt when returned by the expiry-aware RPC", async () => {
+    const expiresAt = "2026-12-07T02:00:00.000Z";
+    setup({ ok: true, reservation_id: "hold-exp", expires_at: expiresAt });
+    await expect(reserveScanCredit(HEADERS, ENV)).resolves.toEqual({
+      ok: true,
+      enforced: true,
+      userId: "user-1",
+      reservationId: "hold-exp",
+      expiresAt,
+    });
+  });
+
+  it("reconciles expired reservations fail-closed by default and supports explicit operator release", async () => {
+    const { rpc } = setup({
+      as_of: "2026-12-07T02:00:00.000Z",
+      charge_unknown: true,
+      reconciled_count: 2,
+      charged_count: 2,
+      released_count: 0,
+      inactive_count: 0,
+      reservation_ids: ["hold-1", "hold-2"],
+    });
+
+    const settled = await reconcileExpiredScanCreditReservations(ENV, {
+      asOf: "2026-12-07T02:00:00Z",
+    });
+    expect(settled).toEqual({
+      ok: true,
+      summary: {
+        asOf: "2026-12-07T02:00:00.000Z",
+        chargeUnknown: true,
+        chargedCount: 2,
+        inactiveCount: 0,
+        reconciledCount: 2,
+        releasedCount: 0,
+        reservationIds: ["hold-1", "hold-2"],
+      },
+    });
+    expect(rpc).toHaveBeenCalledWith("reconcile_expired_scan_credit_reservations", {
+      p_as_of: "2026-12-07T02:00:00.000Z",
+      p_charge_unknown: true,
+      p_user_id: null,
+    });
+
+    const userId = "11111111-2222-4333-8444-555555555555";
+    rpc.mockResolvedValueOnce({
+      data: {
+        as_of: "2026-12-07T02:05:00.000Z",
+        charge_unknown: false,
+        reconciled_count: 1,
+        charged_count: 0,
+        released_count: 1,
+        inactive_count: 0,
+        reservation_ids: ["hold-3"],
+      },
+      error: null,
+    });
+    const released = await reconcileExpiredScanCreditReservations(ENV, {
+      asOf: "2026-12-07T02:05:00Z",
+      chargeUnknown: false,
+      userId,
+    });
+    expect(released).toEqual({
+      ok: true,
+      summary: {
+        asOf: "2026-12-07T02:05:00.000Z",
+        chargeUnknown: false,
+        chargedCount: 0,
+        inactiveCount: 0,
+        reconciledCount: 1,
+        releasedCount: 1,
+        reservationIds: ["hold-3"],
+      },
+    });
+    expect(rpc).toHaveBeenLastCalledWith("reconcile_expired_scan_credit_reservations", {
+      p_as_of: "2026-12-07T02:05:00.000Z",
+      p_charge_unknown: false,
+      p_user_id: userId,
+    });
+  });
+
+  it("validates reconciliation configuration, timestamp, user UUID, and RPC failures", async () => {
+    await expect(reconcileExpiredScanCreditReservations({})).resolves.toMatchObject({
+      ok: false,
+      error: { status: 500, body: { error: { code: "not_configured" } } },
+    });
+    await expect(reconcileExpiredScanCreditReservations(ENV, { asOf: "not-a-date" })).resolves.toMatchObject({
+      ok: false,
+      error: { status: 400, body: { error: { code: "invalid_as_of" } } },
+    });
+    await expect(reconcileExpiredScanCreditReservations(ENV, { userId: "bad-uuid" })).resolves.toMatchObject({
+      ok: false,
+      error: { status: 400, body: { error: { code: "invalid_user_id" } } },
+    });
+
+    const { rpc } = setup();
+    rpc.mockResolvedValue({ data: null, error: { code: "PGRST202" } });
+    await expect(reconcileExpiredScanCreditReservations(ENV)).resolves.toMatchObject({
+      ok: false,
+      error: { status: 503, body: { error: { code: "reconciliation_unavailable" } } },
+    });
   });
 });

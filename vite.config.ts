@@ -55,19 +55,19 @@ export default defineConfig(async ({ mode }) => {
 
             const { enforceRateLimit } = (await server.ssrLoadModule("/server/rateLimit.shared.ts")) as typeof import("./server/rateLimit.shared");
             const { requireSession } = (await server.ssrLoadModule("/server/requireSession.shared.ts")) as typeof import("./server/requireSession.shared");
+            const identifySession = await requireSession(request.headers, serverEnv, true);
+            if (!identifySession.ok) {
+              response.statusCode = identifySession.status;
+              response.setHeader("Content-Type", "application/json");
+              response.end(JSON.stringify(identifySession.body));
+              return;
+            }
             const identifyRateLimit = await enforceRateLimit("identify", request.headers, serverEnv);
             if (!identifyRateLimit.ok) {
               response.statusCode = identifyRateLimit.status;
               response.setHeader("Retry-After", String(identifyRateLimit.retryAfterSeconds));
               response.setHeader("Content-Type", "application/json");
               response.end(JSON.stringify(identifyRateLimit.body));
-              return;
-            }
-            const identifySession = await requireSession(request.headers, serverEnv, true);
-            if (!identifySession.ok) {
-              response.statusCode = identifySession.status;
-              response.setHeader("Content-Type", "application/json");
-              response.end(JSON.stringify(identifySession.body));
               return;
             }
 
@@ -88,8 +88,25 @@ export default defineConfig(async ({ mode }) => {
               response.end(JSON.stringify(reservation.error.body));
               return;
             }
-            const result = await createIdentifyResponse(body, serverEnv);
-            await consumeReservedScanCredit(reservation, serverEnv, result.status === 200);
+            let result;
+            try {
+              result = await createIdentifyResponse(body, serverEnv);
+            } catch {
+              result = {
+                status: 500,
+                body: {
+                  error: {
+                    code: "unexpected_error",
+                    message: "DeepSpec could not complete this identification. Try again.",
+                  },
+                },
+              };
+            }
+            try {
+              await consumeReservedScanCredit(reservation, serverEnv, result.status === 200);
+            } catch {
+              console.warn("[DeepSpec] Could not finalize a paid scan credit.");
+            }
             response.statusCode = result.status;
             response.setHeader("Content-Type", "application/json");
             response.end(JSON.stringify(result.body));
@@ -116,19 +133,19 @@ export default defineConfig(async ({ mode }) => {
 
             const { enforceRateLimit } = (await server.ssrLoadModule("/server/rateLimit.shared.ts")) as typeof import("./server/rateLimit.shared");
             const { requireSession } = (await server.ssrLoadModule("/server/requireSession.shared.ts")) as typeof import("./server/requireSession.shared");
+            const chatSession = await requireSession(request.headers, serverEnv, true);
+            if (!chatSession.ok) {
+              response.statusCode = chatSession.status;
+              response.setHeader("Content-Type", "application/json");
+              response.end(JSON.stringify(chatSession.body));
+              return;
+            }
             const chatRateLimit = await enforceRateLimit("chat", request.headers, serverEnv);
             if (!chatRateLimit.ok) {
               response.statusCode = chatRateLimit.status;
               response.setHeader("Retry-After", String(chatRateLimit.retryAfterSeconds));
               response.setHeader("Content-Type", "application/json");
               response.end(JSON.stringify(chatRateLimit.body));
-              return;
-            }
-            const chatSession = await requireSession(request.headers, serverEnv, true);
-            if (!chatSession.ok) {
-              response.statusCode = chatSession.status;
-              response.setHeader("Content-Type", "application/json");
-              response.end(JSON.stringify(chatSession.body));
               return;
             }
 

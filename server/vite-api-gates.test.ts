@@ -44,6 +44,7 @@ it("Vite retains session, credit and chat gates even with obsolete guest flags",
       assert.equal(calls.auth.length, 1);
       assert.equal(calls.auth[0][0].authorization, "Bearer synthetic-session");
       assert.equal(calls.auth[0][1].DEEPSPEC_GUEST_PREVIEW, "true");
+      assert.equal(calls.limit, undefined);
       assert.equal(calls.identify, undefined);
       assert.equal(calls.chat, undefined);
       assert.equal(calls.credit, undefined);
@@ -52,9 +53,19 @@ it("Vite retains session, credit and chat gates even with obsolete guest flags",
     const exhausted = await run("/api/identify");
     assert.equal(exhausted.statusCode, 402);
     assert.equal(calls.auth.length, 1);
+    assert.equal(calls.limit.length, 1);
     assert.equal(calls.credit.length, 1);
     assert.equal(calls.identify, undefined);
     assert.equal(calls.finalize, undefined);
+    const paidHold = { ok: true, enforced: true, userId: "u1", reservationId: "hold-1" };
+    modules.reserveScanCredit = record("credit", paidHold);
+    modules.createIdentifyResponse = async () => { throw new Error("provider boom"); };
+    const crashed = await run("/api/identify");
+    assert.equal(crashed.statusCode, 500);
+    assert.equal(crashed.body.error.code, "unexpected_error");
+    assert.equal(calls.finalize.length, 1);
+    assert.equal(calls.finalize[0][0], paidHold);
+    assert.equal(calls.finalize[0][2], false);
     modules.isChatEnabled = (env) => env.DEEPSPEC_ENABLE_CHAT === "true";
     const disabled = await run("/api/chat");
     assert.equal(disabled.statusCode, 503);
@@ -62,12 +73,12 @@ it("Vite retains session, credit and chat gates even with obsolete guest flags",
     assert.equal(calls.chat[0][1].DEEPSPEC_ENABLE_CHAT, "false");
     assert.equal(calls.limit, undefined);
     assert.equal(calls.auth, undefined);
-    console.log("4 Vite middleware gate scenarios passed");
+    console.log("5 Vite middleware gate scenarios passed");
   `], {
     cwd: process.cwd(),
     encoding: "utf8",
     env: { ...process.env, DEEPSPEC_GUEST_PREVIEW: "true", VERCEL_ENV: "preview", DEEPSPEC_ENABLE_CHAT: "false" },
     timeout: 10_000,
   });
-  expect(output).toContain("4 Vite middleware gate scenarios passed");
+  expect(output).toContain("5 Vite middleware gate scenarios passed");
 });

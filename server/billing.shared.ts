@@ -39,9 +39,34 @@ type ScanCreditReservation =
     }
   | {
       enforced: true;
+      expiresAt?: string;
       ok: true;
       reservationId: string | null;
       userId: string;
+    }
+  | {
+      error: BillingErrorResponse;
+      ok: false;
+    };
+
+export type ReconcileScanCreditReservationsOptions = {
+  asOf?: string;
+  chargeUnknown?: boolean;
+  userId?: string;
+};
+
+export type ReconcileScanCreditReservationsResult =
+  | {
+      ok: true;
+      summary: {
+        asOf: string;
+        chargeUnknown: boolean;
+        chargedCount: number;
+        inactiveCount: number;
+        reconciledCount: number;
+        releasedCount: number;
+        reservationIds: string[];
+      };
     }
   | {
       error: BillingErrorResponse;
@@ -548,16 +573,22 @@ export async function reserveScanCredit(
   if (data.ok !== true) {
     return { ok: false, error: errorResponse(402, "scan_limit_reached", "No scan credits are available. Check your free or paid scan allowance.") };
   }
-  return {
+  const reservation: Extract<ScanCreditReservation, { ok: true; enforced: true }> = {
     enforced: true,
     ok: true,
     reservationId: typeof data.reservation_id === "string" ? data.reservation_id : null,
     userId: user.id,
   };
+  if (typeof data.expires_at === "string" && data.expires_at.trim()) {
+    reservation.expiresAt = data.expires_at;
+  }
+  return reservation;
 }
 
 // Free provider attempts are charged at reservation. Paid holds are charged only on success.
-// A lost finalization keeps the paid hold in place, failing closed instead of overspending.
+// Expired holds settle fail-closed by default via reserve_scan_credit or
+// reconcile_expired_scan_credit_reservations so unknown outcomes never silently overspend
+// while preventing abandoned holds from leaking across billing cycles.
 export async function consumeReservedScanCredit(reservation: ScanCreditReservation, env: BillingEnv, succeeded = true) {
   if (!reservation.ok || !reservation.enforced || !reservation.reservationId) return;
   const supabaseUrl = env.SUPABASE_URL?.trim() || env.VITE_SUPABASE_URL?.trim();
@@ -572,6 +603,78 @@ export async function consumeReservedScanCredit(reservation: ScanCreditReservati
     p_succeeded: succeeded,
   });
   if (error) console.warn("[DeepSpec] Could not finalize a paid scan credit.");
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function reconcileExpiredScanCreditReservations(
+  env: BillingEnv,
+  options: ReconcileScanCreditReservationsOptions = {},
+): Promise<ReconcileScanCreditReservationsResult> {
+  const supabaseUrl = env.SUPABASE_URL?.trim() || env.VITE_SUPABASE_URL?.trim();
+  const serviceRoleKey = getSupabaseAdminKey(env);
+  if (!supabaseUrl || !serviceRoleKey) {
+    return {
+      ok: false,
+      error: errorResponse(500, "not_configured", "Server-side scan credit reconciliation is not configured."),
+    };
+  }
+
+  let asOfIso: string | null = null;
+  if (options.asOf !== undefined) {
+    const parsedTime = Date.parse(options.asOf);
+    if (!Number.isFinite(parsedTime)) {
+      return {
+        ok: false,
+        error: errorResponse(400, "invalid_as_of", "Provide a valid ISO timestamp for scan credit reconciliation."),
+      };
+    }
+    asOfIso = new Date(parsedTime).toISOString();
+  }
+
+  let scopedUserId: string | null = null;
+  if (options.userId !== undefined) {
+    const trimmed = options.userId.trim();
+    if (!UUID_PATTERN.test(trimmed)) {
+      return {
+        ok: false,
+        error: errorResponse(400, "invalid_user_id", "Provide a valid UUID for user-scoped reconciliation."),
+      };
+    }
+    scopedUserId = trimmed;
+  }
+
+  const chargeUnknown = options.chargeUnknown !== false;
+  const supabase = createBillingClient(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const { data, error } = await supabase.rpc("reconcile_expired_scan_credit_reservations", {
+    p_as_of: asOfIso ?? new Date().toISOString(),
+    p_charge_unknown: chargeUnknown,
+    p_user_id: scopedUserId,
+  });
+  if (error || !isRecord(data)) {
+    return {
+      ok: false,
+      error: errorResponse(503, "reconciliation_unavailable", "DeepSpec could not reconcile expired scan credit reservations."),
+    };
+  }
+
+  const reservationIds = Array.isArray(data.reservation_ids)
+    ? data.reservation_ids.filter((id): id is string => typeof id === "string")
+    : [];
+  return {
+    ok: true,
+    summary: {
+      asOf: typeof data.as_of === "string" ? data.as_of : (asOfIso ?? new Date().toISOString()),
+      chargeUnknown: typeof data.charge_unknown === "boolean" ? data.charge_unknown : chargeUnknown,
+      chargedCount: Number(data.charged_count ?? 0),
+      inactiveCount: Number(data.inactive_count ?? 0),
+      reconciledCount: Number(data.reconciled_count ?? reservationIds.length),
+      releasedCount: Number(data.released_count ?? 0),
+      reservationIds,
+    },
+  };
 }
 
 export function listConfiguredPlans(env: BillingEnv) {
