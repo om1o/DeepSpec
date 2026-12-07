@@ -1515,19 +1515,19 @@ function extractJsonObjectText(text: string) {
 }
 
 function toIdentificationResult(value: unknown, allowedPhotoIds: readonly string[]): IdentificationResult | null {
-  const photoReview = isRecord(value) ? normalizePhotoReview(value.photoReview, allowedPhotoIds) : undefined;
-  const conditionAssessment = isRecord(value)
-    ? normalizeConditionAssessment(value.conditionAssessment, allowedPhotoIds)
-    : undefined;
-  if (isIdentificationResult(value)) {
-    const result = { ...value, sceneObjects: coerceSceneObjects(value.sceneObjects) };
-    delete result.conditionAssessment;
-    delete result.photoReview;
-    return { ...result, ...(conditionAssessment ? { conditionAssessment } : {}), ...(photoReview ? { photoReview } : {}) };
-  }
-
   if (!isRecord(value)) {
     return null;
+  }
+
+  const photoReview = normalizePhotoReview(value.photoReview, allowedPhotoIds);
+  const conditionAssessment = normalizeConditionAssessment(value.conditionAssessment, allowedPhotoIds);
+  // Optional component geometry should not force otherwise valid evidence through the fallback.
+  const sceneObjects = coerceSceneObjects(value.sceneObjects);
+  const normalized = { ...value, sceneObjects };
+  if (isIdentificationResult(normalized)) {
+    delete normalized.conditionAssessment;
+    delete normalized.photoReview;
+    return { ...normalized, ...(conditionAssessment ? { conditionAssessment } : {}), ...(photoReview ? { photoReview } : {}) };
   }
 
   const primary = isRecord(value.primaryPart) ? value.primaryPart : null;
@@ -1580,7 +1580,7 @@ function toIdentificationResult(value: unknown, allowedPhotoIds: readonly string
     ...(conditionAssessment ? { conditionAssessment } : {}),
     ...(photoReview ? { photoReview } : {}),
     evidenceRegions: coerceEvidenceRegions(base.evidenceRegions ?? value.evidenceRegions, partName, visibleObservations),
-    sceneObjects: coerceSceneObjects(value.sceneObjects),
+    sceneObjects,
     concerns,
     safetyTriage,
     isSafetyCritical,
@@ -3253,7 +3253,6 @@ function isIdentificationResult(value: unknown): value is IdentificationResult {
     typeof value.whatItDoes === "string" &&
     isStringArray(value.visibleObservations) &&
     isEvidenceRegionArray(value.evidenceRegions) &&
-    isSceneObjectArray(value.sceneObjects ?? []) &&
     isStringArray(value.concerns) &&
     isSafetyTriage(value.safetyTriage) &&
     typeof value.isSafetyCritical === "boolean" &&
@@ -3341,17 +3340,6 @@ function isEvidenceRegionArray(value: unknown): value is EvidenceRegion[] {
     typeof item.label === "string" &&
     typeof item.observation === "string" &&
     typeof item.regionLabel === "string"
-  ));
-}
-
-function isSceneObjectArray(value: unknown): value is SceneObject[] {
-  return Array.isArray(value) && value.every((item) => (
-    isRecord(item) &&
-    typeof item.name === "string" &&
-    typeof item.category === "string" &&
-    typeof item.regionLabel === "string" &&
-    (item.rectangle === undefined || normalizePartRectangle(item.rectangle) !== undefined) &&
-    typeof item.primary === "boolean"
   ));
 }
 

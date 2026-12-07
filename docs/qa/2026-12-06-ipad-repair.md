@@ -38,14 +38,29 @@ These requests stop before provider work. No real token, account, image or paid 
 - Four new camera regressions reproduced failures before the camera repair. Independent combined-diff review identified and repaired the zoom/editor issue and found no further blocking code defect.
 - Environment: Node 24.22.3; project declares Node 22.x. Dependencies installed with lifecycle scripts disabled. No dependency/version changes were made.
 - QA doctor confirmed hosted HTTP 200. Local QA Supabase bindings and confirmed test-account credentials are absent. These local absences are distinct from the hosted preflight evidence above.
-- Browser smoke is **not verified**: installed Chromium wrapper lacks its binary, and Playwright browser download was refused by the network. A local synthetic smoke script is included for rerun; it has not passed and is not real-device/live-provider evidence.
+- The original local browser smoke was blocked by an unavailable Chromium binary. The December 7 [synthetic rerun](../../scripts/qa/ipad-scan-repair-smoke.mjs) passed at 1024×768 and 390×844 with Chromium using scripted auth, a saved result fixture and a mocked identify error.
 - Physical iPad camera recovery, panning, actual segmentation masks, authenticated save/reopen and a live AI reply remain pending.
 
 ## Permission boundary and next step
 
 No push, merge, deployment, production change, credential configuration, account creation, purchase, external message or automation was performed.
 
-The reviewable patch can be applied to the baseline with `git am DeepSpec-Dec06-Repair.patch` in a clean isolated checkout. Use Node 22 and `npm ci`, then run the included focused tests and normal build checks. Existing unrelated work must be preserved.
+The December 6 source repair is available as [commit 1081171](https://github.com/om1o/DeepSpec/commit/1081171d20a8e65cbd439b16c5415005362e35f7). To reproduce it on the documented baseline in a clean isolated checkout, fetch the exact commit and cherry-pick it.
+
+```sh
+git fetch origin 1081171d20a8e65cbd439b16c5415005362e35f7
+git cherry-pick FETCH_HEAD
+```
+
+### Rerun the synthetic browser smoke
+
+From the checkout containing this runner, use Node 22 and run `npm ci` and `npx playwright install chromium`. Start the development server with the fixture-only configuration below.
+
+```sh
+VITE_SUPABASE_URL=https://deepspec-qa.invalid VITE_SUPABASE_PUBLISHABLE_KEY=synthetic-qa-key npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+In a second terminal, run `node scripts/qa/ipad-scan-repair-smoke.mjs`. With an existing Chromium binary, set `REPAIR_QA_CHROMIUM` to its executable path. Screenshots and the results JSON go to `artifacts/qa/ipad-scan-repair-smoke/`. The runner exercises single-photo upload, photo zoom and part selection at two emulated viewport sizes.
 
 Next decision: authorize pushing this patch to the existing QA branch and deploying that preview, and authorize repair of the approved Supabase server bindings on that preview only. Inspect binding names/scopes and the approved project target before applying any credential change. Do not weaken authentication or copy a server secret into a VITE-prefixed variable. Production and paid provider testing require separate specific approval.
 

@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { classifyIdentifyEvalSummary } from "./verify-identify-eval-summary.mjs";
 
+const passingSummary = {
+  attemptedCount: 6,
+  failureCount: 0,
+  passCount: 6,
+  providerFailureCount: 0,
+  providerStatus: "available",
+  sampleSize: 6,
+  skippedCount: 0,
+};
+
 describe("identify eval summary gate", () => {
   it("passes when all attempted samples pass and provider is available", () => {
-    expect(
-      classifyIdentifyEvalSummary({
-        attemptedCount: 6,
-        failureCount: 0,
-        passCount: 6,
-        providerFailureCount: 0,
-        providerStatus: "available",
-        sampleSize: 6,
-        skippedCount: 0,
-      }),
-    ).toMatchObject({
+    expect(classifyIdentifyEvalSummary(passingSummary)).toMatchObject({
       ok: true,
       kind: "passed",
       exitCode: 0,
@@ -21,30 +21,30 @@ describe("identify eval summary gate", () => {
   });
 
   it.each([
-    { passCount: 2 },
+    { passCount: 7 },
     { passCount: "unknown" },
     { passCount: null },
     { failureCount: -1 },
-    { attemptedCount: 0.5, passCount: 0.5, sampleSize: 0.5 },
+    { attemptedCount: 6.5 },
     { skippedCount: -1 },
     { providerFailureCount: "invalid" },
-    { passCount: 1, failureCount: 1 },
+    { failureCount: 1 },
   ])("rejects invalid or contradictory counts %j", (overrides) => {
-    const summary = { attemptedCount: 1, passCount: 1, failureCount: 0, sampleSize: 1, ...overrides };
+    const summary = { ...passingSummary, ...overrides };
     expect(classifyIdentifyEvalSummary(summary)).toMatchObject({ ok: false, kind: "invalid_summary" });
   });
 
   it.each([
-    { attemptedCount: 50, passCount: 50, providerStatus: "available" },
-    { attemptedCount: 50, passCount: 50, sampleSize: 50 },
-    { attemptedCount: 50, passCount: 50, sampleSize: 50, providerStatus: "unverified" },
-  ])("requires evidence of requested size and provider availability to pass", (summary) => {
-    expect(classifyIdentifyEvalSummary(summary)).toMatchObject({ ok: false, kind: "invalid_summary" });
+    { sampleSize: undefined },
+    { providerStatus: undefined },
+    { providerStatus: "unverified" },
+  ])("requires evidence of requested size and provider availability to pass", (overrides) => {
+    expect(classifyIdentifyEvalSummary({ ...passingSummary, ...overrides })).toMatchObject({ ok: false, kind: "invalid_summary" });
   });
 
   it("requires a valid minimum when invoked by another release check", () => {
-    const summary = { attemptedCount: 1, passCount: 1 };
-    expect(classifyIdentifyEvalSummary(summary, { minSampleSize: "unknown" })).toMatchObject({ ok: false });
+    expect(classifyIdentifyEvalSummary(passingSummary, { minSampleSize: "unknown" }))
+      .toMatchObject({ ok: false, kind: "invalid_summary" });
   });
 
   it("fails as provider unavailable before judging model quality", () => {
@@ -103,15 +103,7 @@ describe("identify eval summary gate", () => {
   it("requires the release minimum sample size when configured", () => {
     expect(
       classifyIdentifyEvalSummary(
-        {
-          attemptedCount: 6,
-          failureCount: 0,
-          passCount: 6,
-          providerFailureCount: 0,
-          providerStatus: "available",
-          sampleSize: 6,
-          skippedCount: 0,
-        },
+        passingSummary,
         { minSampleSize: 50 },
       ),
     ).toMatchObject({

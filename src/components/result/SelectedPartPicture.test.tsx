@@ -33,6 +33,18 @@ describe("SelectedPartPicture", () => {
     expect(crop.querySelector("rect")).toHaveAttribute("width", "160");
     expect(createPromptedProductIsolation).not.toHaveBeenCalled();
   });
+  it("preserves a pending and completed isolation when the same area is rendered with a new object", async () => {
+    let finish!: (v: typeof segmented) => void;
+    vi.mocked(createPromptedProductIsolation).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const view = render(<SelectedPartPicture source={source} object={belt} />);
+    await userEvent.click(screen.getByRole("button", { name: "Isolate selected part" }));
+    view.rerender(<SelectedPartPicture source={source} object={{ ...belt, focusBox: { ...belt.focusBox } }} />);
+    expect(screen.getByRole("button", { name: "Isolating part…" })).toBeDisabled();
+    await act(async () => finish(segmented));
+    view.rerender(<SelectedPartPicture source={source} object={{ ...belt, focusBox: { ...belt.focusBox } }} />);
+    expect(screen.getByRole("img", { name: "Item view for Belt" })).toHaveAttribute("src", mask);
+    expect(createPromptedProductIsolation).toHaveBeenCalledTimes(1);
+  });
   it("discards a late local cutout after switching parts and keeps the selected crop if inference is unavailable", async () => {
     let finish!: (v: typeof segmented) => void;
     vi.mocked(createPromptedProductIsolation).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))

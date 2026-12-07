@@ -24,6 +24,7 @@ type IsolatedPartViewProps = {
   /** Controlled multi-object focus (lifted to the parent so a detail card can react). */
   focusedObjectIndex?: number | null;
   onFocusObject?: (index: number | null) => void;
+  partSelectionDisabled?: boolean;
   /** Normalized original-photo geometry. Multi-object indices use orderSceneObjects order.
    * The parent saves this correction and invalidates the old cutout; it is not a new mask. */
   onCorrectFocus?: CorrectFocus;
@@ -58,6 +59,7 @@ function IsolatedPartViewContent({
   isVisible = true,
   focusedObjectIndex,
   onFocusObject,
+  partSelectionDisabled,
   onCorrectFocus,
   initialView,
 }: IsolatedPartViewProps) {
@@ -105,6 +107,7 @@ function IsolatedPartViewContent({
         variant={variant}
         focusedIndex={focusedObjectIndex}
         onFocusChange={onFocusObject}
+        partSelectionDisabled={partSelectionDisabled}
         onCorrectFocus={onCorrectFocus}
         initialView={initialView}
       />
@@ -343,6 +346,7 @@ function LensOverview({
   variant,
   focusedIndex: controlledFocus,
   onFocusChange,
+  partSelectionDisabled = false,
   onCorrectFocus,
   initialView = "cutout",
 }: {
@@ -352,6 +356,7 @@ function LensOverview({
   variant: "scanner" | "result";
   focusedIndex?: number | null;
   onFocusChange?: (index: number | null) => void;
+  partSelectionDisabled?: boolean;
   onCorrectFocus?: CorrectFocus;
   initialView?: PhotoView;
 }) {
@@ -407,6 +412,7 @@ function LensOverview({
         {!editing && <label className="mx-2 mb-2 flex min-h-11 shrink-0 items-center gap-2 text-sm font-bold text-white">
           Parts
           <select aria-label="Choose a part" className="min-h-11 min-w-0 flex-1 rounded-lg border border-white/30 bg-slate-950 px-3 text-base text-white"
+            disabled={partSelectionDisabled}
             value={focusedIndex ?? ""} onChange={(event) => {
               const value = event.currentTarget.value;
               setFocused(value === "" ? null : Number(value));
@@ -428,6 +434,7 @@ function LensOverview({
       {view !== "original" && !editing ? <button
         type="button"
         aria-label="Show all objects"
+        disabled={partSelectionDisabled}
         className="absolute inset-0 h-full w-full cursor-default"
         onClick={() => setFocused(null)}
       /> : null}
@@ -447,6 +454,7 @@ function LensOverview({
             aria-label={`Select ${object.name}`}
             data-testid="lens-object"
             aria-pressed={isFocused}
+            disabled={partSelectionDisabled}
             className={`absolute animate-[ds-fade-up_0.35s_ease-out_both] ${pulse ? "lens-pulse-primary" : ""}`}
             style={{ ...percentBox(object.focusBox), zIndex: isFocused ? 30 : 20, filter: view === "cutout" && !pulse ? glow : undefined,
               outline: view === "outline" || !hasCutout(object) ? "2px solid rgba(255,255,255,0.9)" : undefined,
@@ -496,7 +504,7 @@ function LensOverview({
       {/* Overview labels only when nothing is focused (the focused chip above replaces them). */}
       {view !== "original" && !editing && focusedIndex === null
         ? ordered.map((object, index) => (
-            <LensLabel key={`label-${object.name}-${index}`} object={object} index={index} cropOnly={view === "cutout" && !hasCutout(object)} onSelect={() => setFocused(index)} />
+            <LensLabel key={`label-${object.name}-${index}`} object={object} index={index} cropOnly={view === "cutout" && !hasCutout(object)} disabled={partSelectionDisabled} onSelect={() => setFocused(index)} />
           ))
         : null}
 
@@ -532,14 +540,14 @@ function PhotoViewControls({ view, onView, editing, canCorrect, needsSelection, 
   </div>;
 }
 
-function LensLabel({ object, index, cropOnly, onSelect }: { object: IsolatedObject; index: number; cropOnly?: boolean; onSelect: () => void }) {
+function LensLabel({ object, index, cropOnly, disabled, onSelect }: { object: IsolatedObject; index: number; cropOnly?: boolean; disabled: boolean; onSelect: () => void }) {
   const box = object.focusBox;
   const cx = clamp01(box.x + box.width / 2);
   const above = box.y > 0.14;
   const leader = 10 + (index % 2) * 16; // stagger neighbouring labels so they don't overlap
   const anchorTop = above ? box.y : box.y + box.height;
   const label = (
-    <button type="button" aria-label={`Focus ${object.name}`} onClick={onSelect}
+    <button type="button" aria-label={`Focus ${object.name}`} disabled={disabled} onClick={onSelect}
       className={`pointer-events-auto block max-w-full truncate rounded-full px-2.5 py-1 text-[11px] font-bold shadow-[0_8px_22px_rgba(2,6,23,0.45)] ${object.primary ? "bg-[var(--ds-accent)] text-white" : "border border-white/25 bg-slate-950/75 text-white"}`}
     >
       {shortName(object.name)}

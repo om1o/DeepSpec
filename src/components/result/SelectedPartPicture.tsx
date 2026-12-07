@@ -8,10 +8,12 @@ export function SelectedPartPicture({ source, object }: { source: string; object
   const clipId = useId();
   const [failedMask, setFailedMask] = useState<string>();
   const [photo, setPhoto] = useState<{ src: string; width: number; height: number }>();
-  const [attempt, setAttempt] = useState<{ source: string; object: IsolatedObject; phase: "working" | "unavailable" | "ready"; mask?: string }>();
+  const [attempt, setAttempt] = useState<{ source: string; selectionKey: string; phase: "working" | "unavailable" | "ready"; mask?: string }>();
   const request = useRef(0);
-  useEffect(() => () => { request.current++; }, [object, source]);
-  const current = attempt?.source === source && attempt.object === object ? attempt : undefined;
+  const box = object.focusBox;
+  const selectionKey = JSON.stringify([object.name, object.category, object.primary, box.x, box.y, box.width, box.height, object.correctedAt]);
+  useEffect(() => () => { request.current++; }, [selectionKey, source]);
+  const current = attempt?.source === source && attempt.selectionKey === selectionKey ? attempt : undefined;
   const savedMask = object.focusMode !== "crop" && object.focusMode !== "full_frame"
     && object.isolatedImageBase64 && object.isolatedImageBase64 !== failedMask
     ? object.isolatedImageBase64 : undefined;
@@ -19,11 +21,11 @@ export function SelectedPartPicture({ source, object }: { source: string; object
   async function isolatePart() {
     const id = ++request.current;
     const scope = getAccountScope();
-    setAttempt({ source, object, phase: "working" });
-    const result = await createPromptedProductIsolation({ imageBase64: source, capturedAt: "" }, object.focusBox).catch(() => null);
+    setAttempt({ source, selectionKey, phase: "working" });
+    const result = await createPromptedProductIsolation({ imageBase64: source, capturedAt: "" }, box).catch(() => null);
     if (id !== request.current || !isAccountScopeCurrent(scope)) return;
-    setAttempt(result?.isolatedImageBase64 ? { source, object, phase: "ready", mask: result.isolatedImageBase64 }
-      : { source, object, phase: "unavailable" });
+    setAttempt(result?.isolatedImageBase64 ? { source, selectionKey, phase: "ready", mask: result.isolatedImageBase64 }
+      : { source, selectionKey, phase: "unavailable" });
   }
   useEffect(() => {
     if (mask || !source) return;
@@ -34,7 +36,6 @@ export function SelectedPartPicture({ source, object }: { source: string; object
     return () => { image.onload = null; image.onerror = null; };
   }, [source, mask]);
 
-  const box = object.focusBox;
   const frame = photo?.src === source && photo.width > 0 && photo.height > 0 ? photo : null;
   const x = frame ? box.x * frame.width : 0;
   const y = frame ? box.y * frame.height : 0;

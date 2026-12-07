@@ -82,6 +82,7 @@ function ResultView({ id }: { id: string | undefined }) {
   const inspectionLookup = inspectionBase ? withRetriedLookupResult(inspectionBase, liveScanState) : null;
   const [hasPendingRetryResult, setHasPendingRetryResult] = useState(false);
   const [retryInProgress, setRetryInProgress] = useState(false);
+  const partSelectionDisabled = retryInProgress || hasPendingRetryResult;
   const [saveError, setSaveError] = useState<string | null>(null);
   const [retrySaveLabel, setRetrySaveLabel] = useState("Retry saving feedback");
   const scanState = liveScanState ?? (lookup ? scanStateFromLookup(inspectionBase ?? lookup) : (id ? null : getScanState(routeState)));
@@ -418,6 +419,7 @@ function ResultView({ id }: { id: string | undefined }) {
                 onCorrectFocus={isOverviewPhoto && !hasPendingRetryResult && (storedObjects?.length || !sceneObjects.length) ? handleCorrectFocus : undefined}
                 focusedObjectIndex={focusedObjectIndex}
                 onFocusObject={setFocusedObjectIndex}
+                partSelectionDisabled={partSelectionDisabled}
                 variant="result"
               />
             ) : <div className="absolute inset-0 grid place-items-center bg-[#061522] px-8 text-center text-sm text-white/62">{getRestorePhotoMessage(restoreStatus)}</div>}
@@ -440,14 +442,14 @@ function ResultView({ id }: { id: string | undefined }) {
           {shopJob ? <ShopJobBanner job={shopJob} /> : null}
           {focusedObject && scanState ? (
             <ResultScenePartCard key={JSON.stringify([frame?.capturedAt, focusedObject.name, focusedObject.focusBox, focusedObject.correctedAt])}
-              object={focusedObject} scan={scanState} parentId={lookup?.id} disabled={retryInProgress || hasPendingRetryResult}
+              object={focusedObject} scan={scanState} parentId={lookup?.id} disabled={partSelectionDisabled}
               onBack={() => setFocusedObjectIndex(null)} />
           ) : <>
           {isOverviewPhoto && sceneObjects.length > 0 ? <section aria-label="Parts in this photo" className="rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-surface)] p-4">
             <h2 className="text-sm font-bold">Parts in this photo</h2>
             <p className="mt-1 text-xs text-[var(--ds-fg-3)]">Choose a suggested area to inspect its crop and open a separate part conversation.</p>
             <div className="mt-3 grid grid-cols-2 gap-2">{orderSceneObjects(sceneObjects).map((object, index) => <button key={`${object.name}-${index}`} type="button"
-              disabled={retryInProgress || hasPendingRetryResult}
+              disabled={partSelectionDisabled}
               className="min-h-11 rounded-xl border border-[var(--ds-border)] px-3 py-3 text-left text-sm font-semibold disabled:opacity-45"
               onClick={() => setFocusedObjectIndex(index)}>
               {object.name}

@@ -818,10 +818,10 @@ describe("aiService", () => {
     expect(JSON.stringify(lookup)).toBe(before);
   });
 
-  it("retains self-reported functional results without forwarding the inspector name", async () => {
+  it.each([false, true])("retains self-reported functional results privately with AI condition evidence=%s", async (withAssessment) => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ message: "The failed functional check needs further diagnosis." }), { status: 200, headers: { "Content-Type": "application/json" } }));
     const lookup = { frame: { imageBase64: "data:image/png;base64,aGVsbG8=", capturedAt: "2026-11-05T12:00:00.000Z" },
-      result: { ...result, conditionAssessment: conditionAssessment("photo-1") }, scanCategory: "electrical", trainingLabel: "Alternator", chatHistory: [],
+      result: { ...result, ...(withAssessment ? { conditionAssessment: conditionAssessment("photo-1") } : {}) }, scanCategory: "electrical", trainingLabel: "Alternator", chatHistory: [],
       inspection: { confirmedPartName: "Alternator", partNumber: "", identityEvidence: "", visibleCondition: "uncertain", visibleNotes: "",
         functionalStatus: "failed", functionalNotes: "", inspectorName: "private-inspector", inspectedAt: "2026-11-05T12:00:00.000Z" } } as Parameters<typeof sendFollowUpDetails>[0];
     await sendFollowUpDetails(lookup, "What should I check next?");
@@ -902,7 +902,7 @@ describe("aiService", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the question inside the server's 3000-char cut on a long, detailed chat, and sends it once", async () => {
+  it("keeps the question and failed inspection inside the 3000-char cut on a long chat", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ message: "Yes, it's fine for a short drive." }), {
         status: 200,
@@ -921,6 +921,7 @@ describe("aiService", () => {
           ...result,
           whatItDoes: "It charges the battery. ".repeat(19).trim(),
           nextAction: "Check belt tension and the charging voltage. ".repeat(10).trim(),
+          conditionAssessment: conditionAssessment("photo-1"),
           visibleObservations: [1, 2, 3, 4, 5, 6].map(sentence),
           concerns: [7, 8, 9, 10, 11, 12].map(sentence),
         },
@@ -930,12 +931,17 @@ describe("aiService", () => {
         scanCategory: "electrical",
         trainingLabel: "Alternator",
         trainingStatus: "raw_unreviewed",
+        inspection: {
+          confirmedPartName: "Alternator", partNumber: "", identityEvidence: "", visibleCondition: "uncertain",
+          visibleNotes: "", functionalStatus: "failed", functionalNotes: "", inspectorName: "",
+          inspectedAt: "2026-05-16T00:00:00.000Z",
+        },
         chatHistory: [
           { id: "earlier1", role: "user", content: "Winding ".repeat(70), timestamp: "2026-05-16T00:00:00.000Z" },
           { id: "earlier2", role: "assistant", content: longAnswer, timestamp: "2026-05-16T00:00:05.000Z" },
-          { id: "m1", role: "user", content: "Is the belt worn?", createdAt: "2026-05-16T00:01:00.000Z" },
+          { id: "m1", role: "user", content: "Is the belt worn? ".repeat(35), createdAt: "2026-05-16T00:01:00.000Z" },
           { id: "m2", role: "assistant", content: longAnswer, createdAt: "2026-05-16T00:01:05.000Z" },
-          { id: "m3", role: "user", content: "What about the pulley?", createdAt: "2026-05-16T00:02:00.000Z" },
+          { id: "m3", role: "user", content: "What about the pulley? ".repeat(35), createdAt: "2026-05-16T00:02:00.000Z" },
           { id: "m4", role: "assistant", content: longAnswer, createdAt: "2026-05-16T00:02:05.000Z" },
           // Chat saves the question before sending, so it is already the last message.
           { id: "m5", role: "user", content: question, createdAt: "2026-05-16T00:03:00.000Z" },
@@ -952,6 +958,7 @@ describe("aiService", () => {
     expect(seenByServer).toContain("user: What about the pulley?");
     expect(seenByServer).toContain("assistant: Answer:");
     expect(seenByServer).toContain("Part name: Alternator");
+    expect(seenByServer).toContain("Functional checks: failed (self-reported inspection)");
   });
 
   it("sends a multi-line question once even though the saved copy has its whitespace collapsed", async () => {

@@ -65,15 +65,20 @@ describe("createIdentifyResponse", () => {
     const parts = [rectangle, secondBox, { ...rectangle, x: .98 }].map((box, i) => ({
       name: ["Oil cap", "Alternator", "Belt"][i], category: "engine", regionLabel: "upper left", primary: false, rectangle: box,
     }));
+    const primaryPart = {
+      partName: result.partName, confidence: result.confidence, scanCategory: result.scanCategory,
+      evidence: ["Vented metal housing."],
+    };
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
-      candidates: [{ content: { parts: [{ text: JSON.stringify({ ...result, sceneObjects: parts }) }] }, finishReason: "STOP" }],
+      candidates: [{ content: { parts: [{ text: JSON.stringify({ ...result, primaryPart, sceneObjects: parts }) }] }, finishReason: "STOP" }],
     }), { headers: { "Content-Type": "application/json" } }));
     const response = await createIdentifyResponse({ imageBase64 }, { GEMINI_API_KEY: "test-key" });
     expect(response.status).toBe(200);
     expect(String(fetchSpy.mock.calls[0][1]?.body)).toContain("first original photo");
-    const objects = (response.body as { result: { sceneObjects: typeof parts } }).result.sceneObjects;
-    expect(objects.map(o => o.rectangle)).toEqual([rectangle, secondBox, undefined]);
-    expect(objects[2].name).toBe("Belt");
+    const answer = (response.body as { result: { primaryPart: typeof primaryPart; sceneObjects: typeof parts } }).result;
+    expect(answer.sceneObjects.map(o => o.rectangle)).toEqual([rectangle, secondBox, undefined]);
+    expect(answer.sceneObjects[2].name).toBe("Belt");
+    expect(answer.primaryPart.evidence).toEqual(primaryPart.evidence);
   });
 
   it.each([2, 3])("prioritizes condition evidence without fabricating missing findings for %s photos", async (count) => {

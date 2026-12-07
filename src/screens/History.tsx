@@ -12,7 +12,7 @@ import { DEVICE_SCAN_LIMIT_MESSAGE, MAX_SAVED_LOOKUPS, detectLegacyScans, import
 import { getTrainingReadiness } from "../services/trainingReadiness";
 import { getLocalDateStamp } from "../lib/utils";
 import { withLatestInspection } from "../lib/partInspection";
-import { mergeCloudLookup } from "../lib/lookupMerge";
+import { mergeCloudLookup, withMergedChatHistory } from "../lib/lookupMerge";
 import { safeChatContent, withSafeGuidance } from "../lib/safetyGuidance";
 import { getIntakeReview } from "../lib/intakeReview";
 import { getAccountScope, isAccountScopeCurrent, withAccountRouteState } from "../lib/accountScope";
@@ -30,6 +30,7 @@ export default function History() {
   const [deviceRead, setDeviceRead] = useState(readLookups);
   const deviceLookups = deviceRead.value;
   const [cloudLookups, setCloudLookups] = useState<Lookup[]>([]);
+  const cloudConversationIds = useMemo(() => new Set(cloudLookups.filter((lookup) => lookup.chatHistory.length).map((lookup) => lookup.id)), [cloudLookups]);
   const [cloudHistoryState, setCloudHistoryState] = useState<"loading" | "ready" | "error">(cloudSyncEnabled ? "loading" : "ready");
   const cloudHistoryRequest = useRef(0);
   const isMounted = useRef(false);
@@ -336,7 +337,7 @@ export default function History() {
           <div className="mt-6 space-y-3">
             {filteredLookups.map((lookup) => (
               <div key={lookup.id}>
-                {chatsOnly ? <ConversationCard lookup={lookup} /> : <LookupCard lookup={lookup} />}
+                {chatsOnly ? <ConversationCard lookup={lookup} loadCloudChat={cloudConversationIds.has(lookup.id)} /> : <LookupCard lookup={lookup} />}
                 <p className="mt-2 px-3 text-xs font-semibold text-[var(--ds-fg-3)]">{cloudSaveLabel(deviceLookups.find((local) => local.id === lookup.id), cloudSyncEnabled)}</p>
                 {!chatsOnly && deviceLookups.some((local) => local.id === lookup.id) ? (
                   <div className="flex flex-wrap gap-2">
@@ -522,14 +523,14 @@ function formatReason(reason: ScanQualityFailureReason) {
   return reason.replaceAll("_", " ");
 }
 
-function ConversationCard({ lookup }: { lookup: Lookup }) {
+function ConversationCard({ lookup, loadCloudChat }: { lookup: Lookup; loadCloudChat: boolean }) {
   const message = lookup.chatHistory[lookup.chatHistory.length - 1];
   const partName = lookup.result?.partName ?? "Saved scan";
   const crop = lookup.photos?.find((photo) => photo.id === lookup.selectedPart?.cropPhotoId);
   const preview = message.role === "assistant" && lookup.result && withSafeGuidance(lookup.result).isSafetyCritical
     ? safeChatContent(message.content) : message.content;
   return (
-    <Link to={`/result/${lookup.id}/chat`} aria-label={`Continue chat about ${partName}`} className="flex items-center gap-3 rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-elevated)] p-3">
+    <Link to={`/result/${lookup.id}/chat`} state={loadCloudChat ? withAccountRouteState({ cloudChatLookupId: lookup.id }) : undefined} aria-label={`Continue chat about ${partName}`} className="flex items-center gap-3 rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-elevated)] p-3">
       <ScanThumb alt="" src={crop?.imageBase64 ?? lookup.frame.imageBase64} className="size-16 shrink-0 rounded-xl object-cover" />
       <div className="min-w-0">
         <h2 className="font-bold">{partName}</h2>
@@ -693,7 +694,7 @@ function mergeLookups(localLookups: Lookup[], cloudLookups: Lookup[]) {
 
   for (const lookup of localLookups) {
     const remote = byId.get(lookup.id);
-    byId.set(lookup.id, remote ? mergeCloudLookup(lookup, remote) : lookup);
+    byId.set(lookup.id, remote ? withMergedChatHistory(mergeCloudLookup(lookup, remote), remote.chatHistory) : lookup);
   }
 
   return [...byId.values()].sort((left, right) => getTimestamp(right.createdAt) - getTimestamp(left.createdAt));

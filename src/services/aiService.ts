@@ -831,11 +831,12 @@ function collapseWhitespace(value: string) {
 function buildFollowUpContext(lookup: Lookup, question: string) {
   const result = lookup.result;
   const condition = buildConditionHandoff(lookup);
-  const functionalChecks = lookup.inspection
-    ? `${lookup.inspection.functionalStatus.replaceAll("_", " ")} (self-reported inspection)`
-    : condition.functionStatus;
   const questionLine = `User question: ${question}`;
+  const savedFunctionalCheck = lookup.inspection
+    ? `Functional checks: ${lookup.inspection.functionalStatus.replaceAll("_", " ")} (self-reported inspection)`
+    : "";
   const facts = [
+    savedFunctionalCheck,
     `Saved scan category: ${lookup.scanCategory}`,
     `Training label: ${lookup.trainingLabel}`,
     result ? `Part name: ${result.partName}` : "Part name: unknown",
@@ -846,7 +847,7 @@ function buildFollowUpContext(lookup: Lookup, question: string) {
     lookup.correction ? `User correction: ${lookup.correction}` : "",
     ...(condition.assessment ? [
       "Condition evidence is AI-reported, not human confirmation. Causes are hypotheses; photos do not establish hidden damage or serviceability.",
-      `Functional checks: ${functionalChecks}`,
+      savedFunctionalCheck ? "" : `Functional checks: ${condition.functionStatus}`,
       `Still unknown: ${condition.unknowns.join("; ") || "No unknowns listed; condition and function are not established."}`,
       ...(condition.nextEvidence ? [`Priority evidence: ${condition.nextEvidence.request} Why: ${condition.nextEvidence.purpose}`] : []),
       ...condition.observations.map((item) => `Observed appearance [${item.id}] in photos [${item.photoIds.join(", ")}]: ${item.text}`),
@@ -867,7 +868,7 @@ function buildFollowUpContext(lookup: Lookup, question: string) {
     history.pop();
   }
 
-  // Reserve room for prior turns even when the scan has extensive condition notes.
+  // Bounded excerpts leave room for the saved inspection at the start of the facts.
   // Limit each message separately so a long answer cannot displace its question.
   const chatLines = history.slice(-6).map((message) => {
     const excerpt = message.content.length > 300 ? message.content.slice(0, 299) + "…" : message.content;

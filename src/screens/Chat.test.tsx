@@ -235,6 +235,47 @@ describe("Chat", () => {
     expect(syncLookupChatToCloudMock).toHaveBeenCalledWith(expect.objectContaining({ id: lookup.id }));
   });
 
+  it("loads cloud history for a device scan from Chats and keeps a concurrent local turn", async () => {
+    const remote: ChatMessage = { id: "remote", role: "assistant", content: "Check the voltage regulator.", timestamp: lookup.createdAt };
+    const local: ChatMessage = { id: "local", role: "user", content: "My earlier device question.", timestamp: "2026-05-17T00:00:00.000Z" };
+    const notes = "Keep this device note";
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([{ ...lookup, notes, chatHistory: [local] }]));
+    readCloudLookupMock.mockResolvedValue({ ok: true, value: { ...lookup, chatHistory: [remote, local] } });
+    sendFollowUpMock.mockImplementation(async () => {
+      appendChatMessages(lookup.id, [{ id: "concurrent", role: "assistant", content: "A new message from another tab.", timestamp: "2026-05-17T00:01:00.000Z" }]);
+      return "Follow the wiring to the regulator.";
+    });
+    render(
+      <MemoryRouter initialEntries={[{ pathname: `/result/${lookup.id}/chat`, state: { accountId: "test-user", cloudChatLookupId: lookup.id } }]}>
+        <Routes><Route path="/result/:id/chat" element={<Chat />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(remote.content)).toBeInTheDocument();
+    expect(readCloudLookupMock).toHaveBeenCalledOnce();
+    await userEvent.type(screen.getByLabelText("Ask a follow-up question"), "Where is the regulator?");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Follow the wiring to the regulator.")).toBeInTheDocument();
+    expect(sendFollowUpMock).toHaveBeenCalledWith(expect.objectContaining({ notes, chatHistory: [remote, local] }), "Where is the regulator?");
+    const saved = getLookup(lookup.id);
+    expect(saved?.notes).toBe(notes);
+    expect(saved?.chatHistory.map((message) => message.content)).toEqual([
+      remote.content, local.content, "A new message from another tab.", "Where is the regulator?", "Follow the wiring to the regulator.",
+    ]);
+  });
+
+  it("keeps the device conversation open if the Chats cloud lookup fails", async () => {
+    const local = createChatMessage("assistant", "This answer was saved on the device.");
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([{ ...lookup, chatHistory: [local] }]));
+    readCloudLookupMock.mockResolvedValue({ ok: false, message: "Cloud history unavailable." });
+    render(
+      <MemoryRouter initialEntries={[{ pathname: `/result/${lookup.id}/chat`, state: { accountId: "test-user", cloudChatLookupId: lookup.id } }]}>
+        <Routes><Route path="/result/:id/chat" element={<Chat />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(local.content)).toBeInTheDocument();
+    expect(screen.getByLabelText("Ask a follow-up question")).toBeEnabled();
+  });
+
   it("retries a cloud lookup failure for the same scan", async () => {
     readCloudLookupMock.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({ ok: true, value: lookup });
     renderChat(`/result/${lookup.id}/chat`);

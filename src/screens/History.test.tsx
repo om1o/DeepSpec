@@ -413,6 +413,29 @@ describe("History", () => {
     expect(screen.getByText("Inspect the copper winding.")).toBeInTheDocument();
   });
 
+  it.each([false, true])("finds a conversation started on another device (pending local message: %s)", async (withPending) => {
+    const reply = { id: "remote", role: "assistant" as const, content: "Look for the voltage regulator.", timestamp: lookup.createdAt };
+    const pending = { id: "local", role: "user" as const, content: "I have another question.", timestamp: "2026-05-17T00:00:00.000Z" };
+    const localLookup = { ...lookup, notes: "Keep this device note", chatHistory: withPending ? [pending] : [] };
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([localLookup]));
+    readCloudLookupsMock.mockResolvedValue({ ok: true, value: [{ ...lookup, chatHistory: [reply] }] });
+    render(
+      <MemoryRouter initialEntries={["/history?view=chats"]}>
+        <Routes>
+          <Route path="/history" element={<History />} />
+          <Route path="/result/:id/chat" element={<NavigationConversation />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText(withPending ? pending.content : reply.content);
+    await userEvent.type(screen.getByRole("textbox", { name: "Search chats" }), "voltage regulator");
+    await userEvent.click(screen.getByRole("link", { name: "Continue chat about Alternator" }));
+    expect(JSON.parse(screen.getByTestId("navigation-conversation").textContent!)).toEqual({
+      accountId: "test-user", cloudChatLookupId: lookup.id,
+    });
+    expect(getLookups()[0]).toMatchObject({ notes: localLookup.notes, chatHistory: localLookup.chatHistory });
+  });
+
   it("filters saved scans by search, category, review status, and rating", async () => {
     const inspected = { ...lookup, inspection: { ...emptyPartInspection, confirmedPartName: "Generator assembly", partNumber: "ALT-1042", identityEvidence: "Stamped label", inspectorName: "Pat", inspectedAt: "2026-09-20T12:00:00Z" } };
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([inspected, bodyLookup]));
@@ -593,6 +616,11 @@ function renderHistory() {
 function NavigationLookup() {
   const location = useLocation();
   return <pre data-testid="navigation-lookup">{JSON.stringify(location.state.savedLookup)}</pre>;
+}
+
+function NavigationConversation() {
+  const location = useLocation();
+  return <pre data-testid="navigation-conversation">{JSON.stringify(location.state)}</pre>;
 }
 
 function makeLookups(count: number, prefix: string): Lookup[] {

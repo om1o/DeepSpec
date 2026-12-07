@@ -12,6 +12,7 @@ import { inspectionDraftKey } from "./inspectionDraft";
 import { isEvidenceImage, normalizeVisualEvidence } from "./visualEvidence";
 import { correctScanSelection, visualSelectionSourceMatches } from "../lib/visualSelection";
 import { photoRelationshipOrUnknown } from "../lib/photoRelationship";
+import { withMergedChatHistory } from "../lib/lookupMerge";
 
 export const LOOKUPS_STORAGE_KEY = "deep-spec:lookups";
 export const MAX_SAVED_LOOKUPS = 50;
@@ -435,7 +436,7 @@ function cleanChatContent(role: ChatMessage["role"], content: string) {
     : content.replace(/\r\n?/g, "\n").split("\n").map((line) => line.trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 6000);
 }
 
-export function appendChatMessages(id: string, messages: ChatMessage[]): StorageResult<Lookup | null> {
+export function appendChatMessages(id: string, messages: ChatMessage[], knownHistory: ChatMessage[] = []): StorageResult<Lookup | null> {
   const scope = getAccountScope();
   const read = readLookups();
   if (!read.ok) return { ok: false, message: read.message, value: null };
@@ -451,7 +452,8 @@ export function appendChatMessages(id: string, messages: ChatMessage[]): Storage
     return { ok: true, value: lookup };
   }
 
-  const updatedHistory = mergeChatMessages(lookup.chatHistory, cleanMessages);
+  const previousHistory = withMergedChatHistory(lookup, knownHistory).chatHistory;
+  const updatedHistory = mergeChatMessages(previousHistory, cleanMessages);
   const updatedLookup: Lookup = { ...lookup, chatHistory: updatedHistory, cloudSave: undefined };
   const updatedLookups = [...lookups];
   updatedLookups[index] = updatedLookup;
