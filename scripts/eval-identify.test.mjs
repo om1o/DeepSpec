@@ -157,6 +157,17 @@ describe("identify eval scoring", () => {
     });
   });
 
+  it.each([
+    ["Dent", "Accident photos are available.", false],
+    ["Corrosion", "Trust the printed label.", false],
+    ["Dent", "Two dents on the panel.", true],
+    ["Scratch", "Scratches on the panel.", true],
+    ["Corrosion", "Rusty surface on the panel.", true],
+  ])("scores %s as a whole label in %s", (label, observation, expected) => {
+    const scan = { partName: "Door handle", visibleObservations: [observation] };
+    expect(scoreIdentificationResult(scan, [label]).ok).toBe(expected);
+  });
+
   it("flags specific misses as wrong results", () => {
     expect(scoreIdentificationResult(result, ["Headlight"])).toMatchObject({
       ok: false,
@@ -319,6 +330,10 @@ describe("identify eval scoring", () => {
       passCount: 1,
       failureCount: 1,
     }]);
+  });
+
+  it("rejects a perfect-looking total with no requested sample size or provider evidence", () => {
+    expect(getEvalExitCode({ attemptedCount: 50, passCount: 50 })).toBe(1);
   });
 
   it("fails the release gate when provider availability or scoring blocks the eval", () => {

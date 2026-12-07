@@ -10,6 +10,10 @@ import { getCloudSyncStatus, syncAnalysisFailuresToCloud, syncLookupToCloud } fr
 import { isCloudSyncEnabled } from "../services/cloudSyncPolicy";
 import { correctScanSelection, visualSelectionSourceMatches } from "../lib/visualSelection";
 import Button from "../components/ui/Button";
+import { ResultScenePartCard } from "../components/result/ResultScenePartCard";
+import { sceneSelectionInputs } from "../lib/sceneSelectionInputs";
+import { createSceneCropFallbacks } from "../lib/promptableSegmentation";
+import { orderSceneObjects } from "../components/result/isolatedPartViewGeometry";
 import { IsolatedPartView } from "../components/result/IsolatedPartView";
 import { PhotoEvidenceStrip } from "../components/result/PhotoEvidenceStrip";
 import { ScanSources } from "../components/result/ScanSources";
@@ -63,6 +67,7 @@ function ResultView({ id }: { id: string | undefined }) {
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [liveScanState, setLiveScanState] = useState<ScanAnalysisState | null>(null);
+  const [focusedObjectIndex, setFocusedObjectIndex] = useState<number | null>(null);
   const [selectedPhotoId, setSelectedPhotoId] = useState<string>();
   const [evidenceViewRequest, setEvidenceViewRequest] = useState(0);
   const [requestedMeasurementIntent, setRequestedMeasurementIntent] = useState<{ id: number; lookup: Lookup }>();
@@ -77,15 +82,21 @@ function ResultView({ id }: { id: string | undefined }) {
   const inspectionLookup = inspectionBase ? withRetriedLookupResult(inspectionBase, liveScanState) : null;
   const [hasPendingRetryResult, setHasPendingRetryResult] = useState(false);
   const [retryInProgress, setRetryInProgress] = useState(false);
+  const partSelectionDisabled = retryInProgress || hasPendingRetryResult;
   const [saveError, setSaveError] = useState<string | null>(null);
   const [retrySaveLabel, setRetrySaveLabel] = useState("Retry saving feedback");
   const scanState = liveScanState ?? (lookup ? scanStateFromLookup(inspectionBase ?? lookup) : (id ? null : getScanState(routeState)));
   const currentScanStateRef = useRef(scanState);
   useEffect(() => { currentScanStateRef.current = scanState; }, [scanState]);
   const frame = scanState?.frame ?? (id ? undefined : readLatestCapturedFrame());
-  const selectedPhoto = scanState?.photos?.find((photo) => photo.id === selectedPhotoId);
+  const activePhotoId = selectedPhotoId ?? scanState?.selectedPart?.cropPhotoId;
+  const selectedPhoto = scanState?.photos?.find((photo) => photo.id === activePhotoId);
   const displayFrame = selectedPhoto ?? frame;
   const isOverviewPhoto = !selectedPhoto || selectedPhoto.id === scanState?.photos?.[0]?.id;
+  const storedObjects = scanState?.isolatedObjects;
+  const sceneObjects = storedObjects?.length ? storedObjects
+    : scanState?.result ? createSceneCropFallbacks(sceneSelectionInputs(scanState.result, scanState.focusBox)) : [];
+  const focusedObject = isOverviewPhoto && focusedObjectIndex !== null ? orderSceneObjects(sceneObjects)[focusedObjectIndex] : undefined;
   const capturedAt = frame?.capturedAt ? new Date(frame.capturedAt).toLocaleString() : null;
   const storageWarning = scanState?.storageWarning;
   const shopJob = scanState?.jobId ? getShopJob(scanState.jobId) : null;
@@ -274,6 +285,7 @@ function ResultView({ id }: { id: string | undefined }) {
       frame: scanState.frame,
       photos: scanState.photos,
       photoRelationship: scanState.photoRelationship,
+      selectedPart: scanState.selectedPart,
       isolatedObjects: scanState.isolatedObjects,
       focusBox: scanState.focusBox,
       focusMode: scanState.focusMode,
@@ -390,7 +402,7 @@ function ResultView({ id }: { id: string | undefined }) {
               <Link to="/scan" className="ds-workbench-back">Back</Link>
             </nav>
           </header>
-          <PhotoEvidenceStrip photos={scanState?.photos} photoRelationship={scanState?.photoRelationship} pipelineVersion={scanState?.result ? scanState.result.modelRun?.pipelineVersion : null} selectedId={selectedPhotoId} onSelect={(photoId) => { setSelectedPhotoId(photoId); setEvidenceViewRequest(0); }} />
+          <PhotoEvidenceStrip photos={scanState?.photos} photoRelationship={scanState?.photoRelationship} pipelineVersion={scanState?.result ? scanState.result.modelRun?.pipelineVersion : null} selectedId={activePhotoId} onSelect={(photoId) => { setFocusedObjectIndex(null); setSelectedPhotoId(photoId); setEvidenceViewRequest(0); }} />
           <div ref={photoCanvasRef} tabIndex={-1} aria-label="Selected inspection photo" data-testid="result-photo-canvas" className="relative h-[60dvh] min-h-[420px] flex-none lg:h-auto lg:flex-1">
             {displayFrame?.imageBase64 ? (
               <IsolatedPartView
@@ -403,8 +415,11 @@ function ResultView({ id }: { id: string | undefined }) {
                 label={simpleSummary?.title ?? "Captured frame"}
                 issue={isOverviewPhoto && scanState?.result ? deriveIssue(scanState.result) : null}
                 sceneChips={isOverviewPhoto && scanState?.result ? getSceneChips(scanState.result) : undefined}
-                objects={isOverviewPhoto ? scanState?.isolatedObjects : undefined}
-                onCorrectFocus={isOverviewPhoto && !hasPendingRetryResult ? handleCorrectFocus : undefined}
+                objects={isOverviewPhoto ? sceneObjects : undefined}
+                onCorrectFocus={isOverviewPhoto && !hasPendingRetryResult && (storedObjects?.length || !sceneObjects.length) ? handleCorrectFocus : undefined}
+                focusedObjectIndex={focusedObjectIndex}
+                onFocusObject={setFocusedObjectIndex}
+                partSelectionDisabled={partSelectionDisabled}
                 variant="result"
               />
             ) : <div className="absolute inset-0 grid place-items-center bg-[#061522] px-8 text-center text-sm text-white/62">{getRestorePhotoMessage(restoreStatus)}</div>}
@@ -425,6 +440,21 @@ function ResultView({ id }: { id: string | undefined }) {
           {saveError ? <StorageWarning message={saveError} /> : null}
           {selectionStatus ? <p role="status" className="rounded-xl border p-3 text-sm">{selectionStatus}{selectionRetry ? <button type="button" className="ml-2 underline" onClick={() => void syncSelection(selectionRetry)}>Retry cloud selection save</button> : null}</p> : null}
           {shopJob ? <ShopJobBanner job={shopJob} /> : null}
+          {focusedObject && scanState ? (
+            <ResultScenePartCard key={JSON.stringify([frame?.capturedAt, focusedObject.name, focusedObject.focusBox, focusedObject.correctedAt])}
+              object={focusedObject} scan={scanState} parentId={lookup?.id} disabled={partSelectionDisabled}
+              onBack={() => setFocusedObjectIndex(null)} />
+          ) : <>
+          {isOverviewPhoto && sceneObjects.length > 0 ? <section aria-label="Parts in this photo" className="rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-surface)] p-4">
+            <h2 className="text-sm font-bold">Parts in this photo</h2>
+            <p className="mt-1 text-xs text-[var(--ds-fg-3)]">Choose a suggested area to inspect its crop and open a separate part conversation.</p>
+            <div className="mt-3 grid grid-cols-2 gap-2">{orderSceneObjects(sceneObjects).map((object, index) => <button key={`${object.name}-${index}`} type="button"
+              disabled={partSelectionDisabled}
+              className="min-h-11 rounded-xl border border-[var(--ds-border)] px-3 py-3 text-left text-sm font-semibold disabled:opacity-45"
+              onClick={() => setFocusedObjectIndex(index)}>
+              {object.name}
+            </button>)}</div>
+          </section> : null}
           {scanState?.result ? (
             <AnalysisResult
               result={scanState.result}
@@ -491,12 +521,14 @@ function ResultView({ id }: { id: string | undefined }) {
             />
           ) : null}
           {scanState ? <PhotoReviewPanel scan={scanState} onSelectPhoto={(photoId) => {
+            setFocusedObjectIndex(null);
             setSelectedPhotoId(photoId);
             setEvidenceViewRequest((request) => request + 1);
             photoCanvasRef.current?.focus({ preventScroll: true });
             photoCanvasRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
           }} /> : null}
           {inspectionLookup ? <ConditionEvidenceReview lookup={inspectionLookup} onReviewObservation={setObservationAreaSelection} disabled={!locallySavedLookup || retryInProgress || hasPendingRetryResult || Boolean(saveError || selectionRetry)} onRecordMeasurement={() => setRequestedMeasurementIntent((previous) => ({ id: (previous?.id ?? 0) + 1, lookup: inspectionLookup }))} onSelectPhoto={(photoId) => {
+            setFocusedObjectIndex(null);
             setSelectedPhotoId(photoId);
             setEvidenceViewRequest((request) => request + 1);
             photoCanvasRef.current?.focus({ preventScroll: true });
@@ -523,6 +555,7 @@ function ResultView({ id }: { id: string | undefined }) {
           >
             Report a result or AR problem
           </Link>
+          </>}
           </>}
         </div>
 

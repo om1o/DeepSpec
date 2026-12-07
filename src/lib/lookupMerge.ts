@@ -1,5 +1,13 @@
-import type { Lookup } from "../types";
+import type { ChatMessage, Lookup } from "../types";
 import { withLatestInspection } from "./partInspection";
+
+export function withMergedChatHistory(local: Lookup, remoteHistory: ChatMessage[]): Lookup {
+  if (!remoteHistory.length) return local;
+  const messagesById = new Map([...remoteHistory, ...local.chatHistory].map((message) => [message.id, message]));
+  const timestamp = (message: ChatMessage) => Date.parse(message.timestamp) || 0;
+  const chatHistory = [...messagesById.values()].sort((a, b) => timestamp(a) - timestamp(b));
+  return { ...local, chatHistory };
+}
 
 export function mergeCloudLookup(local: Lookup, remote: Lookup): Lookup {
   // Keep the local cloudRevision: this merge retains local analysis/feedback.

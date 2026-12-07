@@ -1,3 +1,4 @@
+import { MAX_SCENE_COMPONENTS, normalizePartRectangle } from "../lib/selectedPart";
 import type { CandidateMatch, CandidatePart, CapturedFrame, ChatMessage, Confidence, CustomerVisibleReport, EvidenceRegion, FitmentConfidence, IdentificationResult, IdentifyModelRun, IdentifyProvider, Lookup, PartMeasurement, PossibleVehicleContext, Rating, ScanAnalysisSource, ScanAnalysisState, ScanCaptureMode, ScanCategory, SceneObject, ScanProvenance, ScanQualityFailureReason, ScanQualitySnapshot, ShopReviewStatus, ShopVehicleContext, SourceLink, TrainingStatus, VisualFocusBox, VisualFocusMode } from "../types";
 
 import type { PartInspectionDraft } from "../types";
@@ -11,6 +12,7 @@ import { inspectionDraftKey } from "./inspectionDraft";
 import { isEvidenceImage, normalizeVisualEvidence } from "./visualEvidence";
 import { correctScanSelection, visualSelectionSourceMatches } from "../lib/visualSelection";
 import { photoRelationshipOrUnknown } from "../lib/photoRelationship";
+import { withMergedChatHistory } from "../lib/lookupMerge";
 
 export const LOOKUPS_STORAGE_KEY = "deep-spec:lookups";
 export const MAX_SAVED_LOOKUPS = 50;
@@ -434,7 +436,7 @@ function cleanChatContent(role: ChatMessage["role"], content: string) {
     : content.replace(/\r\n?/g, "\n").split("\n").map((line) => line.trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 6000);
 }
 
-export function appendChatMessages(id: string, messages: ChatMessage[]): StorageResult<Lookup | null> {
+export function appendChatMessages(id: string, messages: ChatMessage[], knownHistory: ChatMessage[] = []): StorageResult<Lookup | null> {
   const scope = getAccountScope();
   const read = readLookups();
   if (!read.ok) return { ok: false, message: read.message, value: null };
@@ -450,7 +452,8 @@ export function appendChatMessages(id: string, messages: ChatMessage[]): Storage
     return { ok: true, value: lookup };
   }
 
-  const updatedHistory = mergeChatMessages(lookup.chatHistory, cleanMessages);
+  const previousHistory = withMergedChatHistory(lookup, knownHistory).chatHistory;
+  const updatedHistory = mergeChatMessages(previousHistory, cleanMessages);
   const updatedLookup: Lookup = { ...lookup, chatHistory: updatedHistory, cloudSave: undefined };
   const updatedLookups = [...lookups];
   updatedLookups[index] = updatedLookup;
@@ -1158,9 +1161,10 @@ function normalizeSceneObjects(value: unknown): SceneObject[] {
         : "unknown",
       regionLabel: typeof entry.regionLabel === "string" ? cleanText(entry.regionLabel, 40) : "Scanned area",
       primary: entry.primary === true,
+      rectangle: normalizePartRectangle(entry.rectangle),
     }))
     .filter((entry) => entry.name)
-    .slice(0, 8);
+    .slice(0, MAX_SCENE_COMPONENTS);
 }
 
 function normalizeSourceLinks(value: unknown): SourceLink[] {

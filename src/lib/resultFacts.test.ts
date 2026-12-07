@@ -171,6 +171,15 @@ describe("resultFacts", () => {
     expect(chips[0].box.x).toBeLessThan(0.34);
   });
 
+  it("keeps six identified pieces in the same coarse area independently selectable", () => {
+    const objects = Array.from({ length: 6 }, (_, i) => ({
+      name: `Connector ${i + 1}`, category: "electrical", primary: false, regionLabel: "upper left",
+      rectangle: { x: i * .07, y: .1, width: .05, height: .07 },
+    }));
+    const chips = getSceneChips(makeResult({ sceneObjects: objects }));
+    expect(chips.map(chip => chip.box.x)).toEqual(objects.map(object => object.rectangle.x));
+  });
+
   describe("isRelevantSceneObject", () => {
     const obj = (name: string, category: string): SceneObject => ({ name, category, regionLabel: "center", primary: false });
 

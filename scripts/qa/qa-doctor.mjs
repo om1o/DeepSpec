@@ -421,7 +421,7 @@ export async function checkScreenshot(state, pageLoad) {
   }
 }
 
-function checkCapturedConsole(state) {
+export function checkCapturedConsole(state) {
   if (!state.page) {
     return checkResult(
       "console errors are captured",
@@ -436,7 +436,8 @@ function checkCapturedConsole(state) {
     "console errors are captured",
     errors.length === 0,
     errors.length ? `Captured ${errors.length} console error(s): ${errors.slice(0, 3).join(" | ")}` : "Console instrumentation is active and no console errors were captured.",
-    "real product bug",
+    errors.every((message) => /^Failed to load resource: net::ERR_(?:EMPTY_RESPONSE|CONNECTION_[A-Z_]+|NAME_NOT_RESOLVED|TIMED_OUT)\b/.test(message))
+      ? "network/transient issue" : "real product bug",
     { errors },
   );
 }

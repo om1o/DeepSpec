@@ -24,6 +24,7 @@ type IsolatedPartViewProps = {
   /** Controlled multi-object focus (lifted to the parent so a detail card can react). */
   focusedObjectIndex?: number | null;
   onFocusObject?: (index: number | null) => void;
+  partSelectionDisabled?: boolean;
   /** Normalized original-photo geometry. Multi-object indices use orderSceneObjects order.
    * The parent saves this correction and invalidates the old cutout; it is not a new mask. */
   onCorrectFocus?: CorrectFocus;
@@ -58,6 +59,7 @@ function IsolatedPartViewContent({
   isVisible = true,
   focusedObjectIndex,
   onFocusObject,
+  partSelectionDisabled,
   onCorrectFocus,
   initialView,
 }: IsolatedPartViewProps) {
@@ -78,7 +80,7 @@ function IsolatedPartViewContent({
     if (!isVisible || !frameBase64) {
       return;
     }
-    const isLens = Boolean(objects && objects.length >= 2);
+    const isLens = Boolean(objects?.length);
     const cutout = Boolean(focusBox) && focusMode === "mask" && Boolean(isolatedImageBase64) && failedCutoutSource !== isolatedImageBase64;
     const cropWindow = !cutout && Boolean(focusBox) && (focusMode === "crop" || focusMode === "mask");
     const tier = isLens ? "Lens (multi-object)" : cutout ? "A · Isolated cutout" : cropWindow ? "B · Focused crop" : "C · In view";
@@ -96,7 +98,7 @@ function IsolatedPartViewContent({
   }
 
   // Keep successful cutouts and crop-only selections together in the same photo space.
-  if (objects && (objects.length >= 2 || objects.some((object) => !object.primary))) {
+  if (objects?.length) {
     return (
       <LensOverview
         frameBase64={frameBase64}
@@ -105,6 +107,7 @@ function IsolatedPartViewContent({
         variant={variant}
         focusedIndex={focusedObjectIndex}
         onFocusChange={onFocusObject}
+        partSelectionDisabled={partSelectionDisabled}
         onCorrectFocus={onCorrectFocus}
         initialView={initialView}
       />
@@ -127,7 +130,7 @@ function IsolatedPartViewContent({
   const anchor = issue?.anchor ?? null;
 
   const testId = variant === "scanner" ? "focused-part-overlay" : "result-focus-frame";
-  const containerClass = variant === "scanner" ? "fixed inset-0 z-40" : "absolute inset-0";
+  const containerClass = "absolute inset-0";
   const frameAlt = variant === "scanner" ? "Reviewed scan photo" : "Captured car part";
 
   return (
@@ -137,6 +140,7 @@ function IsolatedPartViewContent({
       containerClassName={`pointer-events-none ${containerClass}`}
       dataFocusMode={hasBox ? focusMode : "full_frame"}
       testId={testId}
+      editing={editing}
       controls={<PhotoViewControls view={view} onView={setView} editing={editing} canCorrect={Boolean(onCorrectFocus)}
         selectionMessage={!hasBox && !editing ? "No saved selection for this photo. Original is available."
           : view === "outline" && hasBox && !editing ? "The box marks an approximate selected area, not the part's outline."
@@ -236,6 +240,7 @@ function ArStage({
   testId,
   children,
   controls,
+  editing = false,
 }: {
   frameBase64: string;
   ariaLabel: string;
@@ -245,10 +250,22 @@ function ArStage({
   testId: string;
   children: ReactNode;
   controls?: ReactNode;
+  editing?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const [containerSize, setContainerSize] = useState<{ width: number; height: number } | null>(null);
   const [frameAspect, setFrameAspect] = useState<number | null>(null);
+  const [zoomLevel, setZoom] = useState(1);
+  // The editor's controls and drawing surface must remain reachable on touch devices.
+  const zoom = editing ? 1 : zoomLevel;
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
+    viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2;
+  }, [zoom]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -287,6 +304,12 @@ function ArStage({
       data-testid={testId}
     >
       {controls}
+      <div role="group" aria-label="Photo zoom" className="pointer-events-auto mx-2 mb-2 flex min-h-11 shrink-0 items-center gap-2 text-xs font-bold text-white">
+        <button type="button" aria-label="Zoom out photo" disabled={editing || zoom === 1} onClick={() => setZoom((value) => Math.max(1, value - 1))} className="min-h-11 rounded-lg border border-white/30 px-3 disabled:opacity-40">−</button>
+        <button type="button" aria-label="Reset photo zoom" disabled={editing} onClick={() => setZoom(1)} className="min-h-11 rounded-lg border border-white/30 px-3 disabled:opacity-40">{zoom}×</button>
+        <button type="button" aria-label="Zoom in photo" disabled={editing || zoom === 3} onClick={() => setZoom((value) => Math.min(3, value + 1))} className="min-h-11 rounded-lg border border-white/30 px-3 disabled:opacity-40">+</button>
+        {zoom > 1 ? <span>Scroll or swipe to inspect. Tap {zoom}× to reset.</span> : null}
+      </div>
       {/* Measure only the photo region; the toolbar must not cover selectable parts. */}
       <div ref={containerRef} className="relative min-h-0 flex-1 overflow-hidden" data-testid="ar-photo-region">
       {/* Blurred, dimmed fill for the letterbox area around the aspect-locked stage. */}
@@ -299,10 +322,12 @@ function ArStage({
       <div aria-hidden className="absolute inset-0 bg-slate-950/40" />
 
       {/* The stage: frame + overlays, one shared coordinate space. */}
-      <div className="absolute inset-0 flex items-center justify-center">
-        <div className="overflow-hidden" data-testid="ar-stage" style={getContainedStageStyle(containerSize, frameAspect)}>
+      <div ref={viewportRef} tabIndex={zoom > 1 ? 0 : undefined} aria-label="Zoomed inspection photo" className="pointer-events-auto absolute inset-0 overflow-auto" style={{ touchAction: zoom > 1 ? "pan-x pan-y" : "auto" }}>
+      <div className="relative flex items-center justify-center" data-testid="ar-zoom-surface" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}>
+        <div className="overflow-hidden" data-testid="ar-stage" style={getContainedStageStyle(containerSize ? { width: containerSize.width * zoom, height: containerSize.height * zoom } : null, frameAspect)}>
           {children}
         </div>
+      </div>
       </div>
       </div>
     </div>
@@ -321,6 +346,7 @@ function LensOverview({
   variant,
   focusedIndex: controlledFocus,
   onFocusChange,
+  partSelectionDisabled = false,
   onCorrectFocus,
   initialView = "cutout",
 }: {
@@ -330,6 +356,7 @@ function LensOverview({
   variant: "scanner" | "result";
   focusedIndex?: number | null;
   onFocusChange?: (index: number | null) => void;
+  partSelectionDisabled?: boolean;
   onCorrectFocus?: CorrectFocus;
   initialView?: PhotoView;
 }) {
@@ -360,7 +387,7 @@ function LensOverview({
   const cutoutCount = ordered.filter(hasCutout).length;
   const cropCount = ordered.length - cutoutCount;
   const testId = variant === "scanner" ? "focused-part-overlay" : "result-focus-frame";
-  const containerClass = variant === "scanner" ? "fixed inset-0 z-40" : "absolute inset-0";
+  const containerClass = "absolute inset-0";
   const frameAlt = variant === "scanner" ? "Reviewed scan photo" : "Captured car part";
 
   return (
@@ -371,7 +398,8 @@ function LensOverview({
       dataFocusMode={cropCount ? cutoutCount ? "mixed" : "crop" : "mask"}
       dataLens="multi"
       testId={testId}
-      controls={<PhotoViewControls view={view} onView={setView} editing={editing}
+      editing={editing}
+      controls={<><PhotoViewControls view={view} onView={setView} editing={editing}
         canCorrect={Boolean(onCorrectFocus)} needsSelection={!focusedObject}
         selectionMessage={view !== "original" && !editing
           ? `Boxes mark approximate selected areas, not part outlines. Check the original and correct the area.${view === "cutout" && cropCount ? ` ${cutoutCount} cutout${cutoutCount === 1 ? "" : "s"}; ${cropCount} crop-only selection${cropCount === 1 ? "" : "s"}. Crops are not segmentation masks.` : ""}`
@@ -380,7 +408,21 @@ function LensOverview({
           if (focusedIndex === null || !focusedObject || !onCorrectFocus) return;
           setView("outline");
           setEditTarget({ frame: frameBase64, index: focusedIndex, box: { ...focusedObject.focusBox }, apply: onCorrectFocus });
-        }} />}
+        }} />
+        {!editing && <label className="mx-2 mb-2 flex min-h-11 shrink-0 items-center gap-2 text-sm font-bold text-white">
+          Parts
+          <select aria-label="Choose a part" className="min-h-11 min-w-0 flex-1 rounded-lg border border-white/30 bg-slate-950 px-3 text-base text-white"
+            disabled={partSelectionDisabled}
+            value={focusedIndex ?? ""} onChange={(event) => {
+              const value = event.currentTarget.value;
+              setFocused(value === "" ? null : Number(value));
+              if (value !== "" && view === "original") setView("outline");
+            }}>
+            <option value="">Show all {ordered.length} {ordered.length === 1 ? "part" : "parts"}</option>
+            {ordered.map((object, index) => <option value={index} key={index}>{index + 1}. {object.name}</option>)}
+          </select>
+        </label>}
+      </>}
     >
       {/* Background: gently dimmed (not heavy-blurred) so the other objects stay readable */}
       <ScanThumb
@@ -392,6 +434,7 @@ function LensOverview({
       {view !== "original" && !editing ? <button
         type="button"
         aria-label="Show all objects"
+        disabled={partSelectionDisabled}
         className="absolute inset-0 h-full w-full cursor-default"
         onClick={() => setFocused(null)}
       /> : null}
@@ -411,6 +454,7 @@ function LensOverview({
             aria-label={`Select ${object.name}`}
             data-testid="lens-object"
             aria-pressed={isFocused}
+            disabled={partSelectionDisabled}
             className={`absolute animate-[ds-fade-up_0.35s_ease-out_both] ${pulse ? "lens-pulse-primary" : ""}`}
             style={{ ...percentBox(object.focusBox), zIndex: isFocused ? 30 : 20, filter: view === "cutout" && !pulse ? glow : undefined,
               outline: view === "outline" || !hasCutout(object) ? "2px solid rgba(255,255,255,0.9)" : undefined,
@@ -460,7 +504,7 @@ function LensOverview({
       {/* Overview labels only when nothing is focused (the focused chip above replaces them). */}
       {view !== "original" && !editing && focusedIndex === null
         ? ordered.map((object, index) => (
-            <LensLabel key={`label-${object.name}-${index}`} object={object} index={index} cropOnly={view === "cutout" && !hasCutout(object)} />
+            <LensLabel key={`label-${object.name}-${index}`} object={object} index={index} cropOnly={view === "cutout" && !hasCutout(object)} disabled={partSelectionDisabled} onSelect={() => setFocused(index)} />
           ))
         : null}
 
@@ -496,19 +540,19 @@ function PhotoViewControls({ view, onView, editing, canCorrect, needsSelection, 
   </div>;
 }
 
-function LensLabel({ object, index, cropOnly }: { object: IsolatedObject; index: number; cropOnly?: boolean }) {
+function LensLabel({ object, index, cropOnly, disabled, onSelect }: { object: IsolatedObject; index: number; cropOnly?: boolean; disabled: boolean; onSelect: () => void }) {
   const box = object.focusBox;
   const cx = clamp01(box.x + box.width / 2);
   const above = box.y > 0.14;
   const leader = 10 + (index % 2) * 16; // stagger neighbouring labels so they don't overlap
   const anchorTop = above ? box.y : box.y + box.height;
   const label = (
-    <span
-      className={`block max-w-full truncate rounded-full px-2.5 py-1 text-[11px] font-bold shadow-[0_8px_22px_rgba(2,6,23,0.45)] ${object.primary ? "bg-[var(--ds-accent)] text-white" : "border border-white/25 bg-slate-950/75 text-white"}`}
+    <button type="button" aria-label={`Focus ${object.name}`} disabled={disabled} onClick={onSelect}
+      className={`pointer-events-auto block max-w-full truncate rounded-full px-2.5 py-1 text-[11px] font-bold shadow-[0_8px_22px_rgba(2,6,23,0.45)] ${object.primary ? "bg-[var(--ds-accent)] text-white" : "border border-white/25 bg-slate-950/75 text-white"}`}
     >
       {shortName(object.name)}
       {cropOnly ? <span className="block text-[10px] font-normal">Crop only</span> : null}
-    </span>
+    </button>
   );
   // The leader sits at cx of the label's own width, which (with the edge-safe shift) is exactly the anchor.
   const line = <span aria-hidden className="block w-px bg-white/55" style={{ height: leader, marginLeft: `${cx * 100}%` }} />;

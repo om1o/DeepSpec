@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_SCENE_COMPONENTS } from "./selectedPart";
 import { createPromptedProductIsolation, createSceneCropFallbacks, getBoxPromptPoints, getPromptableSegmentationModel, isPromptableSegmentationEnabled, isolateSceneObjects, pickBestFitMask, resetPromptableSegmentationForTests, type SceneObjectInput } from "./promptableSegmentation";
 
 const { loadModel, loadProcessor, readImage, supportsWebGpu } = vi.hoisted(() => ({
@@ -166,10 +167,10 @@ describe("scene selection preservation", () => {
   });
 
   it("shares a bounded, independent crop snapshot without inventing invalid geometry", () => {
-    const valid = Array.from({ length: 5 }, (_, index) => ({ ...inputs[0], name: `Part ${index}`, box: { ...inputs[0].box } }));
+    const valid = Array.from({ length: MAX_SCENE_COMPONENTS + 1 }, (_, index) => ({ ...inputs[0], name: `Part ${index}`, box: { ...inputs[0].box } }));
     const selected = [{ ...inputs[1], box: { ...inputs[1].box, width: 0 } }, ...valid];
     const crops = createSceneCropFallbacks(selected);
-    expect(crops).toEqual(expectedCrops(valid.slice(0, 4)));
+    expect(crops).toEqual(expectedCrops(valid.slice(0, MAX_SCENE_COMPONENTS)));
     valid[0].box.x = 0.8;
     expect(crops[0].focusBox.x).toBe(0.05);
     expect(createSceneCropFallbacks([{ ...inputs[0], box: { ...inputs[0].box, x: NaN } }])).toEqual([]);

@@ -78,6 +78,16 @@ describe("readCloudLookupForReport", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
+  it("restores a suggested first-photo component rectangle from the saved cloud result", async () => {
+    const scene = { name: "Dipstick", category: "engine", primary: false, regionLabel: "upper left",
+      rectangle: { x: .11, y: .28, width: .08, height: .13 } };
+    const row = reportRow();
+    mocks.select.mockReturnValue({ data: [{ ...row, result_json: { ...row.result_json, sceneObjects: [scene] } }], error: null });
+    const { readCloudLookupForReport } = await import("./cloudHistory");
+    const saved = await readCloudLookupForReport("scan-1");
+    expect(saved.ok && saved.value?.result?.sceneObjects).toEqual([scene]);
+  });
+
   it("retains all saved metadata/photo identities when one photo and mask cannot be signed, while normal restoration still fails", async () => {
     const { readCloudLookupForReport, readCloudLookup } = await import("./cloudHistory");
     const result = await readCloudLookupForReport("scan-1");

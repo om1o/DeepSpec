@@ -1,3 +1,4 @@
+import { normalizePartRectangle } from "./selectedPart";
 import { PHOTO_RELATIONSHIPS, SCAN_PHOTO_LABELS, type Lookup, type VisualFocusBox } from "../types";
 import type { ComponentCaptureTarget, ComponentMap, ComponentMapComponent, ComponentMapGroupBinding, ComponentMapRecord, ComponentMapStatus, MapOverviewSource } from "../types/componentMap";
 
@@ -232,12 +233,21 @@ export function seedMapFromLookup(lookup: Lookup, source?: MapOverviewSource): C
   }
   const scenes = lookup.result?.sceneObjects ?? [];
   const primaryScenes = scenes.filter((item) => item.primary);
+  const available = new Set(isolated);
   for (const item of scenes) {
-    // Preserve every occurrence, even identical names/locations. A text location
-    // does not prove which existing box (if any) belongs to this scene entry.
+    // Bind one occurrence only when the name and exact source bounds agree.
+    // Legacy text locations alone cannot distinguish neighboring parts.
+    const rect = normalizePartRectangle(item.rectangle);
+    const box = rect ? { ...rect, confidence: 0.5 } : undefined;
+    const matches = box ? [...available].filter(({ item: original }) =>
+      nameKey(original.name) === nameKey(item.name) && original.primary === item.primary
+      && original.focusBox.x === box.x && original.focusBox.y === box.y
+      && original.focusBox.width === box.width && original.focusBox.height === box.height) : [];
+    const match = matches.length === 1 ? matches[0] : undefined;
+    if (match) available.delete(match);
     const aliasesPrimary = primaryResult && primaryName && item.primary && primaryScenes.length === 1
       && nameKey(item.name) === nameKey(primaryName);
-    const component = aliasesPrimary && primaryResult ? primaryResult : add(item.name);
+    const component = match?.component ?? (aliasesPrimary && primaryResult ? primaryResult : add(item.name, box));
     if (item.regionLabel.trim()) {
       const suggestedLocation = normalizeSuggestedLocation({ source: "ai_scene", text: item.regionLabel });
       if (!suggestedLocation) throw new ComponentMapError("invalid_map", "An AI-suggested location exceeds the supported length. The original scan was preserved; no partial map was saved.");

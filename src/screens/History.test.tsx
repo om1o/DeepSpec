@@ -377,6 +377,65 @@ describe("History", () => {
     expect(screen.getByRole("button", { name: "Export JSON" })).toBeInTheDocument();
   });
 
+  it("finds and reopens the right scan by vehicle and part across separate fields", async () => {
+    const civic = { ...lookup, vehicleContext: { year: "2015", make: "Honda", model: "Civic" } };
+    const accord = { ...lookup, id: "lookup-accord", vehicleContext: { year: "2015", make: "Honda", model: "Accord" } };
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([civic, accord]));
+    render(
+      <MemoryRouter initialEntries={["/history"]}>
+        <Routes>
+          <Route path="/history" element={<History />} />
+          <Route path="/result/:id" element={<NavigationLookup />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await userEvent.type(screen.getByLabelText("Search saved scans"), "CIVIC  alternator 2015");
+    expect(screen.getByText("1/2 saved scans")).toBeInTheDocument();
+    expect(screen.queryByText("2015 Honda Accord")).not.toBeInTheDocument();
+    const card = screen.getByRole("link", { name: /Alternator.*2015 Honda Civic/ });
+    await userEvent.click(card);
+    expect(JSON.parse(screen.getByTestId("navigation-lookup").textContent!)).toMatchObject({
+      id: civic.id, frame: civic.frame, vehicleContext: civic.vehicleContext,
+    });
+  });
+
+  it("reopens a single saved part conversation by words from a previous reply", async () => {
+    const thread = { ...lookup, chatHistory: [{
+      id: "turn1", timestamp: lookup.createdAt, role: "assistant", content: "Inspect the copper winding."
+    }] };
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([thread, bodyLookup]));
+    renderHistory();
+    await userEvent.click(await screen.findByRole("link", { name: "Chats" }));
+    expect(screen.queryByText("Rear bumper")).not.toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "Search chats" }), "copper winding");
+    expect(screen.getByRole("link", { name: /Continue chat about Alternator/ })).toHaveAttribute("href", "/result/lookup-1/chat");
+    expect(screen.getByText("Inspect the copper winding.")).toBeInTheDocument();
+  });
+
+  it.each([false, true])("finds a conversation started on another device (pending local message: %s)", async (withPending) => {
+    const reply = { id: "remote", role: "assistant" as const, content: "Look for the voltage regulator.", timestamp: lookup.createdAt };
+    const pending = { id: "local", role: "user" as const, content: "I have another question.", timestamp: "2026-05-17T00:00:00.000Z" };
+    const localLookup = { ...lookup, notes: "Keep this device note", chatHistory: withPending ? [pending] : [] };
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([localLookup]));
+    readCloudLookupsMock.mockResolvedValue({ ok: true, value: [{ ...lookup, chatHistory: [reply] }] });
+    render(
+      <MemoryRouter initialEntries={["/history?view=chats"]}>
+        <Routes>
+          <Route path="/history" element={<History />} />
+          <Route path="/result/:id/chat" element={<NavigationConversation />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText(withPending ? pending.content : reply.content);
+    await userEvent.type(screen.getByRole("textbox", { name: "Search chats" }), "voltage regulator");
+    await userEvent.click(screen.getByRole("link", { name: "Continue chat about Alternator" }));
+    expect(JSON.parse(screen.getByTestId("navigation-conversation").textContent!)).toEqual({
+      accountId: "test-user", cloudChatLookupId: lookup.id,
+    });
+    expect(getLookups()[0]).toMatchObject({ notes: localLookup.notes, chatHistory: localLookup.chatHistory });
+  });
+
   it("filters saved scans by search, category, review status, and rating", async () => {
     const inspected = { ...lookup, inspection: { ...emptyPartInspection, confirmedPartName: "Generator assembly", partNumber: "ALT-1042", identityEvidence: "Stamped label", inspectorName: "Pat", inspectedAt: "2026-09-20T12:00:00Z" } };
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([inspected, bodyLookup]));
@@ -557,6 +616,11 @@ function renderHistory() {
 function NavigationLookup() {
   const location = useLocation();
   return <pre data-testid="navigation-lookup">{JSON.stringify(location.state.savedLookup)}</pre>;
+}
+
+function NavigationConversation() {
+  const location = useLocation();
+  return <pre data-testid="navigation-conversation">{JSON.stringify(location.state)}</pre>;
 }
 
 function makeLookups(count: number, prefix: string): Lookup[] {

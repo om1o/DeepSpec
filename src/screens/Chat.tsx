@@ -1,8 +1,8 @@
-import { accountStorageKey, getAccountScope, isAccountScopeCurrent } from "../lib/accountScope";
-import { mergeCloudLookup } from "../lib/lookupMerge";
+import { accountStorageKey, getAccountScope, isAccountScopeCurrent, isCurrentAccountRouteState } from "../lib/accountScope";
+import { mergeCloudLookup, withMergedChatHistory } from "../lib/lookupMerge";
 import { PROFESSIONAL_SAFETY_ACTION, safeChatContent, withSafeGuidance } from "../lib/safetyGuidance";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { BrandLockup } from "../components/BrandLockup";
 import { ChatMessageContent } from "../components/chat/ChatMessageContent";
 import { ScanEvidencePanel } from "../components/chat/ScanEvidencePanel";
@@ -31,12 +31,16 @@ function ChatConversation({ id }: { id: string | undefined }) {
   const accountScopeRef = useRef(getAccountScope());
   const isMountedRef = useRef(true);
   const [searchParams] = useSearchParams();
+  const { state: routeState } = useLocation();
+  const loadCloudChat = cloudSyncEnabled && isCurrentAccountRouteState(routeState) && routeState.cloudChatLookupId === id;
   const [initialLookup] = useState(() => id ? getLookup(id) : null);
   const [lookup, setLookup] = useState<Lookup | null>(initialLookup);
+  const cloudChatHistoryRef = useRef<ChatMessage[]>([]);
   const cloudEvidenceRef = useRef<{ lookup: Lookup; refreshedAt: number } | null>(null);
+  const localPhotosAvailable = initialLookup && !hasCloudPhotos(initialLookup);
   const initialCloudHistoryUnavailable = Boolean(id && (!initialLookup || hasCloudPhotos(initialLookup)) && !cloudSyncEnabled);
   const [lookupLoadState, setLookupLoadState] = useState<"loading" | "ready" | "not_found" | "error">(
-    initialLookup && !hasCloudPhotos(initialLookup) ? "ready" : initialCloudHistoryUnavailable ? "error" : id ? "loading" : "not_found",
+    localPhotosAvailable && !loadCloudChat ? "ready" : initialCloudHistoryUnavailable ? "error" : id ? "loading" : "not_found",
   );
   const [lookupLoadError, setLookupLoadError] = useState<string | null>(
     initialCloudHistoryUnavailable ? "Cloud history is off. Open a scan whose photos are saved on this device." : null,
@@ -74,10 +78,11 @@ function ChatConversation({ id }: { id: string | undefined }) {
         setLookupLoadState("not_found");
         return;
       }
+      const withHistory = withMergedChatHistory(current, cloudChatHistoryRef.current);
       try {
-        setLookup(cloudEvidenceRef.current ? mergeChatPhotoReferences(current, cloudEvidenceRef.current.lookup) : current);
+        setLookup(cloudEvidenceRef.current ? mergeChatPhotoReferences(withHistory, cloudEvidenceRef.current.lookup) : withHistory);
       } catch {
-        setLookup(current);
+        setLookup(withHistory);
       }
     };
     window.addEventListener("storage", refreshLocalScan);
@@ -89,18 +94,36 @@ function ChatConversation({ id }: { id: string | undefined }) {
   }
 
   useEffect(() => {
-    if (!cloudSyncEnabled || !id || (initialLookup && !hasCloudPhotos(initialLookup))) return;
+    if (!cloudSyncEnabled || !id || (localPhotosAvailable && !loadCloudChat)) return;
     let active = true;
     const isCurrentLoad = () => active && isMountedRef.current && isAccountScopeCurrent(accountScopeRef.current);
+    const fallBackToDevice = () => {
+      const current = initialLookup && getLookup(initialLookup.id);
+      setLookup(current);
+      setLookupLoadState(current ? "ready" : "not_found");
+    };
     const timeout = window.setTimeout(() => {
       if (!isCurrentLoad()) return;
       active = false;
+      if (localPhotosAvailable) { fallBackToDevice(); return; }
       setLookupLoadError("Loading the saved scan timed out. Check your connection and try again.");
       setLookupLoadState("error");
     }, 15_000);
     void readCloudLookup(id).then((result) => {
       if (!isCurrentLoad()) return;
       window.clearTimeout(timeout);
+      if (localPhotosAvailable) {
+        const current = getLookup(id);
+        const remote = result.ok ? result.value : null;
+        if (!current || !remote || remote.id !== id || remote.frame.capturedAt !== current.frame.capturedAt) {
+          fallBackToDevice();
+          return;
+        }
+        cloudChatHistoryRef.current = remote.chatHistory;
+        setLookup(withMergedChatHistory(current, remote.chatHistory));
+        setLookupLoadState("ready");
+        return;
+      }
       if (!result.ok) {
         setLookupLoadError(result.message);
         setLookupLoadState("error");
@@ -131,6 +154,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
     }).catch((loadError: unknown) => {
       if (!isCurrentLoad()) return;
       window.clearTimeout(timeout);
+      if (localPhotosAvailable) { fallBackToDevice(); return; }
       setLookupLoadError(loadError instanceof AIServiceError ? loadError.message : "The saved scan could not be loaded. Check your connection and try again.");
       setLookupLoadState("error");
     });
@@ -138,7 +162,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
       active = false;
       window.clearTimeout(timeout);
     };
-  }, [id, initialLookup, lookupLoadRetry, cloudSyncEnabled]);
+  }, [id, initialLookup, lookupLoadRetry, cloudSyncEnabled, loadCloudChat, localPhotosAvailable]);
 
   useEffect(() => {
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -192,7 +216,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
     try {
       const currentAtSend = getLookup(lookup.id);
       if (!currentAtSend?.result) throw new AIServiceError("invalid_input", "This saved scan changed or was removed. Reopen saved scans.");
-      let requestLookup = currentAtSend;
+      let requestLookup = withMergedChatHistory(currentAtSend, cloudChatHistoryRef.current);
       if (hasCloudPhotos(currentAtSend)) {
         let refreshed = cloudEvidenceRef.current;
         if (!refreshed || Date.now() - refreshed.refreshedAt >= CLOUD_PHOTO_REFRESH_MS) {
@@ -216,9 +240,10 @@ function ChatConversation({ id }: { id: string | undefined }) {
       const currentAfterReply = getLookup(lookup.id);
       if (!currentAfterReply?.result) throw new AIServiceError("invalid_input", "This saved scan changed or was removed. Reopen saved scans.");
       const safetyCritical = withSafeGuidance(currentAfterReply.result).isSafetyCritical;
+      const withHistory = withMergedChatHistory(currentAfterReply, cloudChatHistoryRef.current);
       setLookup(cloudEvidenceRef.current
-        ? mergeChatPhotoReferences(currentAfterReply, cloudEvidenceRef.current.lookup)
-        : currentAfterReply);
+        ? mergeChatPhotoReferences(withHistory, cloudEvidenceRef.current.lookup)
+        : withHistory);
       const userMessage = shouldSaveUserMessage ? createChatMessage("user", trimmedQuestion) : null;
       const assistantMessage = {
         ...createChatMessage("assistant", safetyCritical ? safeChatContent(answer.message) : answer.message),
@@ -258,7 +283,8 @@ function ChatConversation({ id }: { id: string | undefined }) {
         : message)
       : messages;
     if (safeMessages !== messages) setPendingExchange(safeMessages);
-    const savedConversation = appendChatMessages(lookup.id, safeMessages);
+    const knownHistory = cloudEvidenceRef.current?.lookup.chatHistory ?? cloudChatHistoryRef.current;
+    const savedConversation = appendChatMessages(lookup.id, safeMessages, knownHistory);
     if (!isCurrentConversation()) return;
     if (!savedConversation.ok || !savedConversation.value) {
       setError(savedConversation.ok ? "This saved scan was not found." : savedConversation.message);
@@ -287,18 +313,25 @@ function ChatConversation({ id }: { id: string | undefined }) {
   async function syncConversation(savedLookup: Lookup) {
     if (!cloudSyncEnabled || !isCurrentConversation() || isCloudSyncing) return;
     setIsCloudSyncing(true);
-    const result = await syncLookupChatToCloud(savedLookup);
-    if (!isCurrentConversation()) return;
-    setIsCloudSyncing(false);
-    if (result.ok) {
-      setCloudSyncPending(false);
-      setError((current) => errorCode === "cloud_sync" ? null : current);
-      setErrorCode((current) => current === "cloud_sync" ? null : current);
-      return;
+    try {
+      const result = await syncLookupChatToCloud(savedLookup);
+      if (!isCurrentConversation()) return;
+      setCloudSyncPending(!result.ok);
+      if (result.ok) {
+        setError((current) => errorCode === "cloud_sync" ? null : current);
+        setErrorCode((current) => current === "cloud_sync" ? null : current);
+      } else {
+        setError(result.message);
+        setErrorCode("cloud_sync");
+      }
+    } catch {
+      if (!isCurrentConversation()) return;
+      setCloudSyncPending(true);
+      setError("Cloud save was interrupted. Your conversation is saved on this device.");
+      setErrorCode("cloud_sync");
+    } finally {
+      if (isCurrentConversation()) setIsCloudSyncing(false);
     }
-    setCloudSyncPending(true);
-    setError(result.message);
-    setErrorCode("cloud_sync");
   }
 
   async function handleRetryCloudSync() {
@@ -366,6 +399,12 @@ function ChatConversation({ id }: { id: string | undefined }) {
   const canRetryLastQuestion = Boolean(error && errorCode !== "feature_disabled" && errorCode !== "rate_limited" && errorCode !== "response_blocked" && !pendingExchange && (pendingQuestion || lastUnansweredUserMessage) && canChat && !isSending);
   const visibleMessages = [...lookup.chatHistory, ...(pendingExchange ?? []).filter((message) => !lookup.chatHistory.some((saved) => saved.id === message.id))];
 
+  const partName = lookup.result?.partName ?? "";
+  const videoQuery = [lookup.vehicleContext?.year, lookup.vehicleContext?.make, lookup.vehicleContext?.model, partName].filter(Boolean).join(" ");
+  const learningVideo = [
+    { matches: /\balternator\b/i, title: "How an Alternator Works", publisher: "RealPars", url: "https://www.youtube.com/watch?v=QXlOSRjJT8g" },
+    { matches: /\b(spark plugs?|ignition coils?)\b/i, title: "The Ignition System Overview", publisher: "NGK Spark Plugs USA", url: "https://www.youtube.com/watch?v=RqMJsB8QWKo" },
+  ].find((video) => video.matches.test(partName));
   const inputDisabled = !canChat || isSending || isCloudSyncing || isChatDisabled || Boolean(pendingExchange);
 
   return (
@@ -375,12 +414,12 @@ function ChatConversation({ id }: { id: string | undefined }) {
           <div>
             <BrandLockup />
             <div className="ds-chat-heading">
-              <p className="ds-eyebrow">PHOTO-BACKED AI WORKSPACE</p>
+              <p className="ds-eyebrow">{lookup.result?.partName ?? "Saved scan"}</p>
               <h1 className="text-2xl font-bold tracking-tight">Ask DeepSpec</h1>
             </div>
           </div>
           <nav className="flex items-center gap-3" aria-label="Scan navigation">
-            <Link to="/history" className="ds-chat-saved-link">Saved scans</Link>
+            <Link to="/history?view=chats" className="ds-chat-saved-link">Chats</Link>
             <Link to={`/result/${lookup.id}`} className="ds-workbench-back">Back</Link>
           </nav>
         </header>
@@ -471,25 +510,33 @@ function ChatConversation({ id }: { id: string | undefined }) {
               </label>
               <div className="ds-chat-compose-actions">
                 <label className="ds-chat-research-toggle">
-                  <input type="checkbox" checked={research} onChange={(event) => setResearch(event.target.checked)} disabled={inputDisabled} />
+                  <input type="checkbox" checked={research} onChange={(event) => setResearch(event.target.checked)} disabled={isSending} />
                   Research web and video sources
                 </label>
                 <span className="ds-chat-counter">{question.length}/500</span>
                 <Button disabled={inputDisabled || !question.trim()} type="submit">Send</Button>
               </div>
               {research ? (
-                <label className="ds-chat-reference-label">
-                  Reference URL (optional)
-                  <input
-                    className="ds-chat-reference-input"
-                    type="url"
-                    maxLength={2048}
-                    disabled={inputDisabled}
-                    value={sourceUrl}
-                    onChange={(event) => setSourceUrl(event.target.value)}
-                    placeholder="Paste a YouTube video or reference link"
-                  />
-                </label>
+                <div>
+                  {learningVideo ? (
+                    <a className="block py-2 text-sm font-bold underline" href={learningVideo.url} target="_blank" rel="noopener noreferrer">
+                      Background video · {learningVideo.title} ({learningVideo.publisher})
+                    </a>
+                  ) : null}
+                  <a className="inline-block py-2 text-sm font-bold underline" href={`https://www.youtube.com/results?search_query=${encodeURIComponent(videoQuery)}`} target="_blank" rel="noopener noreferrer">Search YouTube for this part</a>
+                  <label className="ds-chat-reference-label">
+                    Reference URL (optional)
+                    <input
+                      className="ds-chat-reference-input"
+                      type="url"
+                      maxLength={2048}
+                      disabled={inputDisabled}
+                      value={sourceUrl}
+                      onChange={(event) => setSourceUrl(event.target.value)}
+                      placeholder="Paste a YouTube video or reference link"
+                    />
+                  </label>
+                </div>
               ) : null}
             </form>
           </section>
@@ -534,7 +581,7 @@ function mergeChatPhotoReferences(local: Lookup, remote: Lookup): Lookup {
       throw unavailable();
     }
   }
-  return merged;
+  return withMergedChatHistory(merged, remote.chatHistory);
 }
 
 function getLastUnansweredUserMessage(lookup: Lookup) {

@@ -40,6 +40,18 @@ const lookup: Lookup = {
 };
 
 describe("ScanEvidencePanel", () => {
+  it("opens a selected part on its crop and draws the target only on its source photo", async () => {
+    const crop = "data:image/png;base64,Y3JvcA==";
+    renderPanel({ ...lookup, photos: [
+      { ...lookup.frame, id: "bay", label: "overview" },
+      { ...lookup.frame, imageBase64: crop, id: "piece", label: "close_up" },
+    ], selectedPart: { photoId: "bay", cropPhotoId: "piece", rectangle: { x: 0.1, y: 0.6, width: 0.2, height: 0.3 } } });
+    expect(screen.getByRole("img", { name: "Saved photo of Alternator" })).toHaveAttribute("src", crop);
+    expect(screen.queryByTestId("chat-focus-target")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /1. Overview/i }));
+    expect(screen.getByTestId("chat-focus-target")).toHaveStyle({ left: "10%", top: "60%" });
+  });
+
   it("shows the saved selected part instead of a later display-mask box", () => {
     renderPanel({ ...lookup, selectedPart: { photoId: "photo-1", rectangle: { x: 0.1, y: 0.6, width: 0.2, height: 0.3 } } });
     expect(screen.getByTestId("chat-focus-target")).toHaveStyle({ left: "10%", top: "60%", width: "20%", height: "30%" });

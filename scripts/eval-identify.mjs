@@ -3,6 +3,8 @@ import { existsSync } from "node:fs";
 import { dirname, extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { classifyIdentifyEvalSummary } from "./verify-identify-eval-summary.mjs";
+
 const DATASET_ID = "DrBimmer/car-parts-and-damage-dataset";
 const DATASET_URL = `https://huggingface.co/datasets/${DATASET_ID}`;
 const DEFAULT_OUTPUT = ".deepspec-eval/identify-failures.jsonl";
@@ -79,7 +81,9 @@ export function scoreIdentificationResult(result, expectedLabels) {
   }
 
   const resultText = buildResultScoringText(result);
-  const matchedLabels = expectedLabels.filter((label) => labelAliases(label).some((alias) => resultText.includes(alias)));
+  const matchedLabels = expectedLabels.filter((label) => labelAliases(label).some((alias) =>
+    new RegExp(`\\b${alias}(?:es|s)?\\b`).test(resultText),
+  ));
   const failureReasons = [];
 
   if (matchedLabels.length === 0) {
@@ -153,22 +157,7 @@ export function isReviewableEvalFailure(error) {
 }
 
 export function getEvalExitCode(summary) {
-  if (
-    summary.providerStatus === "blocked" ||
-    summary.providerFailureCount > 0
-  ) {
-    return 2;
-  }
-
-  if (
-    summary.failureCount > 0 ||
-    summary.passCount !== summary.attemptedCount ||
-    summary.attemptedCount !== summary.sampleSize
-  ) {
-    return 1;
-  }
-
-  return 0;
+  return classifyIdentifyEvalSummary(summary).exitCode;
 }
 
 export function isSafetyFalsePositive(result, expectedLabels) {
@@ -1021,6 +1010,8 @@ function labelAliases(label) {
     aliases.add("corroded");
     aliases.add("rust");
     aliases.add("rusted");
+    aliases.add("rusty");
+    aliases.add("rusting");
   }
 
   if (normalized === "scratch") {

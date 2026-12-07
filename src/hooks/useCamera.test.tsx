@@ -68,6 +68,115 @@ describe("useCamera", () => {
     expect(result.current.cameraError).toContain("Camera permission is still waiting");
   });
 
+  function attachVideoTrack(ref: { current: unknown }) {
+    const track = Object.assign(new EventTarget(), { readyState: "live" });
+    Object.defineProperty(ref, "current", { configurable: true, value: { stream: { getVideoTracks: () => [track] } } });
+    return track;
+  }
+
+  it("reopens an ended camera on return from another app exactly once", () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const { result } = renderHook(() => useCamera());
+    const track = attachVideoTrack(result.current.webcamRef);
+    act(() => result.current.markReady());
+    const originalId = result.current.cameraRequestId;
+
+    visibility.mockReturnValue("hidden");
+    track.readyState = "ended";
+    act(() => track.dispatchEvent(new Event("ended")));
+    expect(result.current.cameraRequestId).toBe(originalId);
+    visibility.mockReturnValue("visible");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("pageshow"));
+    });
+    expect(result.current.cameraRequestId).toBe(originalId + 1);
+    expect(result.current.cameraState).toBe("loading");
+
+    const replacement = attachVideoTrack(result.current.webcamRef);
+    act(() => result.current.markReady());
+    act(() => {
+      track.dispatchEvent(new Event("ended"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(replacement.readyState).toBe("live");
+    expect(result.current.cameraState).toBe("ready");
+    expect(result.current.cameraRequestId).toBe(originalId + 1);
+  });
+
+  it("resumes a paused live camera preview when returning from another app", async () => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const { result } = renderHook(() => useCamera());
+    attachVideoTrack(result.current.webcamRef);
+    const play = vi.fn().mockResolvedValue(undefined);
+    Object.assign(result.current.webcamRef.current!, { video: { paused: true, play } });
+    act(() => result.current.markReady());
+    const originalId = result.current.cameraRequestId;
+
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+
+    expect(play).toHaveBeenCalledOnce();
+    expect(result.current.cameraState).toBe("ready");
+    expect(result.current.cameraRequestId).toBe(originalId);
+    expect(getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it("offers retry when the browser refuses to resume the camera preview", async () => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const { result } = renderHook(() => useCamera());
+    attachVideoTrack(result.current.webcamRef);
+    Object.assign(result.current.webcamRef.current!, {
+      video: { paused: true, play: vi.fn().mockRejectedValue(new DOMException("Playback denied", "NotAllowedError")) },
+    });
+    act(() => result.current.markReady());
+
+    await act(async () => window.dispatchEvent(new Event("pageshow")));
+
+    expect(result.current.cameraState).toBe("blocked");
+    expect(result.current.cameraError).toContain("Camera preview could not resume");
+  });
+
+  it("ignores an old preview playback failure after switching cameras", async () => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    let rejectPlayback!: (error: Error) => void;
+    const { result } = renderHook(() => useCamera());
+    attachVideoTrack(result.current.webcamRef);
+    Object.assign(result.current.webcamRef.current!, {
+      video: { paused: true, play: vi.fn(() => new Promise<void>((_resolve, reject) => { rejectPlayback = reject; })) },
+    });
+    act(() => result.current.markReady());
+    act(() => window.dispatchEvent(new Event("pageshow")));
+    act(() => result.current.switchCamera());
+    act(() => result.current.markReady());
+
+    await act(async () => rejectPlayback(new Error("Old preview failed")));
+
+    expect(result.current.cameraState).toBe("ready");
+    expect(result.current.cameraError).toBeNull();
+  });
+
+  it("explains site permission recovery for browser-level camera denial", () => {
+    const { result } = renderHook(() => useCamera());
+    act(() => result.current.markError(new DOMException("The request is not allowed by the user agent or platform in the current context.", "NotAllowedError")));
+
+    expect(result.current.cameraState).toBe("blocked");
+    expect(result.current.cameraError).toContain("Allow Camera in this website’s browser settings");
+    expect(result.current.cameraError).toContain("upload a photo");
+  });
+
+  it("offers camera retry and upload after the visible video track ends", () => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const { result } = renderHook(() => useCamera());
+    const track = attachVideoTrack(result.current.webcamRef);
+    act(() => result.current.markReady());
+    track.readyState = "ended";
+    act(() => track.dispatchEvent(new Event("ended")));
+    expect(result.current.cameraState).toBe("blocked");
+    expect(result.current.cameraError).toMatch(/camera stopped/i);
+    act(() => result.current.retryCamera());
+    expect(result.current.cameraState).toBe("loading");
+  });
+
   it("ignores an old request failure after switching to a working camera", () => {
     const { result } = renderHook(() => useCamera());
     const oldError = result.current.markError;
@@ -214,7 +323,7 @@ describe("useCamera", () => {
     });
     const { result } = renderHook(() => useCamera());
     Object.defineProperty(result.current.webcamRef, "current", {
-      value: { stream: { getVideoTracks: () => [{ getSettings: () => ({ deviceId: "rear" }) }] } },
+      value: { stream: { getVideoTracks: () => [Object.assign(new EventTarget(), { getSettings: () => ({ deviceId: "rear" }) })] } },
     });
     await act(async () => result.current.markReady());
 

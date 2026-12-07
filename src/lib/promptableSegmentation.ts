@@ -3,6 +3,7 @@ import { configureSameOriginOnnxRuntime } from "./browserTransformers";
 import type { ProductIsolationResult } from "./productSegmentation";
 import { supportsWebGpu } from "./webgpu";
 import { recordScanDebug } from "./scanDebug";
+import { MAX_SCENE_COMPONENTS } from "./selectedPart";
 import { validFocusBox } from "../services/visualEvidence";
 
 // Bump on every change to this module. Logged once at module load so the console confirms the
@@ -51,7 +52,7 @@ const PROMPTABLE_LOAD_TIMEOUT_MS = 25000;
 const PROMPTABLE_INFERENCE_TIMEOUT_MS = 25000;
 const PROMPTABLE_MULTI_TIMEOUT_MS = 25000;
 const PROMPTABLE_COMPOSITE_TIMEOUT_MS = 8000;
-const MAX_SCENE_OBJECTS = 4;
+const MAX_MASK_PROMPTS = 4;
 
 type SamPipeline = { model: SamModelLike; processor: SamProcessorLike; read: (url: string) => Promise<unknown> };
 type CutoutResult = { focusBox: VisualFocusBox; imageBase64: string };
@@ -139,7 +140,7 @@ export async function createPromptedProductIsolation(
 
 /** The same bounded selection snapshot is used by SAM and its caller's shorter timeout. */
 export function createSceneCropFallbacks(inputs: SceneObjectInput[]): IsolatedObject[] {
-  return inputs.filter((input) => validFocusBox(input.box)).slice(0, MAX_SCENE_OBJECTS).map((input) => ({
+  return inputs.filter((input) => validFocusBox(input.box)).slice(0, MAX_SCENE_COMPONENTS).map((input) => ({
     name: input.name,
     category: input.category,
     primary: input.primary,
@@ -149,7 +150,7 @@ export function createSceneCropFallbacks(inputs: SceneObjectInput[]): IsolatedOb
   }));
 }
 
-/** Segment up to 4 valid scene selections, retaining their original boxes when masks fail. */
+/** Limit expensive mask inference independently of the number of selectable parts. */
 export async function isolateSceneObjects(frame: CapturedFrame, inputs: SceneObjectInput[]): Promise<IsolatedObject[]> {
   const fallbacks = createSceneCropFallbacks(inputs);
   if (!isPromptableSegmentationEnabled() || !canUseBrowserSegmentation() || fallbacks.length === 0) {
@@ -166,7 +167,7 @@ export async function isolateSceneObjects(frame: CapturedFrame, inputs: SceneObj
 
   const inferStart = clock();
   const cutouts = await withTimeout(
-    isolateBoxes(pipeline, frame.imageBase64, fallbacks.map((input) => input.focusBox)),
+    isolateBoxes(pipeline, frame.imageBase64, fallbacks.slice(0, MAX_MASK_PROMPTS).map((input) => input.focusBox)),
     PROMPTABLE_MULTI_TIMEOUT_MS,
     () => samLog({ stage: "inference-timeout", ms: PROMPTABLE_MULTI_TIMEOUT_MS }),
     (error) => samLog({ stage: "inference-error", message: error instanceof Error ? `${error.name}: ${error.message}` : String(error) }),

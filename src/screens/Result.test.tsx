@@ -857,6 +857,88 @@ describe("Result", () => {
     expect(identify).toHaveBeenCalledTimes(1);
   });
 
+  it("opens a suggested area from a legacy scene without writing a correction against an unsaved index", async () => {
+    const local = makeLookup({ result: { ...successfulScan.result!, sceneObjects: [
+      { primary: false, name: "Starter motor", category: "electrical", regionLabel: "lower right" },
+      { primary: false, name: "Unplaced part", category: "engine", regionLabel: "unknown" },
+    ] } });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    renderResult(null, `/result/${local.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Select Starter motor" }));
+    expect(screen.getByRole("region", { name: "Selected part details" })).toHaveTextContent("Starter motor");
+    expect(screen.queryByRole("button", { name: "Select Unplaced part" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Correct area" })).toBeNull();
+    expect(getLookup(local.id)?.isolatedObjects).toBeUndefined();
+  });
+
+  it("exposes named part cards that open the matching crop and part conversation action", async () => {
+    const box = { x: 0.05, y: 0.1, width: 0.3, height: 0.4, confidence: 0.8 };
+    renderResult({ ...successfulScan, isolatedObjects: [
+      { name: "Alternator", category: "electrical", primary: true, focusBox: box, isolatedImageBase64: "" },
+      { name: "Bracket", category: "engine", primary: false, focusBox: { ...box, x: 0.6 }, focusMode: "mask", isolatedImageBase64: "data:image/png;base64,YQ==" },
+    ] });
+    const parts = screen.getByRole("region", { name: "Parts in this photo" });
+    await userEvent.click(within(parts).getByRole("button", { name: "Bracket", exact: true }));
+    const details = screen.getByRole("region", { name: "Selected part details" });
+    expect(details).toHaveTextContent("Bracket");
+    expect(within(details).getByRole("button", { name: "Open part chat" })).toBeEnabled();
+    expect(screen.getByTestId("lens-focused-label")).toHaveTextContent("Bracket");
+    await userEvent.click(within(details).getByRole("button", { name: "Back to all parts" }));
+    expect(screen.getByRole("region", { name: "Parts in this photo" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Text output" })).toBeInTheDocument();
+  });
+
+  it("uses the original photo when opening chat for a full-frame part in a saved result", async () => {
+    const rectangle = { x: 0, y: 0, width: 1, height: 1 };
+    const local = makeLookup({ result: { ...successfulScan.result!, sceneObjects: [
+      { name: "Alternator", category: "electrical", primary: true, regionLabel: "full photo", rectangle },
+    ] } });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    const identify = vi.spyOn(aiService, "identifyCapturedFrame").mockResolvedValue({ ...successfulScan.result!, partName: "Alternator assembly" });
+    renderResult(null, `/result/${local.id}`);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Select Alternator" }));
+    const details = screen.getByRole("region", { name: "Selected part details" });
+    await userEvent.click(within(details).getByRole("button", { name: "Open part chat" }));
+
+    expect(await screen.findByRole("heading", { name: "Alternator assembly" })).toBeInTheDocument();
+    expect(identify).toHaveBeenCalledTimes(1);
+    const child = getLookups().find((item) => item.id !== local.id);
+    const selectedPart = { photoId: "photo-1", rectangle };
+    const photos = [{ ...local.frame, id: "photo-1", label: "overview" }];
+    expect(identify).toHaveBeenCalledWith(local.frame, undefined, undefined, expect.objectContaining({ selectedPart, photos }));
+    expect(child?.selectedPart).toEqual(selectedPart);
+    expect(child?.photos).toEqual(photos);
+  });
+
+  it("opens the selected component as a separate saved conversation and resumes it without a second analysis", async () => {
+    const box = { x: 0.05, y: 0.1, width: 0.3, height: 0.4, confidence: 0.8 };
+    const local = makeLookup({ isolatedObjects: [
+      { name: "Alternator", category: "electrical", primary: true, focusBox: box, isolatedImageBase64: "" },
+      { name: "Bracket", category: "engine", primary: false, focusBox: { ...box, x: 0.6 }, focusMode: "mask", isolatedImageBase64: "data:image/png;base64,YQ==" },
+    ] });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    const identify = vi.spyOn(aiService, "identifyCapturedFrame").mockResolvedValue({ ...successfulScan.result!, partName: "Mounting bracket" });
+    const open = async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "Select Bracket" }));
+      const card = screen.getByRole("region", { name: "Selected part details" });
+      expect(within(card).getByRole("img", { name: "Item view for Bracket" })).toHaveAttribute("src", "data:image/png;base64,YQ==");
+      await userEvent.click(within(card).getByRole("button", { name: "Open part chat" }));
+      await screen.findByRole("heading", { name: "Mounting bracket" });
+    };
+    const first = renderResult(null, `/result/${local.id}`);
+    await open();
+    const child = getLookups().find(item => item.id !== local.id)!;
+    expect(child.selectedPart?.rectangle.x).toBe(0.6);
+    expect(child.photos?.[1].imageBase64).toBe("data:image/png;base64,YQ==");
+    expect(getLookup(local.id)?.result?.partName).toBe("Alternator");
+    first.unmount();
+    renderResult(null, `/result/${local.id}`);
+    await open();
+    expect(identify).toHaveBeenCalledTimes(1);
+    expect(getLookups()).toHaveLength(2);
+  });
+
   it("saves an unsaved result before opening chat", async () => {
     render(
       <MemoryRouter
@@ -1286,7 +1368,7 @@ describe("Result", () => {
     expect(fetchSpy).toHaveBeenCalledWith(cloudFrame.imageBase64, { signal: expect.any(AbortSignal), credentials: "omit" });
     expect(identifySpy).toHaveBeenCalledWith({ ...cloudFrame, imageBase64: `data:image/png;base64,${png}` }, undefined, undefined, { vehicleContext, photos: failedLookup.photos });
     expect(screen.getByTestId("result-focus-frame")).toHaveAttribute("data-focus-mode", "crop");
-    expect(screen.getByTestId("focused-part-window")).toHaveStyle({ left: "10%", top: "20%" });
+    expect(screen.getByRole("button", { name: "Select Alternator" })).toHaveStyle({ left: "10%", top: "20%" });
     await userEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
     expect(getLookups()).toHaveLength(1);
     expect(getLookup(failedLookup.id)).toMatchObject({
@@ -1424,6 +1506,33 @@ describe("Result", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Alternator" })).toBeInTheDocument();
   });
 
+  it("keeps an active saved-scan retry mounted when the user taps a part on the canvas", async () => {
+    const failedLookup = makeLookup({
+      result: undefined, errorMessage: "Network error", errorCode: "network",
+      isolatedObjects: [{ name: "Bracket", category: "engine", primary: true, isolatedImageBase64: "",
+        focusMode: "crop", focusBox: { x: 0.2, y: 0.3, width: 0.4, height: 0.3, confidence: 0 } }],
+    });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([failedLookup]));
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    let finish!: (result: NonNullable<ScanAnalysisState["result"]>) => void;
+    const identify = vi.spyOn(aiService, "identifyCapturedFrame").mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    renderResult(null, `/result/${failedLookup.id}`);
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(identify).toHaveBeenCalledTimes(1));
+    const bracket = screen.getByRole("button", { name: "Select Bracket" });
+    expect(bracket).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Focus Bracket" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Choose a part" })).toBeDisabled();
+    await userEvent.click(bracket);
+    expect(screen.getByRole("button", { name: "Retrying..." })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Selected part details" })).not.toBeInTheDocument();
+
+    await act(async () => finish(successfulScan.result!));
+    expect(getLookup(failedLookup.id)?.result?.partName).toBe("Alternator");
+    expect(getLookup(failedLookup.id)?.errorMessage).toBeUndefined();
+  });
+
   it("allows retrying a saved failed scan when online", async () => {
     const failedLookup = makeLookup({
       result: undefined,
@@ -1482,7 +1591,7 @@ describe("Result", () => {
 });
 
 function renderResult(state: (ScanAnalysisState & { savedLookup?: Lookup }) | null, path = "/result") {
-  render(
+  return render(
     <MemoryRouter
       initialEntries={[
         {

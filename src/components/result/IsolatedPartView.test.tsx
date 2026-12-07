@@ -24,6 +24,38 @@ function damageResult(regionLabel: string, observation = "Surface rust on the br
 }
 
 describe("IsolatedPartView", () => {
+  it.each([false, true])("keeps area correction at fit size with zoom disabled until editing ends, puzzle=%s", async (puzzle) => {
+    render(<IsolatedPartView variant="result" frameBase64={frame} focusBox={box} focusMode="mask" isolatedImageBase64={cutout} label="Engine" objects={puzzle ? sceneObjects : undefined} onCorrectFocus={vi.fn()} />);
+    if (puzzle) await userEvent.click(screen.getByRole("button", { name: "Select Xbox Controller" }));
+    await userEvent.click(screen.getByRole("button", { name: "Zoom in photo" }));
+    expect(screen.getByTestId("ar-zoom-surface")).toHaveStyle({ width: "200%" });
+    await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
+    expect(screen.getByTestId("ar-zoom-surface")).toHaveStyle({ width: "100%", height: "100%" });
+    expect(screen.getByRole("button", { name: "Zoom in photo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reset photo zoom" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Apply area" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByTestId("ar-zoom-surface")).toHaveStyle({ width: "200%" });
+    expect(screen.getByRole("button", { name: "Zoom in photo" })).toBeEnabled();
+  });
+
+  it.each([false, true])("zooms the shared photo and selection coordinate space and resets for another photo, puzzle=%s", async (puzzle) => {
+    const props = { variant: "result" as const, frameBase64: frame, focusBox: box, focusMode: "mask" as const, isolatedImageBase64: cutout, label: "Engine", objects: puzzle ? sceneObjects : undefined };
+    const { rerender } = render(<IsolatedPartView {...props} />);
+    expect(screen.getByRole("button", { name: "Zoom out photo" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Zoom in photo" }));
+    expect(screen.getByTestId("ar-zoom-surface")).toHaveStyle({ width: "200%", height: "200%" });
+    expect(screen.getByTestId("ar-zoom-surface")).toContainElement(screen.getAllByTestId(puzzle ? "lens-object" : "isolated-part-image")[0]);
+    expect(screen.getByLabelText("Zoomed inspection photo")).toHaveAttribute("tabindex", "0");
+    await userEvent.click(screen.getByRole("button", { name: "Zoom in photo" }));
+    expect(screen.getByRole("button", { name: "Zoom in photo" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Reset photo zoom" }));
+    expect(screen.getByTestId("ar-zoom-surface")).toHaveStyle({ width: "100%", height: "100%" });
+    await userEvent.click(screen.getByRole("button", { name: "Zoom in photo" }));
+    rerender(<IsolatedPartView {...props} frameBase64="data:image/jpeg;base64,other-photo" />);
+    expect(screen.getByTestId("ar-zoom-surface")).toHaveStyle({ width: "100%", height: "100%" });
+  });
+
   it.each([false, true])("can open evidence in Original view with puzzle=%s while keeping other views available", async (puzzle) => {
     render(<IsolatedPartView variant="result" frameBase64={frame} focusBox={box} focusMode="mask" isolatedImageBase64={cutout} label="Engine" objects={puzzle ? sceneObjects : undefined} initialView="original" issue={{ text: "Crack", anchor: box }} />);
     expect(screen.getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -261,6 +293,15 @@ describe("IsolatedPartView", () => {
     expect(screen.getAllByTestId("lens-object")).toHaveLength(2);
     expect(screen.getByText("Xbox Controller")).toBeInTheDocument();
     expect(screen.getByText("Wall poster")).toBeInTheDocument();
+  });
+
+  it("selects overlapping areas by name or by tapping their labels", async () => {
+    const objects = Array.from({ length: 6 }, (_, i) => ({ ...sceneObjects[0], name: `Engine part ${i + 1}`, primary: i === 0 }));
+    render(<IsolatedPartView variant="result" frameBase64={frame} focusMode="crop" label="Engine" objects={objects} />);
+    await userEvent.click(screen.getByRole("button", { name: "Focus Engine part 3" }));
+    expect(screen.getByTestId("lens-focused-label")).toHaveTextContent("Engine part 3");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Choose a part" }), "5");
+    expect(screen.getByTestId("lens-focused-label")).toHaveTextContent("Engine part 6");
   });
 
   it("promotes an object to the isolated treatment on tap (its label replaces the overview labels)", async () => {

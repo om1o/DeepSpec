@@ -8,23 +8,26 @@ type NormalizedTarget = {
 const CROP_PADDING = 0.03;
 const MIN_CROP_SIZE = 48;
 
-export function createFocusedScanCrop(imageBase64: string, target: NormalizedTarget) {
+export function createFocusedScanCrop(imageBase64: string, target: NormalizedTarget, mode: "selection" | "camera" = "camera") {
   if (!isUsableTarget(target)) {
     return Promise.resolve(null);
   }
 
   return new Promise<string | null>((resolve) => {
     const image = new Image();
+    const minSize = mode === "selection" ? 1 : MIN_CROP_SIZE;
+    const timer = window.setTimeout(() => { image.onload = null; image.onerror = null; resolve(null); }, 5000);
     image.onload = () => {
+      clearTimeout(timer);
       const width = getImageWidth(image);
       const height = getImageHeight(image);
-      if (width < MIN_CROP_SIZE || height < MIN_CROP_SIZE) {
+      if (width < minSize || height < minSize) {
         resolve(null);
         return;
       }
 
-      const crop = getCropRect(target, width, height);
-      if (crop.width < MIN_CROP_SIZE || crop.height < MIN_CROP_SIZE) {
+      const crop = getCropRect(target, width, height, mode === "selection" ? 0 : CROP_PADDING);
+      if (crop.width < minSize || crop.height < minSize) {
         resolve(null);
         return;
       }
@@ -38,10 +41,12 @@ export function createFocusedScanCrop(imageBase64: string, target: NormalizedTar
         return;
       }
 
-      context.drawImage(image, crop.x, crop.y, crop.width, crop.height, 0, 0, crop.width, crop.height);
-      resolve(canvas.toDataURL("image/jpeg", 0.9));
+      try {
+        context.drawImage(image, crop.x, crop.y, crop.width, crop.height, 0, 0, crop.width, crop.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.9));
+      } catch { resolve(null); }
     };
-    image.onerror = () => resolve(null);
+    image.onerror = () => { clearTimeout(timer); resolve(null); };
     image.src = imageBase64;
   });
 }
@@ -57,17 +62,17 @@ function isUsableTarget(target: NormalizedTarget) {
   );
 }
 
-function getCropRect(target: NormalizedTarget, imageWidth: number, imageHeight: number) {
-  const paddedWidth = target.width * (1 + CROP_PADDING * 2);
-  const paddedHeight = target.height * (1 + CROP_PADDING * 2);
-  const normalizedX = clamp(target.x - target.width * CROP_PADDING, 0, 1);
-  const normalizedY = clamp(target.y - target.height * CROP_PADDING, 0, 1);
+function getCropRect(target: NormalizedTarget, imageWidth: number, imageHeight: number, padding: number) {
+  const paddedWidth = target.width * (1 + padding * 2);
+  const paddedHeight = target.height * (1 + padding * 2);
+  const normalizedX = clamp(target.x - target.width * padding, 0, 1);
+  const normalizedY = clamp(target.y - target.height * padding, 0, 1);
   const normalizedRight = clamp(normalizedX + paddedWidth, 0, 1);
   const normalizedBottom = clamp(normalizedY + paddedHeight, 0, 1);
   const x = Math.round(normalizedX * imageWidth);
   const y = Math.round(normalizedY * imageHeight);
-  const width = Math.round((normalizedRight - normalizedX) * imageWidth);
-  const height = Math.round((normalizedBottom - normalizedY) * imageHeight);
+  const width = Math.round(normalizedRight * imageWidth) - x;
+  const height = Math.round(normalizedBottom * imageHeight) - y;
 
   return { x, y, width, height };
 }
