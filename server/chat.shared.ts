@@ -29,6 +29,8 @@ export type ChatResponse =
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const GROQ_CHAT_MODEL = "qwen/qwen3.8-27b";
+const GROQ_TEXT_CHAT_MODEL = "openai/gpt-oss-20b";
+const SAVED_EVIDENCE_ONLY = "This reply uses your saved scan notes. Live photo review was unavailable.";
 const LEGACY_FALLBACK_MODELS = ["gemini-2.5-flash-lite"];
 const RETRYABLE_PROVIDER_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const BLOCKED_FINISH_REASONS = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION"]);
@@ -228,30 +230,11 @@ async function createGroqChatResponse(request: ChatRequest, apiKey: string): Pro
 
   const signal = AbortSignal.timeout(20_000);
   try {
-    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      signal,
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: GROQ_CHAT_MODEL,
-        messages: [
-          { role: "system", content: FOLLOWUP_PROMPT },
-          {
-            role: "user",
-            content: [
-              { type: "text", text: chatEvidencePrompt(request) },
-              ...request.photos.flatMap((photo, index) => [
-                { type: "text", text: photoCaption(photo, index) },
-                { type: "image_url", image_url: { url: `data:${photo.mimeType};base64,${photo.base64}` } },
-              ]),
-            ],
-          },
-        ],
-        reasoning_effort: "low",
-        include_reasoning: false,
-        max_completion_tokens: 1800,
-      }),
-    });
+    let response = await fetchGroqChat(GROQ_CHAT_MODEL, request, apiKey, signal);
+    const useSavedEvidence = response.status === 429;
+    if (useSavedEvidence) {
+      response = await fetchGroqChat(GROQ_TEXT_CHAT_MODEL, request, apiKey, signal);
+    }
     if (response.status === 429) {
       return errorResponse(429, "rate_limited", "AI chat is currently limited by provider quota or traffic. Try again later.");
     }
@@ -272,10 +255,45 @@ async function createGroqChatResponse(request: ChatRequest, apiKey: string): Pro
     if (!message || message.length > 6000) {
       return errorResponse(502, "invalid_response", "The AI provider did not return a usable chat answer.");
     }
-    return { status: 200, body: { message: guardSelectedPartIdentifierAnswer(message, request) } };
+    const grounded = guardSelectedPartIdentifierAnswer(message, request);
+    const reply = useSavedEvidence ? `${SAVED_EVIDENCE_ONLY}\n\n${grounded}` : grounded;
+    return { status: 200, body: { message: reply } };
   } catch {
     return signal.aborted ? chatTimeoutError() : errorResponse(502, "network", "DeepSpec could not reach the AI provider.");
   }
+}
+
+function fetchGroqChat(model: string, request: ChatRequest, apiKey: string, signal: AbortSignal) {
+  const savedEvidenceOnly = model === GROQ_TEXT_CHAT_MODEL;
+  const content = savedEvidenceOnly
+    ? chatEvidencePrompt({ ...request, photos: [] })
+    : [
+      { type: "text", text: chatEvidencePrompt(request) },
+      ...request.photos.flatMap((photo, index) => [
+        { type: "text", text: photoCaption(photo, index) },
+        { type: "image_url", image_url: { url: `data:${photo.mimeType};base64,${photo.base64}` } },
+      ]),
+    ];
+  return fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    signal,
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model,
+      messages: [
+        {
+          role: "system",
+          content: savedEvidenceOnly
+            ? `${FOLLOWUP_PROMPT}\nOnly the saved text evidence is available. Never claim to have inspected a photo. If that evidence cannot answer the question, explain the gap and ask for the smallest helpful detail.`
+            : FOLLOWUP_PROMPT,
+        },
+        { role: "user", content },
+      ],
+      reasoning_effort: "low",
+      include_reasoning: false,
+      max_completion_tokens: savedEvidenceOnly ? 900 : 1800,
+    }),
+  });
 }
 
 async function fetchGeminiChat(model: string, request: ChatRequest, apiKey: string, timeoutMs: number): Promise<

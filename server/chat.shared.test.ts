@@ -196,6 +196,25 @@ describe("createChatResponse", () => {
     });
   });
 
+  it("uses the saved evidence and discloses when the Groq photo model is rate-limited", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({
+        choices: [{ finish_reason: "stop", message: { content: "The saved result describes the engine assembly." } }],
+      }));
+    const response = await createChatResponse({
+      userMessage: "Saved scan: Engine assembly.\nUser question: What does this part do?",
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+    }, { GROQ_API_KEY: "test-key", NODE_ENV: "production" });
+    expect(response).toMatchObject({ status: 200, body: { message: expect.stringContaining("Live photo review was unavailable.") } });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const fallback = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body));
+    expect(fallback.model).toBe("openai/gpt-oss-20b");
+    expect(fallback.messages[0].content).toContain("Never claim to have inspected a photo");
+    expect(fallback.messages[1].content).toContain("Saved scan: Engine assembly.");
+    expect(JSON.stringify(fallback)).not.toContain("aGVsbG8=");
+  });
+
   it("disables production chat without an explicit flag or the configured production provider", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     await expect(createChatResponse(
