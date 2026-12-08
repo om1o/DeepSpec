@@ -2,14 +2,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_SCENE_COMPONENTS } from "./selectedPart";
 import { createPromptedProductIsolation, createSceneCropFallbacks, getBoxPromptPoints, getPromptableSegmentationModel, isPromptableSegmentationEnabled, isolateSceneObjects, pickBestFitMask, resetPromptableSegmentationForTests, type SceneObjectInput } from "./promptableSegmentation";
 
-const { loadModel, loadProcessor, readImage, supportsWebGpu } = vi.hoisted(() => ({
-  loadModel: vi.fn(), loadProcessor: vi.fn(), readImage: vi.fn(), supportsWebGpu: vi.fn(),
+const { loadModel, loadProcessor, readImage, supportsWebGpu, rawImageState } = vi.hoisted(() => ({
+  loadModel: vi.fn(),
+  loadProcessor: vi.fn(),
+  readImage: vi.fn(),
+  supportsWebGpu: vi.fn(),
+  rawImageState: { current: null as unknown },
 }));
 vi.mock("@huggingface/transformers", () => ({
   env: { version: "test-sam-boundary" },
-  SamModel: { from_pretrained: loadModel }, AutoProcessor: { from_pretrained: loadProcessor }, RawImage: { read: readImage },
+  SamModel: { from_pretrained: loadModel },
+  AutoProcessor: { from_pretrained: loadProcessor },
+  get RawImage() {
+    return rawImageState.current ?? { read: readImage };
+  },
 }));
-vi.mock("./browserTransformers", () => ({ configureSameOriginOnnxRuntime: vi.fn() }));
+vi.mock("./browserTransformers", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./browserTransformers")>();
+  return { ...actual, configureSameOriginOnnxRuntime: vi.fn() };
+});
 vi.mock("./webgpu", () => ({ supportsWebGpu }));
 
 describe("promptableSegmentation gating", () => {
@@ -112,6 +123,7 @@ describe("scene selection preservation", () => {
   ];
   const model = vi.fn();
   const postProcess = vi.fn();
+  const processorCall = vi.fn();
 
   // Two 20x20 mask planes, each with an 8x8 selected region. Canvas/Image are
   // mocked at the browser boundary; the real mask selection/composition control flow runs.
@@ -132,12 +144,14 @@ describe("scene selection preservation", () => {
 
   beforeEach(() => {
     resetPromptableSegmentationForTests();
+    rawImageState.current = null;
     vi.stubEnv("VITE_DEEPSPEC_PROMPTABLE_SEG", "true");
     supportsWebGpu.mockReset().mockResolvedValue(true);
     readImage.mockReset().mockResolvedValue({});
     model.mockReset().mockResolvedValue({ pred_masks: maskTensor([0, 1]), iou_scores: { data: [0.9, 0.8], dims: [2, 1] } });
     postProcess.mockReset().mockResolvedValue([maskTensor([0, 1])]);
-    const processor = Object.assign(vi.fn().mockResolvedValue({ original_sizes: [[20, 20]], reshaped_input_sizes: [[20, 20]] }), {
+    processorCall.mockReset().mockResolvedValue({ original_sizes: [[20, 20]], reshaped_input_sizes: [[20, 20]] });
+    const processor = Object.assign(processorCall, {
       post_process_masks: postProcess,
     });
     loadModel.mockReset().mockResolvedValue(model);
@@ -159,6 +173,7 @@ describe("scene selection preservation", () => {
   });
 
   afterEach(() => {
+    rawImageState.current = null;
     vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
@@ -176,13 +191,77 @@ describe("scene selection preservation", () => {
     expect(createSceneCropFallbacks([{ ...inputs[0], box: { ...inputs[0].box, x: NaN } }])).toEqual([]);
   });
 
-  it.each(["disabled", "no browser", "no WebGPU", "WebGPU rejection"])("retains both selections as crops with %s", async (reason) => {
+  it.each(["disabled", "no browser"])("retains both selections as crops with %s", async (reason) => {
     if (reason === "disabled") vi.stubEnv("VITE_DEEPSPEC_PROMPTABLE_SEG", "false");
     if (reason === "no browser") vi.stubGlobal("Image", undefined);
-    if (reason === "no WebGPU") supportsWebGpu.mockResolvedValue(false);
-    if (reason === "WebGPU rejection") supportsWebGpu.mockRejectedValue(new Error("Adapter unavailable"));
     expect(await isolateSceneObjects(frame, inputs)).toEqual(expectedCrops());
     expect(loadModel).not.toHaveBeenCalled();
+  });
+
+  it.each(["no WebGPU", "WebGPU rejection"])("falls back to WASM q8 and produces masks with %s", async (reason) => {
+    if (reason === "no WebGPU") supportsWebGpu.mockResolvedValue(false);
+    if (reason === "WebGPU rejection") supportsWebGpu.mockRejectedValue(new Error("Adapter unavailable"));
+
+    const result = await isolateSceneObjects(frame, inputs);
+    expect(result.every((entry) => entry.focusMode === "mask")).toBe(true);
+    expect(loadModel).toHaveBeenCalledTimes(1);
+    expect(loadModel).toHaveBeenCalledWith("Xenova/slimsam-77-uniform", { dtype: "q8", device: "wasm" });
+  });
+
+  it("falls back once to WASM q8 when WebGPU model init fails and caches the WASM pipeline", async () => {
+    vi.stubEnv("VITE_DEEPSPEC_PROMPTABLE_SEG_DTYPE", "fp16");
+    loadModel
+      .mockRejectedValueOnce(new Error("WebGPU shader compile failed"))
+      .mockResolvedValueOnce(model);
+
+    const first = await isolateSceneObjects(frame, inputs);
+    expect(first.every((entry) => entry.focusMode === "mask")).toBe(true);
+    expect(loadModel).toHaveBeenNthCalledWith(1, "Xenova/slimsam-77-uniform", { dtype: "fp16", device: "webgpu" });
+    expect(loadModel).toHaveBeenNthCalledWith(2, "Xenova/slimsam-77-uniform", { dtype: "q8", device: "wasm" });
+
+    // Second scan reuses the cached `${model}:wasm` pipeline without retrying failed WebGPU init.
+    const second = await isolateSceneObjects(frame, inputs);
+    expect(second.every((entry) => entry.focusMode === "mask")).toBe(true);
+    expect(loadModel).toHaveBeenCalledTimes(2);
+  });
+
+  it("supports single-object prompted isolation via WASM when WebGPU is absent", async () => {
+    supportsWebGpu.mockResolvedValue(false);
+    postProcess.mockResolvedValue([maskTensor([0], 1)]);
+    const single = await createPromptedProductIsolation(frame, inputs[0].box);
+    expect(single?.isolatedImageBase64).toBe("data:image/png;base64,bWFzaw==");
+    expect(loadModel).toHaveBeenCalledWith("Xenova/slimsam-77-uniform", { dtype: "q8", device: "wasm" });
+  });
+
+  it("decodes data-URL frames via RawImage.fromCanvas without calling RawImage.read", async () => {
+    const canvasRawImage = { kind: "canvas-raw-image" };
+    const fromCanvas = vi.fn().mockReturnValue(canvasRawImage);
+    rawImageState.current = { fromCanvas, read: readImage };
+
+    const result = await isolateSceneObjects(frame, inputs);
+    expect(result.every((entry) => entry.focusMode === "mask")).toBe(true);
+    expect(fromCanvas).toHaveBeenCalledTimes(1);
+    expect(readImage).not.toHaveBeenCalled();
+    expect(processorCall).toHaveBeenCalledWith(canvasRawImage, expect.objectContaining({ input_points: expect.any(Array) }));
+  });
+
+  it("constructs new RawImage(rgba, w, h, 4) from canvas when fromCanvas is absent", async () => {
+    const constructed: { data: Uint8ClampedArray | Uint8Array; width: number; height: number; channels: number }[] = [];
+    class FakeRawImage {
+      static read = readImage;
+      constructor(data: Uint8ClampedArray | Uint8Array, width: number, height: number, channels: 1 | 2 | 3 | 4) {
+        constructed.push({ data, width, height, channels });
+      }
+    }
+    rawImageState.current = FakeRawImage;
+
+    const result = await isolateSceneObjects(frame, inputs);
+    expect(result.every((entry) => entry.focusMode === "mask")).toBe(true);
+    expect(constructed).toHaveLength(1);
+    expect(constructed[0]).toMatchObject({ width: 20, height: 20, channels: 4 });
+    expect(constructed[0].data).toBeInstanceOf(Uint8ClampedArray);
+    expect(readImage).not.toHaveBeenCalled();
+    expect(processorCall).toHaveBeenCalledWith(expect.any(FakeRawImage), expect.any(Object));
   });
 
   it("does not load a model for no valid selections", async () => {
@@ -191,11 +270,12 @@ describe("scene selection preservation", () => {
     expect(loadModel).not.toHaveBeenCalled();
   });
 
-  it("retains original boxes when pipeline creation fails", async () => {
-    loadModel.mockRejectedValue(new Error("GPU pipeline failed"));
+  it("retains original boxes when both WebGPU and WASM pipeline creation fail", async () => {
+    loadModel.mockRejectedValue(new Error("Pipeline failed"));
     expect(await isolateSceneObjects(frame, inputs)).toEqual(expectedCrops());
-    expect(loadModel).toHaveBeenCalledTimes(1);
-    expect(loadProcessor).toHaveBeenCalledTimes(1);
+    expect(loadModel).toHaveBeenCalledTimes(2);
+    expect(loadModel).toHaveBeenNthCalledWith(1, "Xenova/slimsam-77-uniform", { dtype: "q8", device: "webgpu" });
+    expect(loadModel).toHaveBeenNthCalledWith(2, "Xenova/slimsam-77-uniform", { dtype: "q8", device: "wasm" });
     expect(readImage).not.toHaveBeenCalled();
     expect(model).not.toHaveBeenCalled();
   });

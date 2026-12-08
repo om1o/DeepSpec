@@ -1,5 +1,5 @@
 import type { CapturedFrame, IsolatedObject, VisualFocusBox } from "../types";
-import { configureSameOriginOnnxRuntime } from "./browserTransformers";
+import { configureSameOriginOnnxRuntime, createRawImageFromHtmlImage, type RawImageClassLike } from "./browserTransformers";
 import type { ProductIsolationResult } from "./productSegmentation";
 import { supportsWebGpu } from "./webgpu";
 import { recordScanDebug } from "./scanDebug";
@@ -9,7 +9,7 @@ import { validFocusBox } from "../services/visualEvidence";
 // Bump on every change to this module. Logged once at module load so the console confirms the
 // browser is actually running the latest build — not a stale Vite/HMR bundle or a cached
 // service-worker asset. If you don't see this exact version after a reload, the code is stale.
-const PROMPTABLE_SEG_VERSION = "9 (reject masks outside the selected part)";
+const PROMPTABLE_SEG_VERSION = "10 (canvas RawImage decode + WebGPU->WASM fallback)";
 try {
   console.info(`[DeepSpec SAM] promptableSegmentation v${PROMPTABLE_SEG_VERSION} loaded`);
 } catch {
@@ -37,7 +37,7 @@ type SamProcessorLike = ((image: unknown, options: { input_points: number[][][] 
 type SamTransformersModule = {
   SamModel: { from_pretrained: (model: string, opts?: { dtype?: string; device?: string }) => Promise<SamModelLike> };
   AutoProcessor: { from_pretrained: (model: string) => Promise<SamProcessorLike> };
-  RawImage: { read: (url: string) => Promise<unknown>; fromURL?: unknown; fromBlob?: unknown };
+  RawImage: RawImageClassLike & { fromURL?: unknown; fromBlob?: unknown };
   env?: { version?: string };
 };
 
@@ -54,13 +54,20 @@ const PROMPTABLE_MULTI_TIMEOUT_MS = 25000;
 const PROMPTABLE_COMPOSITE_TIMEOUT_MS = 8000;
 const MAX_MASK_PROMPTS = 4;
 
-type SamPipeline = { model: SamModelLike; processor: SamProcessorLike; read: (url: string) => Promise<unknown> };
+type SamDevice = "webgpu" | "wasm";
+type SamPipeline = {
+  device: SamDevice;
+  model: SamModelLike;
+  processor: SamProcessorLike;
+  read: (url: string, frameImage?: HTMLImageElement) => Promise<unknown>;
+};
 type CutoutResult = { focusBox: VisualFocusBox; imageBase64: string };
 type SelectedMask = { data: ArrayLike<number>; width: number; height: number; offset: number };
 
 export type SceneObjectInput = { name: string; category: string; box: VisualFocusBox; primary: boolean };
 
-const pipelinesByModel = new Map<string, Promise<SamPipeline>>();
+const pipelinesByKey = new Map<string, Promise<SamPipeline>>();
+const failedWebGpuModels = new Set<string>();
 
 export function isPromptableSegmentationEnabled(env: PromptableEnv = import.meta.env as PromptableEnv) {
   const setting = env.VITE_DEEPSPEC_PROMPTABLE_SEG?.trim().toLowerCase();
@@ -81,16 +88,12 @@ export function warmPromptableSegmentation(): void {
   if (!isPromptableSegmentationEnabled() || !canUseBrowserSegmentation()) {
     return;
   }
-  void supportsWebGpu().then((webgpu) => {
-    samLog({ stage: "webgpu", supported: webgpu });
-    if (webgpu) {
-      void Promise.resolve().then(() => getSamPipeline(getPromptableSegmentationModel())).catch(() => {});
-    }
-  });
+  void resolveSamPipeline(getPromptableSegmentationModel()).catch(() => {});
 }
 
 export function resetPromptableSegmentationForTests() {
-  pipelinesByModel.clear();
+  pipelinesByKey.clear();
+  failedWebGpuModels.clear();
 }
 
 /** Single-object isolation: segment just the object inside `targetBox` (full-frame normalized). */
@@ -106,14 +109,10 @@ export async function createPromptedProductIsolation(
     samLog({ stage: "skip", reason: "no-browser-apis" });
     return null;
   }
-  if (!(await supportsWebGpu())) {
-    samLog({ stage: "skip", reason: "no_webgpu" });
-    return null; // SAM is WebGPU-only here; WASM is too slow on phones → fall back to MVANet.
-  }
 
   const loadStart = clock();
-  const pipeline = await withTimeout(getSamPipeline(getPromptableSegmentationModel()), PROMPTABLE_LOAD_TIMEOUT_MS);
-  samLog({ stage: "load", ms: Math.round(clock() - loadStart), ok: Boolean(pipeline) });
+  const pipeline = await withTimeout(resolveSamPipeline(getPromptableSegmentationModel()), PROMPTABLE_LOAD_TIMEOUT_MS);
+  samLog({ stage: "load", ms: Math.round(clock() - loadStart), ok: Boolean(pipeline), device: pipeline?.device });
   if (!pipeline) {
     return null;
   }
@@ -156,11 +155,8 @@ export async function isolateSceneObjects(frame: CapturedFrame, inputs: SceneObj
   if (!isPromptableSegmentationEnabled() || !canUseBrowserSegmentation() || fallbacks.length === 0) {
     return fallbacks;
   }
-  if (!(await supportsWebGpu().catch(() => false))) {
-    return fallbacks;
-  }
 
-  const pipeline = await withTimeout(getSamPipeline(getPromptableSegmentationModel()), PROMPTABLE_LOAD_TIMEOUT_MS);
+  const pipeline = await withTimeout(resolveSamPipeline(getPromptableSegmentationModel()), PROMPTABLE_LOAD_TIMEOUT_MS);
   if (!pipeline) {
     return fallbacks;
   }
@@ -194,7 +190,7 @@ async function isolateBoxes(
   boxes: VisualFocusBox[],
 ): Promise<(CutoutResult | null)[] | null> {
   try {
-    const [rawImage, frameImage] = await Promise.all([pipeline.read(frameBase64), loadHtmlImage(frameBase64)]);
+    const frameImage = await loadHtmlImage(frameBase64);
     if (!frameImage) {
       samLog({ stage: "inference-empty", reason: "frame image failed to load" });
       return null;
@@ -204,6 +200,12 @@ async function isolateBoxes(
     const frameHeight = frameImage.naturalHeight || frameImage.height;
     if (frameWidth <= 0 || frameHeight <= 0) {
       samLog({ stage: "inference-empty", reason: "frame has no size" });
+      return null;
+    }
+
+    const rawImage = await pipeline.read(frameBase64, frameImage);
+    if (!rawImage) {
+      samLog({ stage: "inference-empty", reason: "frame decode failed" });
       return null;
     }
 
@@ -522,12 +524,39 @@ function compositeMaskedCutout(
   });
 }
 
-function getSamPipeline(model: string): Promise<SamPipeline> {
-  const existing = pipelinesByModel.get(model);
+async function resolveSamPipeline(model: string): Promise<SamPipeline> {
+  if (failedWebGpuModels.has(model)) {
+    return getSamPipeline(model, "wasm");
+  }
+  const webgpu = await supportsWebGpu().catch(() => false);
+  samLog({ stage: "webgpu", supported: webgpu });
+  const preferredDevice: SamDevice = webgpu ? "webgpu" : "wasm";
+  try {
+    return await getSamPipeline(model, preferredDevice);
+  } catch (error) {
+    if (preferredDevice !== "webgpu") {
+      throw error;
+    }
+    samLog({
+      stage: "device-fallback",
+      from: "webgpu",
+      to: "wasm",
+      message: error instanceof Error ? error.message : String(error),
+    });
+    const fallback = await getSamPipeline(model, "wasm");
+    failedWebGpuModels.add(model);
+    return fallback;
+  }
+}
+
+function getSamPipeline(model: string, device: SamDevice): Promise<SamPipeline> {
+  const cacheKey = `${model}:${device}`;
+  const existing = pipelinesByKey.get(cacheKey);
   if (existing) {
     return existing;
   }
 
+  const dtype = device === "wasm" ? DEFAULT_PROMPTABLE_DTYPE : getPromptableDtype();
   const pipelinePromise = import("@huggingface/transformers")
     .then(async (mod) => {
       configureSameOriginOnnxRuntime(mod);
@@ -539,23 +568,47 @@ function getSamPipeline(model: string): Promise<SamPipeline> {
       samLog({
         stage: "transformers-version",
         version: transformers.env?.version ?? "unknown",
-        rawImageApi: { read: typeof rawImage?.read, fromURL: typeof rawImage?.fromURL, fromBlob: typeof rawImage?.fromBlob },
+        device,
+        dtype,
+        rawImageApi: {
+          read: typeof rawImage?.read,
+          fromCanvas: typeof rawImage?.fromCanvas,
+          fromURL: typeof rawImage?.fromURL,
+          fromBlob: typeof rawImage?.fromBlob,
+        },
       });
       const [samModel, processor] = await Promise.all([
-        transformers.SamModel.from_pretrained(model, { dtype: getPromptableDtype(), device: "webgpu" }),
+        transformers.SamModel.from_pretrained(model, { dtype, device }),
         transformers.AutoProcessor.from_pretrained(model),
       ]);
-      samLog({ stage: "pipeline-ready", model, dtype: getPromptableDtype() });
-      // RawImage.read() dispatches to this.fromURL/this.fromBlob internally, so it must stay bound
-      // to the class. Passing the bare method reference drops `this` → "this.fromURL is not a function".
-      return { model: samModel, processor, read: (url: string) => rawImage.read(url) };
+      samLog({ stage: "pipeline-ready", model, device, dtype });
+      return {
+        device,
+        model: samModel,
+        processor,
+        // Decode HTMLImageElement -> offscreen <canvas> -> RawImage directly so data: URLs never
+        // trigger CSP-blocked fetch("data:..."). Fall back to bound RawImage.read(url) only in
+        // environments/mocks where RawImage.fromCanvas and new RawImage() are unavailable.
+        read: async (url: string, frameImage?: HTMLImageElement) => {
+          if (frameImage) {
+            const fromCanvas = createRawImageFromHtmlImage(rawImage, frameImage);
+            if (fromCanvas != null) {
+              return fromCanvas;
+            }
+          }
+          if (typeof rawImage?.read === "function") {
+            return rawImage.read(url);
+          }
+          return null;
+        },
+      };
     })
     .catch((error) => {
-      pipelinesByModel.delete(model);
-      samLog({ stage: "pipeline-error", model, message: error instanceof Error ? error.message : String(error) });
+      pipelinesByKey.delete(cacheKey);
+      samLog({ stage: "pipeline-error", model, device, message: error instanceof Error ? error.message : String(error) });
       throw error;
     });
-  pipelinesByModel.set(model, pipelinePromise);
+  pipelinesByKey.set(cacheKey, pipelinePromise);
   return pipelinePromise;
 }
 

@@ -41,17 +41,37 @@ describe("Vercel Hobby deployment layout", () => {
     const config = JSON.parse(readFileSync(resolve(process.cwd(), "vercel.json"), "utf8"));
     const headers = Object.fromEntries(config.headers[0].headers.map(({ key, value }) => [key, value]));
 
+    const csp = headers["Content-Security-Policy"] as string;
+    const directives = Object.fromEntries(
+      csp.split(";").map((part) => {
+        const [name, ...values] = part.trim().split(/\s+/);
+        return [name, values];
+      }),
+    );
+
     expect(config.headers[0].source).toBe("/(.*)");
-    expect(headers["Content-Security-Policy"]).toContain("connect-src 'self' https://*.supabase.co wss://*.supabase.co");
-    expect(headers["Content-Security-Policy"]).toContain("https://huggingface.co https://*.aws.cdn.hf.co");
-    expect(headers["Content-Security-Policy"]).toContain("img-src 'self' data: blob: https:");
-    expect(headers["Content-Security-Policy"]).toContain("frame-ancestors 'none'");
-    expect(headers["Content-Security-Policy"]).toContain("font-src 'self' data: https://fonts.gstatic.com");
-    expect(headers["Content-Security-Policy"]).toContain("style-src 'self' 'unsafe-inline' https://fonts.googleapis.com");
-    expect(headers["Content-Security-Policy"]).toContain("script-src 'self' 'wasm-unsafe-eval'");
-    expect(headers["Content-Security-Policy"]).not.toContain("cdn.jsdelivr.net");
-    expect(headers["Content-Security-Policy"]).not.toContain("script-src 'self' blob:");
-    expect(headers["Content-Security-Policy"]).not.toContain("'unsafe-eval'");
+    expect(csp).toContain("connect-src 'self' https://*.supabase.co wss://*.supabase.co");
+    expect(csp).toContain("https://huggingface.co https://*.aws.cdn.hf.co");
+    expect(directives["connect-src"]).toEqual(expect.arrayContaining([
+      "'self'",
+      "https://*.supabase.co",
+      "wss://*.supabase.co",
+      "https://huggingface.co",
+      "https://*.aws.cdn.hf.co",
+      "https://*.hf.co",
+      "https://api.nhtsa.gov",
+      "data:",
+      "blob:",
+    ]));
+    expect(csp).toContain("img-src 'self' data: blob: https:");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("font-src 'self' data: https://fonts.gstatic.com");
+    expect(csp).toContain("style-src 'self' 'unsafe-inline' https://fonts.googleapis.com");
+    expect(directives["script-src"]).toEqual(["'self'", "'wasm-unsafe-eval'"]);
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(csp).not.toContain("cdn.jsdelivr.net");
+    expect(csp).not.toContain("script-src 'self' blob:");
+    expect(csp).not.toContain("'unsafe-eval'");
     expect(headers["Permissions-Policy"]).toContain("camera=(self)");
     expect(headers["X-Content-Type-Options"]).toBe("nosniff");
     expect(headers["X-Frame-Options"]).toBe("DENY");

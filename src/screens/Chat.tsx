@@ -324,7 +324,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
     window.requestAnimationFrame(() => {
       const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       questionRef.current?.focus();
-      questionRef.current?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "nearest" });
+      questionRef.current?.scrollIntoView?.({ behavior: reducedMotion ? "auto" : "smooth", block: "nearest" });
     });
   }
 
@@ -385,16 +385,16 @@ function ChatConversation({ id }: { id: string | undefined }) {
     <main className="ds-chat-page ds-workbench ds-chat-workspace text-[var(--ds-fg-1)]">
       <div className="ds-chat-shell">
         <header className="ds-chat-header">
-          <div>
-            <BrandLockup />
+          <div className="ds-chat-brand-group">
+            <BrandLockup size="sm" />
             <div className="ds-chat-heading">
               <p className="ds-eyebrow">{lookup.result?.partName ?? "Saved scan"}</p>
-              <h1 className="text-2xl font-bold tracking-tight">Ask DeepSpec</h1>
+              <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Ask DeepSpec</h1>
             </div>
           </div>
-          <nav className="flex items-center gap-3" aria-label="Scan navigation">
-            <Link to="/history?view=chats" className="ds-chat-saved-link">Chats</Link>
-            <Link to={`/result/${lookup.id}`} className="ds-workbench-back">Back</Link>
+          <nav className="ds-chat-nav" aria-label="Scan navigation">
+            <Link to="/history?view=chats" className="ds-chat-nav-pill">Chats</Link>
+            <Link to={`/result/${lookup.id}`} className="ds-workbench-back ds-chat-back-pill">Back</Link>
           </nav>
         </header>
 
@@ -433,9 +433,28 @@ function ChatConversation({ id }: { id: string | undefined }) {
                 ))
               ) : (
                 <div className="ds-chat-empty">
-                  <div>
-                    <p className="text-base font-bold">No questions yet</p>
+                  <div className="ds-chat-empty-inner">
+                    <p className="text-base font-bold text-white">No questions yet</p>
                     <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[var(--ds-fg-3)]">Ask about a visible problem, a marking, or the next check. Your saved photo stays with the conversation.</p>
+                    {canChat ? (
+                      <div className="ds-chat-suggestions" aria-label="Suggested follow-up questions">
+                        {[
+                          partName ? `What does this ${partName} do?` : "What does this part do?",
+                          "Which markings should I check?",
+                          "What should I ask my mechanic?",
+                        ].map((suggestion) => (
+                          <button
+                            key={suggestion}
+                            type="button"
+                            disabled={inputDisabled}
+                            className="ds-chat-suggestion-chip"
+                            onClick={() => draftEvidenceQuestion(suggestion)}
+                          >
+                            {suggestion}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               )}

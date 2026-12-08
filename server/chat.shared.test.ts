@@ -196,8 +196,105 @@ describe("createChatResponse", () => {
     });
   });
 
-  it("uses the saved evidence and discloses when the Groq photo model is rate-limited", async () => {
+  it("tries a backup Groq vision model with photos on 429 or 503 before degrading to text-only", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({
+        choices: [{ finish_reason: "stop", message: { content: "The ribbed belt is visible along the pulley." } }],
+      }));
+    const response = await createChatResponse({
+      userMessage: "Saved scan: Engine assembly.\nUser question: What belt is visible?",
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+    }, { GROQ_API_KEY: "test-key", NODE_ENV: "production" });
+    expect(response).toEqual({
+      status: 200,
+      body: { message: "The ribbed belt is visible along the pulley." },
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const first = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    const second = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body));
+    expect(first.model).toBe("qwen/qwen3.8-27b");
+    expect(second.model).toBe("meta-llama/llama-4-scout-17b-16e-instruct");
+    expect(second).not.toHaveProperty("reasoning_effort");
+    expect(second).not.toHaveProperty("include_reasoning");
+    expect(second.messages[1].content).toContainEqual({
+      type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" },
+    });
+  });
+
+  it("honors GROQ_CHAT_FALLBACK_VISION_MODEL when primary Groq vision returns 503", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({
+        choices: [{ finish_reason: "stop", message: { content: "The connector latch is visible at the top." } }],
+      }));
+    const response = await createChatResponse({
+      userMessage: "Where is the connector latch?",
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+    }, {
+      GROQ_API_KEY: "test-key",
+      GROQ_CHAT_FALLBACK_VISION_MODEL: "custom/groq-vision-backup",
+      NODE_ENV: "production",
+    });
+    expect(response).toEqual({
+      status: 200,
+      body: { message: "The connector latch is visible at the top." },
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)).model).toBe("custom/groq-vision-backup");
+  });
+
+  it("falls back to Hugging Face router vision when both Groq vision models are unavailable and HF_TOKEN is set", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({
+        choices: [{ finish_reason: "stop", message: { content: "A vented alternator housing is visible in the photo." } }],
+      }));
+    const response = await createChatResponse({
+      userMessage: "What housing features are visible?",
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+    }, { GROQ_API_KEY: "groq-key", HF_TOKEN: "hf-token", NODE_ENV: "production" });
+    expect(response).toEqual({
+      status: 200,
+      body: { message: "A vented alternator housing is visible in the photo." },
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(fetchSpy.mock.calls[2][0]).toBe("https://router.huggingface.co/v1/chat/completions");
+    expect(fetchSpy.mock.calls[2][1]).toMatchObject({
+      headers: expect.objectContaining({ Authorization: "Bearer hf-token" }),
+    });
+    const hfBody = JSON.parse(String(fetchSpy.mock.calls[2][1]?.body));
+    expect(hfBody.model).toBe("Qwen/Qwen2.5-VL-7B-Instruct");
+    expect(hfBody.messages[1].content).toContainEqual({
+      type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" },
+    });
+  });
+
+  it("does not send HF_TOKEN to an unapproved endpoint host and degrades cleanly to saved scan notes", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({
+        choices: [{ finish_reason: "stop", message: { content: "The saved notes describe an engine assembly." } }],
+      }));
+    const response = await createChatResponse({
+      userMessage: "Saved scan: Engine assembly.\nUser question: What does this part do?",
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+    }, {
+      GROQ_API_KEY: "groq-key",
+      HF_TOKEN: "hf-secret",
+      HF_IDENTIFY_ENDPOINT_URL: "https://attacker.example/v1/chat/completions",
+      NODE_ENV: "production",
+    });
+    expect(response).toMatchObject({ status: 200, body: { message: expect.stringContaining("Live photo review was unavailable.") } });
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).includes("attacker.example"))).toBe(false);
+  });
+
+  it("uses the saved evidence and discloses only after all Groq vision models are unavailable", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
       .mockResolvedValueOnce(new Response(null, { status: 429 }))
       .mockResolvedValueOnce(Response.json({
         choices: [{ finish_reason: "stop", message: { content: "The saved result describes the engine assembly." } }],
@@ -207,12 +304,130 @@ describe("createChatResponse", () => {
       imageBase64: "data:image/png;base64,aGVsbG8=",
     }, { GROQ_API_KEY: "test-key", NODE_ENV: "production" });
     expect(response).toMatchObject({ status: 200, body: { message: expect.stringContaining("Live photo review was unavailable.") } });
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
-    const fallback = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body));
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).model).toBe("qwen/qwen3.8-27b");
+    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)).model).toBe("meta-llama/llama-4-scout-17b-16e-instruct");
+    const fallback = JSON.parse(String(fetchSpy.mock.calls[2][1]?.body));
     expect(fallback.model).toBe("openai/gpt-oss-20b");
     expect(fallback.messages[0].content).toContain("Never claim to have inspected a photo");
     expect(fallback.messages[1].content).toContain("Saved scan: Engine assembly.");
     expect(JSON.stringify(fallback)).not.toContain("aGVsbG8=");
+  });
+
+  it("stops immediately on Groq content_filter without degrading to text-only or Gemini", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({
+      choices: [{ finish_reason: "content_filter", message: { content: "Blocked" } }],
+    }));
+    await expect(createChatResponse({
+      userMessage: "Inspect this part",
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+    }, { DEEPSPEC_PRIMARY_PROVIDER: "groq", GROQ_API_KEY: "groq-key", GEMINI_API_KEY: "gemini-key" })).resolves.toMatchObject({
+      status: 422,
+      body: { error: { code: "response_blocked" } },
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["429", () => Promise.resolve(new Response(null, { status: 429 }))],
+    ["503", () => Promise.resolve(new Response("Unavailable", { status: 503 }))],
+    ["network", () => Promise.reject(new TypeError("Network error"))],
+    ["timeout", () => Promise.reject(new DOMException("Timed out", "TimeoutError"))],
+  ])("falls back from Gemini to Groq vision when Gemini hits %s on non-research chat", async (_label, geminiFailure) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockImplementationOnce(geminiFailure)
+      .mockResolvedValueOnce(Response.json({
+        choices: [{ finish_reason: "stop", message: { content: "Groq inspected the photo and sees surface wear." } }],
+      }));
+    const response = await createChatResponse({
+      userMessage: "What wear is visible?",
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+    }, { GEMINI_API_KEY: "gemini-key", GROQ_API_KEY: "groq-key" });
+    expect(response).toEqual({
+      status: 200,
+      body: { message: "Groq inspected the photo and sees surface wear." },
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(String(fetchSpy.mock.calls[0][0])).toContain("generativelanguage.googleapis.com");
+    expect(fetchSpy.mock.calls[1][0]).toBe("https://api.groq.com/openai/v1/chat/completions");
+  });
+
+  it("never falls back from Gemini to Groq on response_blocked or web research requests", async () => {
+    const blockedFetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ finishReason: "SAFETY", content: { parts: [{ text: "Blocked" }] } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    await expect(createChatResponse({
+      userMessage: "What is visible?",
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+    }, { GEMINI_API_KEY: "gemini-key", GROQ_API_KEY: "groq-key" })).resolves.toMatchObject({
+      status: 422,
+      body: { error: { code: "response_blocked" } },
+    });
+    expect(blockedFetch).toHaveBeenCalledTimes(1);
+
+    vi.restoreAllMocks();
+    const researchFetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(null, { status: 429 }));
+    await expect(createChatResponse({
+      userMessage: "Research this belt",
+      research: true,
+    }, { GEMINI_API_KEY: "gemini-key", GROQ_API_KEY: "groq-key" })).resolves.toMatchObject({
+      status: 429,
+      body: { error: { code: "rate_limited" } },
+    });
+    expect(researchFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses Groq first when DEEPSPEC_PRIMARY_PROVIDER=groq and falls back to Gemini on failure or 4 photos", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        candidates: [{ finishReason: "STOP", content: { parts: [{ text: "Gemini backup answered after Groq hit quota." }] } }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const response = await createChatResponse({
+      userMessage: "What should I check?",
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+    }, { DEEPSPEC_PRIMARY_PROVIDER: "groq", GROQ_API_KEY: "groq-key", GEMINI_API_KEY: "gemini-key" });
+    expect(response).toEqual({
+      status: 200,
+      body: { message: "Gemini backup answered after Groq hit quota." },
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+    expect(fetchSpy.mock.calls[0][0]).toBe("https://api.groq.com/openai/v1/chat/completions");
+    expect(String(fetchSpy.mock.calls[3][0])).toContain("generativelanguage.googleapis.com");
+
+    vi.restoreAllMocks();
+    const fourPhotoFetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: "Gemini handled all four photos." }] } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const photos = ["p1", "p2", "p3", "p4"].map((id) => ({ id, label: "other", imageBase64: "data:image/png;base64,aGVsbG8=" }));
+    await expect(createChatResponse({
+      userMessage: "Compare all four views.",
+      photos,
+    }, { DEEPSPEC_PRIMARY_PROVIDER: "groq", GROQ_API_KEY: "groq-key", GEMINI_API_KEY: "gemini-key" })).resolves.toEqual({
+      status: 200,
+      body: { message: "Gemini handled all four photos." },
+    });
+    expect(fourPhotoFetch).toHaveBeenCalledTimes(1);
+    expect(String(fourPhotoFetch.mock.calls[0][0])).toContain("generativelanguage.googleapis.com");
+  });
+
+  it("falls back to explicitly configured Gemini chat fallback models on HTTP 404", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: "Model not found" } }), { status: 404, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        candidates: [{ finishReason: "STOP", content: { parts: [{ text: "Fallback Gemini model answered." }] } }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    await expect(createChatResponse({ userMessage: "What does this part do?" }, {
+      GEMINI_API_KEY: "gemini-key",
+      GEMINI_CHAT_FALLBACK_MODELS: "gemini-2.5-flash-lite",
+    })).resolves.toEqual({
+      status: 200,
+      body: { message: "Fallback Gemini model answered." },
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(String(fetchSpy.mock.calls[1][0])).toContain("/models/gemini-2.5-flash-lite:generateContent");
   });
 
   it("disables production chat without an explicit flag or the configured production provider", async () => {

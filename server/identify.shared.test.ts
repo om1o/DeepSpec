@@ -1,4 +1,4 @@
-import { createIdentifyResponse } from "./identify.shared";
+import { createIdentifyResponse, validateIdentifyRequest } from "./identify.shared";
 import { IDENTIFY_PROMPT_VERSION, IDENTIFY_PIPELINE_VERSION } from "../src/services/systemPrompts";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -1330,7 +1330,7 @@ describe("createIdentifyResponse", () => {
     });
   });
 
-  it("ignores a Groq key unless the Groq fallback is explicitly enabled", async () => {
+  it("prefers Gemini first when both keys are set without a Groq-first override", async () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
@@ -1360,6 +1360,108 @@ describe("createIdentifyResponse", () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(fetchSpy.mock.calls[0][0]).toEqual(expect.stringContaining("/models/gemini-3.5-flash-lite:generateContent"));
+  });
+
+  it.each([
+    ["rate_limited", () => Promise.resolve(new Response(JSON.stringify({ error: { message: "quota exhausted" } }), { status: 429, headers: { "Content-Type": "application/json" } }))],
+    ["provider_error", () => Promise.resolve(new Response("Service Unavailable", { status: 503 }))],
+    ["network", () => Promise.reject(new Error("Network error"))],
+    ["invalid_response", () => Promise.resolve(new Response(JSON.stringify({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: "not JSON" }] } }] }), { status: 200, headers: { "Content-Type": "application/json" } }))],
+  ])("runs Gemini first and falls back to Groq on %s when DEEPSPEC_PRIMARY_PROVIDER=gemini", async (expectedReason, firstFailure) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockImplementationOnce(firstFailure)
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(result) } }] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }));
+
+    await expect(createIdentifyResponse({ imageBase64 }, {
+      DEEPSPEC_PRIMARY_PROVIDER: "gemini",
+      DEEPSPEC_ENABLE_GROQ_IDENTIFY_FALLBACK: "true",
+      DEEPSPEC_BACKUP_RATE_LIMIT_RETRIES: "0",
+      GEMINI_API_KEY: "gemini-test",
+      GROQ_API_KEY: "groq-test",
+    })).resolves.toMatchObject({
+      status: 200,
+      body: { modelRun: { provider: "groq", fallbackReason: expectedReason } },
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[0][0]).toEqual(expect.stringContaining("/models/gemini-3.5-flash-lite:generateContent"));
+    expect(fetchSpy.mock.calls[1][0]).toBe("https://api.groq.com/openai/v1/chat/completions");
+  });
+
+  it("does not fall back to Groq on a terminal Gemini response_blocked safety block", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({
+      candidates: [{ finishReason: "SAFETY", content: { parts: [{ text: JSON.stringify(result) }] } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+
+    await expect(createIdentifyResponse({ imageBase64 }, {
+      DEEPSPEC_PRIMARY_PROVIDER: "gemini",
+      GEMINI_API_KEY: "gemini-test",
+      GROQ_API_KEY: "groq-test",
+    })).resolves.toMatchObject({
+      status: 422,
+      body: { error: { code: "response_blocked" } },
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("respects explicit DEEPSPEC_ENABLE_GROQ_IDENTIFY_FALLBACK=false opt-out when Gemini fails", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { message: "quota exhausted" } }), { status: 429, headers: { "Content-Type": "application/json" } }),
+    );
+
+    await expect(createIdentifyResponse({ imageBase64 }, {
+      DEEPSPEC_ENABLE_GROQ_IDENTIFY_FALLBACK: "false",
+      GEMINI_API_KEY: "gemini-test",
+      GROQ_API_KEY: "groq-test",
+    })).resolves.toMatchObject({
+      status: 429,
+      body: { error: { code: "rate_limited" } },
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs Groq first and falls back to Gemini when DEEPSPEC_PRIMARY_PROVIDER=groq even without the legacy fallback flag", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: "groq busy" } }), { status: 429, headers: { "Content-Type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(result) }] } }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } }));
+
+    expect(validateIdentifyRequest({ imageBase64 }, {
+      DEEPSPEC_PRIMARY_PROVIDER: "groq",
+      GROQ_API_KEY: "groq-test",
+    })).toBeNull();
+
+    await expect(createIdentifyResponse({ imageBase64 }, {
+      DEEPSPEC_PRIMARY_PROVIDER: "groq",
+      DEEPSPEC_BACKUP_RATE_LIMIT_RETRIES: "0",
+      GEMINI_API_KEY: "gemini-test",
+      GROQ_API_KEY: "groq-test",
+    })).resolves.toMatchObject({
+      status: 200,
+      body: { modelRun: { provider: "gemini", fallbackReason: "rate_limited" } },
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[0][0]).toBe("https://api.groq.com/openai/v1/chat/completions");
+    expect(fetchSpy.mock.calls[1][0]).toEqual(expect.stringContaining("/models/gemini-3.5-flash-lite:generateContent"));
+  });
+
+  it("uses Groq directly when GEMINI_API_KEY is absent and GROQ_API_KEY is configured", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify(result) } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+
+    expect(validateIdentifyRequest({ imageBase64 }, { GROQ_API_KEY: "groq-test" })).toBeNull();
+    await expect(createIdentifyResponse({ imageBase64 }, { GROQ_API_KEY: "groq-test" })).resolves.toMatchObject({
+      status: 200,
+      body: { modelRun: { provider: "groq", fallbackReason: "primary" } },
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0][0]).toBe("https://api.groq.com/openai/v1/chat/completions");
   });
 
   it("falls back to Gemini when the configured Groq provider is unavailable", async () => {

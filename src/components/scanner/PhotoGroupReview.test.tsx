@@ -92,15 +92,17 @@ describe("PhotoGroupReview", () => {
   it("keeps a one-photo draft valid and offers another angle until the four-photo limit", async () => {
     const actions = callbacks();
     const { rerender } = render(<PhotoGroupReview photos={[photos[0]]} busy={false} message={null} {...actions} />);
-    expect(screen.getByText(/You can analyze one photo now/)).toBeInTheDocument();
-    expect(screen.getByText(/Extra views are optional/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Review photo" })).toBeInTheDocument();
+    expect(screen.getByText(/Ready to analyze, or add another angle/)).toBeInTheDocument();
+    expect(screen.getByText("More options")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Remove photo/ })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Add another photo" }));
+    await userEvent.click(screen.getByRole("button", { name: "+ Add another angle" }));
     expect(actions.onAdd).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole("button", { name: "Analyze 1 photo" }));
     expect(actions.onAnalyze).toHaveBeenCalledTimes(1);
     rerender(<PhotoGroupReview photos={photos} busy={false} message={null} {...actions} />);
-    expect(screen.getByRole("button", { name: "Add another photo" })).toBeDisabled();
+    expect(screen.getByRole("heading", { name: "Review photos" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ Add another angle" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Analyze 4 photos" })).toBeEnabled();
   });
 

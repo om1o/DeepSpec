@@ -127,7 +127,7 @@ export function validateIdentifyRequest(body: unknown, env?: Record<string, stri
   if ("error" in parsed) return parsed.error;
   const configured = !env || (isHfIdentifyForced(env)
     ? Boolean(getHfToken(env))
-    : Boolean(env.GEMINI_API_KEY) || isHfIdentifyFallbackConfigured(env) || isGroqIdentifyFallbackConfigured(env) || isOllamaIdentifyFallbackEnabled(env));
+    : Boolean(env.GEMINI_API_KEY?.trim()) || isHfIdentifyFallbackConfigured(env) || isGroqIdentifyFallbackConfigured(env) || isOllamaIdentifyFallbackEnabled(env));
   if (!configured) {
     return errorResponse(500, "not_configured", IDENTIFY_NOT_CONFIGURED_MESSAGE);
   }
@@ -158,7 +158,8 @@ async function identifyResponse(body: unknown, env: Record<string, string | unde
   const hasHfFallback = isHfIdentifyFallbackConfigured(env);
   const hasGroqFallback = isGroqIdentifyFallbackConfigured(env);
   const hasOllamaFallback = isOllamaIdentifyFallbackEnabled(env);
-  const apiKey = env.GEMINI_API_KEY;
+  const apiKey = env.GEMINI_API_KEY?.trim() || "";
+  const tryGroqFirst = shouldTryGroqIdentifyFirst(env, Boolean(apiKey), hasGroqFallback);
 
   let lastRetryableError: IdentifyResponse | null = null;
   let lastInvalidResponse: IdentifyResponse | null = null;
@@ -173,7 +174,7 @@ async function identifyResponse(body: unknown, env: Record<string, string | unde
     }
   };
   let triedGroq = false;
-  if (hasGroqFallback) {
+  if (tryGroqFirst) {
     triedGroq = true;
     const response = await withBackupRateLimitRetry(env, chainSignal, () =>
       createGroqIdentifyResponse(parsed, ocr, sourceContext, env, "primary", chainSignal),
@@ -212,11 +213,12 @@ async function identifyResponse(body: unknown, env: Record<string, string | unde
   }
 
   const models = getIdentifyModels(env);
+  const hasGroqAfterGemini = hasGroqFallback && !triedGroq;
   const geminiResult = await createGeminiIdentifyResponse({
     apiKey,
     env,
     fallbackReason: lastRouteError ? getIdentifyErrorCode(lastRouteError) ?? "provider_unavailable" : undefined,
-    fallbackAvailable: hasHfFallback || hasGroqFallback || hasOllamaFallback,
+    fallbackAvailable: hasHfFallback || hasGroqAfterGemini || hasOllamaFallback,
     models,
     ocr,
     parsed,
@@ -231,7 +233,7 @@ async function identifyResponse(body: unknown, env: Record<string, string | unde
   const rateLimited = geminiResult.rateLimited;
   recordRouteFailure(geminiResult.lastFailure);
 
-  if (!rateLimited && !isTerminalGeminiFailure(geminiResult.response) && !hasGroqFallback && !hasHfFallback && !hasOllamaFallback) {
+  if (!rateLimited && !isTerminalGeminiFailure(geminiResult.response) && !hasGroqAfterGemini && !hasHfFallback && !hasOllamaFallback) {
     const rescueResponse = await createGeminiRescueIdentifyResponse(
       models[0] ?? DEFAULT_MODEL,
       parsed,
@@ -923,8 +925,43 @@ function getHfIdentifyTimeoutMs(env: Record<string, string | undefined>) {
   return timeoutMs;
 }
 
+type PrimaryIdentifyProvider = "gemini" | "groq";
+
+function getExplicitPrimaryProvider(env: Record<string, string | undefined>): PrimaryIdentifyProvider | null {
+  const configured = env.DEEPSPEC_PRIMARY_PROVIDER?.trim().toLowerCase();
+  return configured === "gemini" || configured === "groq" ? configured : null;
+}
+
 function isGroqIdentifyFallbackConfigured(env: Record<string, string | undefined>) {
-  return env.DEEPSPEC_ENABLE_GROQ_IDENTIFY_FALLBACK === "true" && Boolean(getGroqToken(env));
+  if (!getGroqToken(env)) {
+    return false;
+  }
+  if (getExplicitPrimaryProvider(env) === "groq") {
+    return true;
+  }
+  const flag = env.DEEPSPEC_ENABLE_GROQ_IDENTIFY_FALLBACK?.trim().toLowerCase();
+  return flag !== "false";
+}
+
+function shouldTryGroqIdentifyFirst(
+  env: Record<string, string | undefined>,
+  hasGemini: boolean,
+  hasGroq: boolean,
+) {
+  if (!hasGroq) {
+    return false;
+  }
+  const explicitPrimary = getExplicitPrimaryProvider(env);
+  if (explicitPrimary === "groq") {
+    return true;
+  }
+  if (explicitPrimary === "gemini") {
+    return !hasGemini;
+  }
+  if (!hasGemini) {
+    return true;
+  }
+  return env.DEEPSPEC_ENABLE_GROQ_IDENTIFY_FALLBACK?.trim().toLowerCase() === "true";
 }
 
 function getGroqToken(env: Record<string, string | undefined>) {

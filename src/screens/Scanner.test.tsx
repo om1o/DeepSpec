@@ -453,7 +453,7 @@ describe("Scanner", () => {
     });
   }, 20000);
 
-  it.each(["SAM", "MVANet", "scene", "debug GPU"])("shows and saves a valid result when optional %s never settles, ignoring its late result", async (stage) => {
+  it.each(["SAM", "MVANet", "debug GPU"])("shows and saves a valid result when optional %s never settles, ignoring its late result", async (stage) => {
     mockStillImageTarget({ confidence: 0.9, x: 0.2, y: 0.2, width: 0.3, height: 0.3 });
     const focusBox = { x: 0.2, y: 0.2, width: 0.3, height: 0.3, confidence: 0.9 };
     const cutout = { focusBox, frame: { imageBase64: "data:image/png;base64,isolated", capturedAt: new Date().toISOString() }, isolatedImageBase64: "data:image/png;base64,isolated" };
@@ -461,12 +461,6 @@ describe("Scanner", () => {
     const pending = new Promise((resolve) => { settle = resolve; });
     if (stage === "SAM") createPromptedProductIsolation.mockReturnValue(pending);
     if (stage === "MVANet") createSegmentedProductIsolation.mockReturnValue(pending);
-    if (stage === "scene") {
-      createSegmentedProductIsolation.mockResolvedValue(cutout);
-      isPromptableSegmentationEnabled.mockReturnValue(true);
-      isolateSceneObjects.mockReturnValue(pending);
-      identifyCapturedFrame.mockResolvedValue({ ...makeScanResult("Alternator"), sceneObjects: [{ name: "Wrench", category: "tools", regionLabel: "right", confidence: "high" }] });
-    }
     if (stage === "debug GPU") {
       vi.stubEnv("VITE_DEEPSPEC_DEBUG", "true");
       supportsWebGpu.mockReturnValue(pending);
@@ -477,18 +471,89 @@ describe("Scanner", () => {
     expect(getLookups()).toHaveLength(1);
     expect(getLookups()[0].result?.partName).toBe("Alternator");
     expect(identifyCapturedFrame).toHaveBeenCalledTimes(1);
-    if (stage === "scene") {
+    const snapshot = JSON.stringify(getLookups());
+    await act(async () => { settle(stage === "debug GPU" ? true : cutout); await pending; });
+    expect(JSON.stringify(getLookups())).toBe(snapshot);
+    vi.unstubAllEnvs();
+  }, 10000);
+
+  it("displays results immediately with crop fallbacks and progressively hydrates scene cutouts in the background", async () => {
+    mockStillImageTarget({ confidence: 0.9, x: 0.2, y: 0.2, width: 0.3, height: 0.3 });
+    const focusBox = { x: 0.2, y: 0.2, width: 0.3, height: 0.3, confidence: 0.9 };
+    const cutout = { focusBox, frame: { imageBase64: "data:image/png;base64,isolated", capturedAt: new Date().toISOString() }, isolatedImageBase64: "data:image/png;base64,isolated" };
+    createSegmentedProductIsolation.mockResolvedValue(cutout);
+    isPromptableSegmentationEnabled.mockReturnValue(true);
+    let settleScene!: (objects: unknown[]) => void;
+    const pendingScene = new Promise<unknown[]>((resolve) => { settleScene = resolve; });
+    isolateSceneObjects.mockReturnValueOnce(pendingScene);
+    identifyCapturedFrame.mockResolvedValueOnce({
+      ...makeScanResult("Alternator"),
+      sceneObjects: [{ name: "Wrench", category: "tools", regionLabel: "right", confidence: "high" }],
+    });
+
+    render(<MemoryRouter><Scanner /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "Scan now" }));
+    await screen.findByRole("button", { name: "Close result card" }, { timeout: 4000 });
+    expect(getLookups()[0].isolatedObjects).toMatchObject([
+      { name: "Alternator", primary: true, focusMode: "mask" },
+      { name: "Wrench", primary: false, focusMode: "crop", isolatedImageBase64: "" },
+    ]);
+    expect(screen.getByRole("button", { name: "Select Wrench" })).toBeInTheDocument();
+
+    const upgradedWrenchBox = { x: 0.62, y: 0.2, width: 0.28, height: 0.5, confidence: 0.95 };
+    await act(async () => {
+      settleScene([
+        { name: "Alternator", category: "electrical", primary: true, focusBox, focusMode: "mask", isolatedImageBase64: cutout.isolatedImageBase64 },
+        { name: "Wrench", category: "tools", primary: false, focusBox: upgradedWrenchBox, focusMode: "mask", isolatedImageBase64: "data:image/png;base64,wrenchmask" },
+      ]);
+      await pendingScene;
+    });
+
+    await waitFor(() => {
       expect(getLookups()[0].isolatedObjects).toMatchObject([
         { name: "Alternator", primary: true, focusMode: "mask" },
-        { name: "Wrench", primary: false, focusMode: "crop", isolatedImageBase64: "" },
+        { name: "Wrench", primary: false, focusMode: "mask", isolatedImageBase64: "data:image/png;base64,wrenchmask" },
       ]);
-      expect(screen.getByRole("button", { name: "Select Wrench" })).toBeInTheDocument();
-    }
+    });
+  }, 10000);
+
+  it.each(["closed", "account changed"])("ignores late background scene cutout hydration after %s", async (event) => {
+    mockStillImageTarget({ confidence: 0.9, x: 0.2, y: 0.2, width: 0.3, height: 0.3 });
+    const focusBox = { x: 0.2, y: 0.2, width: 0.3, height: 0.3, confidence: 0.9 };
+    const cutout = { focusBox, frame: { imageBase64: "data:image/png;base64,isolated", capturedAt: new Date().toISOString() }, isolatedImageBase64: "data:image/png;base64,isolated" };
+    createSegmentedProductIsolation.mockResolvedValue(cutout);
+    isPromptableSegmentationEnabled.mockReturnValue(true);
+    let settleScene!: (objects: unknown[]) => void;
+    const pendingScene = new Promise<unknown[]>((resolve) => { settleScene = resolve; });
+    isolateSceneObjects.mockReturnValueOnce(pendingScene);
+    identifyCapturedFrame.mockResolvedValueOnce({
+      ...makeScanResult("Alternator"),
+      sceneObjects: [{ name: "Wrench", category: "tools", regionLabel: "right", confidence: "high" }],
+    });
+
+    render(<MemoryRouter><Scanner /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "Scan now" }));
+    await screen.findByRole("button", { name: "Close result card" }, { timeout: 4000 });
     const snapshot = JSON.stringify(getLookups());
-    await act(async () => { settle(stage === "debug GPU" ? true : stage === "scene" ? [{ ...cutout, name: "Late object" }] : cutout); await pending; });
+
+    if (event === "closed") {
+      await userEvent.click(screen.getByRole("button", { name: "Close result card" }));
+    } else {
+      setActiveAccount("other-user");
+    }
+
+    await act(async () => {
+      settleScene([
+        { name: "Late object", category: "tools", primary: false, focusBox, focusMode: "mask", isolatedImageBase64: "data:image/png;base64,late" },
+      ]);
+      await pendingScene;
+    });
+
+    if (event === "account changed") {
+      setActiveAccount("test-user");
+    }
     expect(JSON.stringify(getLookups())).toBe(snapshot);
     expect(screen.queryByRole("button", { name: "Select Late object" })).not.toBeInTheDocument();
-    vi.unstubAllEnvs();
   }, 10000);
 
   it("keeps the complete scene when the primary mask and on-device segmentation are unavailable", async () => {
@@ -1572,6 +1637,9 @@ describe("Scanner", () => {
     await waitFor(() => expect(identifyCapturedFrame).toHaveBeenCalledTimes(1), { timeout: 3000 });
     expect(savePhotoDraft.mock.calls.every((call) => call[2] === "capture")).toBe(true);
     expect(savePhotoDraftIfEmpty.mock.calls[0][2]).toBe("capture");
+    await screen.findByRole("button", { name: "Close result card" });
+    expect(screen.queryByRole("button", { name: "Resume 1-photo draft" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Close result card" }));
     await userEvent.click(await screen.findByRole("button", { name: "Resume 1-photo draft" }));
     expect(screen.getByRole("img", { name: "Photo 1: Overview" })).toHaveAttribute("src", kept[0].imageBase64);
   });
@@ -1661,6 +1729,8 @@ describe("Scanner", () => {
     await waitFor(() => expect(observeEnvelopeCompare).toHaveBeenCalledWith(expect.objectContaining({ version: 6, photos: getLookups()[0].photos }), null));
     expect(getLookups()[0].photos?.[0].imageBase64).not.toBe(newer.imageBase64);
     expect(draftStore.get("test-user:capture")).toEqual([newer]);
+    expect(screen.queryByRole("button", { name: "Resume captured photo" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Close result card" }));
     await userEvent.click(await screen.findByRole("button", { name: "Resume captured photo" }));
     expect(screen.getByRole("img", { name: "Photo 1: Label or marking" })).toHaveAttribute("src", newer.imageBase64);
   });
@@ -3129,6 +3199,41 @@ describe("Scanner", () => {
     await userEvent.click(screen.getByRole("button", { name: "Scan again" }));
     expect(await screen.findByText("Guided retake used. Review the evidence or start a separate scan when ready.")).toBeInTheDocument();
     expect(identifyCapturedFrame).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the Upload / Gallery button visible and clickable when CropBox is enabled", async () => {
+    vi.stubEnv("VITE_DEEPSPEC_CROP_BOX", "on");
+    render(<MemoryRouter><Scanner /></MemoryRouter>);
+
+    const galleryButton = screen.getByRole("button", { name: "Open gallery" });
+    expect(galleryButton).toBeVisible();
+    expect(galleryButton).toBeEnabled();
+    expect(galleryButton).toHaveTextContent("Upload");
+    await waitFor(() => expect(screen.getByTestId("crop-box-capture")).toBeVisible());
+
+    const fileInput = screen.getByLabelText("Upload photo") as HTMLInputElement;
+    const clickSpy = vi.spyOn(fileInput, "click");
+    await userEvent.click(galleryButton);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("strips raw coordinate prefixes and avoids mid-word truncation in scanner match clues", async () => {
+    const fullObservation = "Ventilated cast-iron friction disc with radial cooling vanes and five wheel stud mounting holes clearly visible around the hub.";
+    identifyCapturedFrame.mockResolvedValueOnce({
+      ...makeScanResult("Brake rotor"),
+      evidence: ["center: Cast iron rotor disc with machined braking surface and center mounting flange clearly visible."],
+      evidenceRegions: [
+        { label: "Disc", observation: fullObservation, regionLabel: "center" },
+      ],
+    });
+    render(<MemoryRouter><Scanner /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "Scan now" }));
+
+    const details = await screen.findByTestId("result-details");
+    expect(details).toHaveTextContent("Cast iron rotor disc with machined braking surface and center mounting flange clearly visible.");
+    expect(details).toHaveTextContent(fullObservation);
+    expect(details.textContent).not.toMatch(/\bcenter:\s*/i);
+    expect(details.textContent).not.toContain("...");
   });
 });
 

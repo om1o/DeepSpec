@@ -7,22 +7,18 @@ import { clamp, viewportBoxToNormalized, type PixelBox } from "./cropBoxGeometry
 // Console tag: fires when the CropBox component module is loaded by the scanner (regardless of
 // the flag), so you can confirm in DevTools that fresh code is running.
 try {
-  console.info("[DeepSpec CropBox] component module loaded (cropbox-trace-1)");
+  console.info("[DeepSpec CropBox] component module loaded (cropbox-trace-2)");
 } catch {
   // ignore logging failures
 }
 
 /**
- * Google Lens–style manual crop box (Stage 1: static box).
+ * Google Lens–style manual crop box.
  *
  * Renders four white curved L-shaped corner brackets over a dimmed scrim, with the selected
- * region left brighter — matching Chromium's lens/overlay treatment (4px stroke, 14px radius,
- * 22px arm, 20% outside scrim, 5% inside). The box auto-appears centered, resizes from any
- * corner, and moves from its center (Pointer Events, so mouse + touch share one path). On
- * capture it hands the region — as a full-frame normalized box — to the EXISTING scan pipeline
- * via a CameraObjectTarget; segmentation (SlimSAM) is untouched.
- *
- * Device-motion parallax + haptics are Stage 2 and deliberately not here.
+ * region left brighter. Re-centers automatically via ResizeObserver and window resize events
+ * until the user drags or resizes the frame, and proportionally remaps user-adjusted frames
+ * when the viewport changes between mobile and desktop sizes.
  */
 
 const CORNER_STROKE = 4;
@@ -31,10 +27,17 @@ const MAX_ARM = 22;
 const HANDLE_HIT = 44; // >= Lens's ~40px corner hit target
 const MIN_BOX = 80; // spec min is 12px; 80 keeps corners grabbable
 const DEFAULT_RATIO = 0.7;
+const MAX_DEFAULT_SIZE = 520;
 const SPAWN_MS = 450;
 const SPAWN_EASING = "cubic-bezier(0.2, 0, 0, 1.0)";
 
 type DragMode = "move" | "tl" | "tr" | "bl" | "br";
+
+type AdjustedBoxState = {
+  box: PixelBox;
+  viewportWidth: number;
+  viewportHeight: number;
+};
 
 type CropBoxProps = {
   webcamRef: RefObject<Webcam | null>;
@@ -43,15 +46,18 @@ type CropBoxProps = {
 };
 
 export function CropBox({ webcamRef, onCapture, isAnalyzing = false }: CropBoxProps) {
-  const { width: vw, height: vh } = useViewportSize();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const { width: vw, height: vh } = useOverlaySize(containerRef);
   const reducedMotion = usePrefersReducedMotion();
-  const [boxState, setBoxState] = useState<PixelBox>(() => defaultBox(viewportWidth(), viewportHeight()));
+  const [adjustedBox, setAdjustedBox] = useState<AdjustedBoxState | null>(null);
   const [spawned, setSpawned] = useState(false);
   const dragRef = useRef<{ mode: DragMode; startX: number; startY: number; startBox: PixelBox } | null>(null);
 
-  // Derived so the box always fits the current viewport (resize/orientationchange) — no effect,
-  // no stored-then-corrected state.
-  const box = clampBoxToViewport(boxState, vw, vh);
+  // Derived so the box stays cleanly centered on any viewport resize (e.g. mobile -> desktop)
+  // before user adjustment, and proportionally adapts after manual drag/resize.
+  const box = adjustedBox
+    ? remapBoxToViewport(adjustedBox, vw, vh)
+    : defaultBox(vw, vh);
 
   // Spawn animation on mount.
   useEffect(() => {
@@ -59,8 +65,6 @@ export function CropBox({ webcamRef, onCapture, isAnalyzing = false }: CropBoxPr
     return () => cancelAnimationFrame(id);
   }, []);
 
-  // Console tag: fires only when the overlay actually mounts (flag on AND camera ready). If you
-  // see the flag log but NOT this one, the camera wasn't "ready" when the scanner rendered.
   useEffect(() => {
     console.info("[DeepSpec CropBox] overlay mounted on screen");
   }, []);
@@ -75,7 +79,7 @@ export function CropBox({ webcamRef, onCapture, isAnalyzing = false }: CropBoxPr
     }
     event.preventDefault();
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
     dragRef.current = { mode, startX: event.clientX, startY: event.clientY, startBox: box };
   };
 
@@ -85,12 +89,13 @@ export function CropBox({ webcamRef, onCapture, isAnalyzing = false }: CropBoxPr
       return;
     }
     if (drag.mode === "move") {
-      const left = clamp(drag.startBox.left + (event.clientX - drag.startX), 0, vw - drag.startBox.width);
-      const top = clamp(drag.startBox.top + (event.clientY - drag.startY), 0, vh - drag.startBox.height);
-      setBoxState({ ...drag.startBox, left, top });
+      const left = clamp(drag.startBox.left + (event.clientX - drag.startX), 0, Math.max(0, vw - drag.startBox.width));
+      const top = clamp(drag.startBox.top + (event.clientY - drag.startY), 0, Math.max(0, vh - drag.startBox.height));
+      setAdjustedBox({ box: { ...drag.startBox, left, top }, viewportWidth: vw, viewportHeight: vh });
       return;
     }
-    setBoxState(resizeBox(drag.startBox, drag.mode, clamp(event.clientX, 0, vw), clamp(event.clientY, 0, vh), vw, vh));
+    const resized = resizeBox(drag.startBox, drag.mode, clamp(event.clientX, 0, vw), clamp(event.clientY, 0, vh), vw, vh);
+    setAdjustedBox({ box: resized, viewportWidth: vw, viewportHeight: vh });
   };
 
   const onPointerUp = (event: ReactPointerEvent) => {
@@ -128,6 +133,7 @@ export function CropBox({ webcamRef, onCapture, isAnalyzing = false }: CropBoxPr
 
   return (
     <div
+      ref={containerRef}
       aria-label="Crop selection"
       className="pointer-events-none fixed inset-0 z-30"
       style={{
@@ -188,11 +194,11 @@ export function CropBox({ webcamRef, onCapture, isAnalyzing = false }: CropBoxPr
         />
       ))}
 
-      {/* Capture affordance. */}
+      {/* Capture affordance aligned on the same baseline as ScannerControls. */}
       <div className="pointer-events-none absolute inset-x-0 flex justify-center" style={{ bottom: "max(28px, env(safe-area-inset-bottom))" }}>
         <button
           type="button"
-          className="pointer-events-auto rounded-full px-6 py-3 text-sm font-black text-slate-950 shadow-[0_16px_40px_rgba(2,6,23,0.45)] disabled:opacity-50"
+          className="pointer-events-auto inline-flex h-12 items-center justify-center rounded-full px-5 text-sm font-black text-slate-950 shadow-[0_16px_40px_rgba(2,6,23,0.45)] transition-transform active:scale-[0.98] disabled:opacity-50"
           data-testid="crop-box-capture"
           disabled={isAnalyzing}
           onClick={handleCapture}
@@ -232,9 +238,32 @@ function resizeBox(start: PixelBox, mode: DragMode, px: number, py: number, vw: 
 }
 
 function defaultBox(vw: number, vh: number): PixelBox {
-  const shortest = Math.min(vw, vh);
-  const size = clamp(shortest * DEFAULT_RATIO, MIN_BOX, shortest * 0.9);
-  return { left: (vw - size) / 2, top: (vh - size) / 2, width: size, height: size };
+  const usableHeight = Math.max(MIN_BOX, vh - 176);
+  const shortest = Math.min(vw, usableHeight);
+  const minAllowed = Math.min(MIN_BOX, shortest);
+  const maxAllowed = Math.max(minAllowed, Math.min(vw * 0.85, usableHeight * 0.9, MAX_DEFAULT_SIZE));
+  const size = clamp(shortest * DEFAULT_RATIO, minAllowed, maxAllowed);
+  return {
+    left: Math.round((vw - size) / 2),
+    top: Math.round((vh - size) / 2),
+    width: Math.round(size),
+    height: Math.round(size),
+  };
+}
+
+function remapBoxToViewport(state: AdjustedBoxState, vw: number, vh: number): PixelBox {
+  if (state.viewportWidth === vw && state.viewportHeight === vh) {
+    return clampBoxToViewport(state.box, vw, vh);
+  }
+  const scaleX = vw / Math.max(1, state.viewportWidth);
+  const scaleY = vh / Math.max(1, state.viewportHeight);
+  const minW = Math.min(MIN_BOX, vw);
+  const minH = Math.min(MIN_BOX, vh);
+  const width = clamp(Math.round(state.box.width * scaleX), minW, vw);
+  const height = clamp(Math.round(state.box.height * scaleY), minH, vh);
+  const left = clamp(Math.round(state.box.left * scaleX), 0, Math.max(0, vw - width));
+  const top = clamp(Math.round(state.box.top * scaleY), 0, Math.max(0, vh - height));
+  return { left, top, width, height };
 }
 
 function clampBoxToViewport(box: PixelBox, vw: number, vh: number): PixelBox {
@@ -243,8 +272,8 @@ function clampBoxToViewport(box: PixelBox, vw: number, vh: number): PixelBox {
   return {
     width,
     height,
-    left: clamp(box.left, 0, vw - width),
-    top: clamp(box.top, 0, vh - height),
+    left: clamp(box.left, 0, Math.max(0, vw - width)),
+    top: clamp(box.top, 0, Math.max(0, vh - height)),
   };
 }
 
@@ -256,17 +285,37 @@ function viewportHeight(): number {
   return typeof window === "undefined" ? 844 : window.innerHeight;
 }
 
-function useViewportSize() {
+function readOverlaySize(element: HTMLDivElement | null) {
+  if (element) {
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      return { width: Math.round(rect.width), height: Math.round(rect.height) };
+    }
+  }
+  return { width: viewportWidth(), height: viewportHeight() };
+}
+
+function useOverlaySize(containerRef: RefObject<HTMLDivElement | null>) {
   const [size, setSize] = useState(() => ({ width: viewportWidth(), height: viewportHeight() }));
   useEffect(() => {
-    const onChange = () => setSize({ width: viewportWidth(), height: viewportHeight() });
-    window.addEventListener("resize", onChange);
-    window.addEventListener("orientationchange", onChange);
-    return () => {
-      window.removeEventListener("resize", onChange);
-      window.removeEventListener("orientationchange", onChange);
+    const syncSize = () => {
+      const next = readOverlaySize(containerRef.current);
+      setSize((current) => (current.width === next.width && current.height === next.height ? current : next));
     };
-  }, []);
+    syncSize();
+    window.addEventListener("resize", syncSize);
+    window.addEventListener("orientationchange", syncSize);
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined" && containerRef.current) {
+      observer = new ResizeObserver(syncSize);
+      observer.observe(containerRef.current);
+    }
+    return () => {
+      window.removeEventListener("resize", syncSize);
+      window.removeEventListener("orientationchange", syncSize);
+      observer?.disconnect();
+    };
+  }, [containerRef]);
   return size;
 }
 

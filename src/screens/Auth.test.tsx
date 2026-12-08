@@ -75,6 +75,8 @@ describe("Auth", () => {
     expect(screen.getByRole("img", { name: "DeepSpec" })).toBeInTheDocument();
     expect(document.querySelector('img[src="/brand/deepspec-logo-horizontal.svg"]')).toHaveAttribute("alt", "");
     expect(screen.getByAltText("Car parts arranged on a mechanic’s workbench")).toBeInTheDocument();
+    expect(screen.getByTestId("auth-hero-scrim")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue as guest" })).toBeInTheDocument();
     expect(screen.getByText("Account workspace")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to intro" })).toHaveAttribute("href", "/intro/index.html");
     expect(screen.queryByRole("button", { name: "Continue with Google" })).not.toBeInTheDocument();

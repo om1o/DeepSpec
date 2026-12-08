@@ -1,9 +1,14 @@
 import type { CapturedFrame, VisualFocusBox } from "../types";
-import { configureSameOriginOnnxRuntime } from "./browserTransformers";
+import {
+  canDecodeRawImageViaCanvas,
+  configureSameOriginOnnxRuntime,
+  createRawImageFromHtmlImage,
+  type RawImageClassLike,
+} from "./browserTransformers";
 import { CAPTURE_MAX_EDGE } from "./utils";
 import { supportsWebGpu } from "./webgpu";
 
-type BackgroundRemovalPipeline = ((image: string) => Promise<RawImageLike | RawImageLike[]>) & {
+type BackgroundRemovalPipeline = ((image: unknown) => Promise<RawImageLike | RawImageLike[]>) & {
   dispose?: () => Promise<void> | void;
 };
 
@@ -21,6 +26,15 @@ type TransformersModule = {
       progress_callback?: (progress: unknown) => void;
     },
   ) => Promise<BackgroundRemovalPipeline>;
+  RawImage?: RawImageClassLike;
+};
+
+type SegmentationDevice = "webgpu" | "wasm";
+
+type CachedBackgroundRemovalPipeline = {
+  device: SegmentationDevice;
+  rawImageClass?: RawImageClassLike;
+  run: BackgroundRemovalPipeline;
 };
 
 type ProductSegmentationEnv = Partial<Record<"VITE_DEEPSPEC_SEGMENTATION" | "VITE_DEEPSPEC_SEGMENTATION_MODEL", string>>;
@@ -38,21 +52,22 @@ const DEFAULT_SEGMENTATION_DTYPE: "fp32" | "fp16" | "q8" | "q4" = "q8";
 const SEGMENTATION_LOAD_TIMEOUT_MS = 20000;
 const SEGMENTATION_INFERENCE_TIMEOUT_MS = 12000;
 const SEGMENTATION_COMPOSITE_TIMEOUT_MS = 8000;
-const pipelinesByModel = new Map<string, Promise<BackgroundRemovalPipeline>>();
+const pipelinesByKey = new Map<string, Promise<CachedBackgroundRemovalPipeline>>();
+const failedWebGpuModels = new Set<string>();
 
 export async function createSegmentedProductIsolation(frame: CapturedFrame): Promise<ProductIsolationResult | null> {
   if (!isProductSegmentationEnabled() || !canUseBrowserSegmentation()) {
     return null;
   }
-  if (!(await supportsWebGpu())) return null;
 
   const model = getProductSegmentationModel();
-  const pipeline = await withTimeout(getBackgroundRemovalPipeline(model), SEGMENTATION_LOAD_TIMEOUT_MS);
-  if (!pipeline) {
+  const loaded = await withTimeout(resolveBackgroundRemovalPipeline(model), SEGMENTATION_LOAD_TIMEOUT_MS);
+  if (!loaded) {
     return null;
   }
 
-  const isolated = await withTimeout(pipeline(frame.imageBase64), SEGMENTATION_INFERENCE_TIMEOUT_MS);
+  const pipelineInput = await preparePipelineInput(loaded.rawImageClass, frame.imageBase64);
+  const isolated = await withTimeout(loaded.run(pipelineInput), SEGMENTATION_INFERENCE_TIMEOUT_MS);
   if (!isolated) {
     return null;
   }
@@ -157,13 +172,12 @@ export function warmProductSegmentation(): void {
   if (!isProductSegmentationEnabled() || !canUseBrowserSegmentation()) {
     return;
   }
-  void Promise.resolve()
-    .then(async () => (await supportsWebGpu()) ? getBackgroundRemovalPipeline(getProductSegmentationModel()) : undefined)
-    .catch(() => {});
+  void resolveBackgroundRemovalPipeline(getProductSegmentationModel()).catch(() => {});
 }
 
 export function resetProductSegmentationForTests() {
-  pipelinesByModel.clear();
+  pipelinesByKey.clear();
+  failedWebGpuModels.clear();
 }
 
 function canUseBrowserSegmentation() {
@@ -174,25 +188,61 @@ function canUseBrowserSegmentation() {
     && typeof Blob !== "undefined";
 }
 
-function getBackgroundRemovalPipeline(model: string) {
-  const existing = pipelinesByModel.get(model);
+async function preparePipelineInput(
+  rawImageClass: RawImageClassLike | undefined,
+  imageBase64: string,
+): Promise<unknown> {
+  if (!canDecodeRawImageViaCanvas(rawImageClass)) {
+    return imageBase64;
+  }
+  const htmlImage = await loadHtmlImage(imageBase64);
+  if (!htmlImage) {
+    return imageBase64;
+  }
+  return createRawImageFromHtmlImage(rawImageClass, htmlImage) ?? imageBase64;
+}
+
+async function resolveBackgroundRemovalPipeline(model: string): Promise<CachedBackgroundRemovalPipeline> {
+  if (failedWebGpuModels.has(model)) {
+    return getBackgroundRemovalPipeline(model, "wasm");
+  }
+  const preferredDevice: SegmentationDevice = (await supportsWebGpu().catch(() => false)) ? "webgpu" : "wasm";
+  try {
+    return await getBackgroundRemovalPipeline(model, preferredDevice);
+  } catch (error) {
+    if (preferredDevice !== "webgpu") {
+      throw error;
+    }
+    const fallback = await getBackgroundRemovalPipeline(model, "wasm");
+    failedWebGpuModels.add(model);
+    return fallback;
+  }
+}
+
+function getBackgroundRemovalPipeline(model: string, device: SegmentationDevice): Promise<CachedBackgroundRemovalPipeline> {
+  const cacheKey = `${model}:${device}`;
+  const existing = pipelinesByKey.get(cacheKey);
   if (existing) {
     return existing;
   }
 
+  const dtype = device === "wasm" ? DEFAULT_SEGMENTATION_DTYPE : getSegmentationDtype();
   const pipelinePromise = import("@huggingface/transformers")
     .then(async (mod) => {
       configureSameOriginOnnxRuntime(mod);
-      const transformers = mod as TransformersModule;
-      const dtype = getSegmentationDtype();
-      // Optional visual preparation must not initialize a heavy CPU/WASM fallback.
-      return transformers.pipeline("background-removal", model, { dtype, device: "webgpu" });
+      const transformers = mod as unknown as TransformersModule;
+      const run = await transformers.pipeline("background-removal", model, { dtype, device });
+      return {
+        device,
+        rawImageClass: transformers.RawImage,
+        run,
+      };
     })
     .catch((error) => {
-      pipelinesByModel.delete(model);
+      pipelinesByKey.delete(cacheKey);
       throw error;
     });
-  pipelinesByModel.set(model, pipelinePromise);
+  pipelinesByKey.set(cacheKey, pipelinePromise);
   return pipelinePromise;
 }
 

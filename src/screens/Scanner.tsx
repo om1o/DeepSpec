@@ -29,12 +29,15 @@ import { ScanDebugOverlay } from "../components/result/ScanDebugOverlay";
 import { ScanSources } from "../components/result/ScanSources";
 import { CropBox } from "../components/scanner/CropBox";
 import { PhotoGroupReview, RequestedEvidenceCaptureGuide } from "../components/scanner/PhotoGroupReview";
+import { ScannerControls, ScannerHUD } from "../components/scanner/ScannerControls";
+import { ScannerDetailSections } from "../components/scanner/ScannerDetailSections";
 import { VehicleContextEditor } from "../components/vehicle/VehicleContextEditor";
 import { normalizeVehicleContext, vehicleContextsMatch } from "../lib/vehicleContext";
 import { readVehicleProfile, saveVehicleProfile } from "../services/vehicleProfile";
 import { photoGroupsMatch, photoDraftsMatch, componentCaptureTargetsMatch, comparisonCaptureTargetsMatch, hasPhotoDraftContext, hasPhotoDraftComparison, upgradePhotoDraft, readPhotoDraftEnvelope, replacePhotoDraftEnvelopeIfMatches, type PhotoDraftEnvelope, type PhotoDraftKind } from "../services/photoDraft";
 import { isCropBoxEnabled } from "../components/scanner/cropBoxGeometry";
-import { IssueLine, ResultDetailSections, SceneCategoryList } from "../components/result/PositiveAnswerCard";
+import { IssueLine, SceneCategoryList } from "../components/result/PositiveAnswerCard";
+import { useScannerStore } from "../stores/scannerStore";
 import Button from "../components/ui/Button";
 import { useCamera, type CameraDevice } from "../hooks/useCamera";
 import type { CameraObjectTarget } from "../hooks/useObjectTarget";
@@ -65,14 +68,14 @@ import {
   recordScanQualityFailure,
   recordScanQualityRetake,
 } from "../services/scanQualityMetrics";
-import { createLookup, DEVICE_SCAN_LIMIT_MESSAGE, getLookup, readLookups, scanStateFromLookup, MAX_SAVED_LOOKUPS, updateLookup, updateLookupVisualSelection } from "../services/storage";
+import { createLookup, DEVICE_SCAN_LIMIT_MESSAGE, getLookup, readLookups, saveExistingLookup, scanStateFromLookup, MAX_SAVED_LOOKUPS, updateLookup, updateLookupVisualSelection } from "../services/storage";
 import type { IdentificationResult, CapturedFrame, IsolatedObject, Lookup, PhotoRelationship, ScanAnalysisSource, ScanAnalysisState, ScanCaptureMode, ScanDebugInfo, ScanPhoto, ScanQualitySnapshot, SelectedPartReference, ShopJob, ShopVehicleContext, VisualFocusBox, VisualFocusMode } from "../types";
 
 // Build-freshness stamp for the Scanner UI chunk. ScanResultCard, the collapse toggle, and the
 // Item view panel all live in THIS module. If after a reload you see the SAM chunk's "v5" log but
 // NOT this line, the render bundle is stale (service-worker precache) even though the SAM chunk
 // updated — which means UI fixes never actually reached the screen. Bump the tag on each UI change.
-const SCANNER_UI_TRACE = "ui-trace-v4 (selected part follow-up)";
+const SCANNER_UI_TRACE = "ui-trace-v5 (scanner store + progressive cutouts + always-visible upload)";
 console.info(`[DeepSpec UI] Scanner chunk ${SCANNER_UI_TRACE} loaded`);
 
 const SECOND_FRAME_DELAY_MS = 120;
@@ -86,7 +89,6 @@ function keepPrimaryCutout(objects: IsolatedObject[], focusBox: VisualFocusBox |
 
 const IDENTIFY_BUDGET_WARN_MS = 15000;
 const VISUAL_PREPARATION_BUDGET_MS = 3000;
-const SCENE_VISUAL_BUDGET_MS = 1000;
 // Last-resort safety: if a scan ever stalls (a hung image decode, a wedged network),
 // force the loading overlay to clear and let the user try again. Generous so it never
 // trips a normal scan (hosted identify is capped at 80s; optional visual work has short budgets).
@@ -217,22 +219,31 @@ export default function Scanner() {
   const [initialVehicleProfile] = useState(() => readVehicleProfile());
   const [vehicleProfile, setVehicleProfile] = useState<ShopVehicleContext | undefined>(() => initialVehicleProfile.ok ? initialVehicleProfile.value : undefined);
   const [vehicleEdit, setVehicleEdit] = useState<ShopVehicleContext | undefined>(vehicleProfile);
-  const [showVehicleEditor, setShowVehicleEditor] = useState(false);
   const [vehicleMessage, setVehicleMessage] = useState<string | null>(() => initialVehicleProfile.ok ? null : initialVehicleProfile.message);
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const showVehicleEditor = useScannerStore((state) => state.showVehicleEditor);
+  const setShowVehicleEditor = useScannerStore((state) => state.setShowVehicleEditor);
+  const isAnalyzing = useScannerStore((state) => state.isAnalyzing);
+  const setIsAnalyzing = useScannerStore((state) => state.setIsAnalyzing);
+  const analysisStep = useScannerStore((state) => state.analysisStep);
+  const setAnalysisStep = useScannerStore((state) => state.setAnalysisStep);
   const [uploadEnvelope, setPhotoDraft] = useState<PhotoDraftEnvelope | null>(null);
   const [captureEnvelope, setCaptureDraft] = useState<PhotoDraftEnvelope | null>(null);
   const photoDraft = uploadEnvelope?.photos ?? null;
   const captureDraft = captureEnvelope?.photos ?? null;
-  const [photoDraftKind, setPhotoDraftKind] = useState<PhotoDraftKind>("upload");
+  const photoDraftKind = useScannerStore((state) => state.photoDraftKind);
+  const setPhotoDraftKind = useScannerStore((state) => state.setPhotoDraftKind);
   const activePhotoDraft = photoDraftKind === "capture" ? captureDraft : photoDraft;
   const activeDraftEnvelope = photoDraftKind === "capture" ? captureEnvelope : uploadEnvelope;
-  const [showPhotoDraft, setShowPhotoDraft] = useState(false);
+  const showPhotoDraft = useScannerStore((state) => state.showPhotoDraft);
+  const setShowPhotoDraft = useScannerStore((state) => state.setShowPhotoDraft);
   const isPhotoDraftReviewOpen = Boolean(activePhotoDraft && showPhotoDraft);
   const activeComparisonTarget = showPhotoDraft ? (hasPhotoDraftComparison(activeDraftEnvelope) ? activeDraftEnvelope.comparisonTarget : undefined) : routeComparisonTarget;
-  const [photoDraftBusy, setPhotoDraftBusy] = useState(false);
-  const [photoDraftMessage, setPhotoDraftMessage] = useState<string | null>(null);
+  const photoDraftBusy = useScannerStore((state) => state.photoDraftBusy);
+  const setPhotoDraftBusy = useScannerStore((state) => state.setPhotoDraftBusy);
+  const photoDraftMessage = useScannerStore((state) => state.photoDraftMessage);
+  const setPhotoDraftMessage = useScannerStore((state) => state.setPhotoDraftMessage);
   const photoDraftBusyRef = useRef(false);
+  const isMountedRef = useRef(true);
   const photoDraftRevisionRef = useRef(0);
   useEffect(() => {
     let canceled = false;
@@ -245,16 +256,20 @@ export default function Scanner() {
     }).catch(() => { /* Saving before analysis provides an actionable storage error. */ });
     return () => { canceled = true; };
   }, []);
-  const [analysisStep, setAnalysisStep] = useState<string | null>(null);
   const [captureError, setCaptureError] = useState<string | null>(null);
   const [scanReview, setScanReview] = useState<ScanReviewState | null>(null);
-  const [selectedPhotoId, setSelectedPhotoId] = useState<string>();
-  const [photoReviewViewRequest, setPhotoReviewViewRequest] = useState(0);
+  const selectedPhotoId = useScannerStore((state) => state.selectedPhotoId);
+  const setSelectedPhotoId = useScannerStore((state) => state.setSelectedPhotoId);
+  const photoReviewViewRequest = useScannerStore((state) => state.photoReviewViewRequest);
+  const bumpPhotoReviewViewRequest = useScannerStore((state) => state.bumpPhotoReviewViewRequest);
+  const resetReviewPresentation = useScannerStore((state) => state.resetReviewPresentation);
   const selectedPhoto = scanReview?.scanState.photos?.find((photo) => photo.id === selectedPhotoId);
   const isOverviewPhoto = !selectedPhoto || selectedPhoto.id === scanReview?.scanState.photos?.[0]?.id;
   const [scanSave, setScanSave] = useState<{ lookupId: string; status: "pending" | "saved" | "local" | "failed" } | null>(null);
   const scanSaveGenerationRef = useRef(0);
-  const [focusedObjectIndex, setFocusedObjectIndex] = useState<number | null>(null);
+  const selectionVersionRef = useRef(0);
+  const focusedObjectIndex = useScannerStore((state) => state.focusedObjectIndex);
+  const setFocusedObjectIndex = useScannerStore((state) => state.setFocusedObjectIndex);
   const [objectAnalyses, setObjectAnalyses] = useState<Record<number, ObjectAnalysis>>({});
   const startedObjectAnalysisRef = useRef<Set<number>>(new Set());
   const [scanCardPrefs] = useState<ScanCardPreferences>(() => getScanCardPreferences(location.pathname));
@@ -342,9 +357,8 @@ export default function Scanner() {
     setQualityCoach(null);
     // Clear any multi-object focus + cached per-object analyses from the previous scan so a stale
     // index/cache can never leak onto the new scan's objects.
-    setSelectedPhotoId(undefined);
-    setPhotoReviewViewRequest(0);
-    setFocusedObjectIndex(null);
+    resetReviewPresentation();
+    selectionVersionRef.current += 1;
     setObjectAnalyses({});
     startedObjectAnalysisRef.current = new Set();
     recordScanAttempt();
@@ -371,7 +385,7 @@ export default function Scanner() {
     }, ACCOUNT_SCOPE_CHECK_MS);
     activeIdentifyRef.current = activeRequest;
     return activeRequest;
-  }, [qualityCoach]);
+  }, [qualityCoach, resetReviewPresentation]);
 
   const abortActiveIdentify = useCallback(() => {
     const activeRequest = activeIdentifyRef.current;
@@ -392,10 +406,15 @@ export default function Scanner() {
     activeIdentifyRef.current = null;
   }, []);
 
-  useEffect(() => () => {
-    cancelScanRef.current = true;
-    scanRequestIdRef.current += 1;
-    abortActiveIdentify();
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      cancelScanRef.current = true;
+      scanRequestIdRef.current += 1;
+      abortActiveIdentify();
+      useScannerStore.getState().resetScannerStore();
+    };
   }, [abortActiveIdentify]);
 
   const recordScanOutcome = useCallback((result: IdentificationResult) => {
@@ -442,7 +461,7 @@ export default function Scanner() {
     setAnalysisStep(null);
     abortActiveIdentify();
     pauseAutoScan("That scan stalled. Tap Scan to try again.");
-  }, SCAN_WATCHDOG_TIMEOUT_MS), [abortActiveIdentify, pauseAutoScan]);
+  }, SCAN_WATCHDOG_TIMEOUT_MS), [abortActiveIdentify, pauseAutoScan, setAnalysisStep, setIsAnalyzing]);
 
   const persistAndShowReview = useCallback((
     scanState: ScanAnalysisState,
@@ -772,17 +791,12 @@ export default function Scanner() {
       if (imageHash && !scanShopJob && !scanVehicleContext && !photos && !identifySecondFrame) setCachedScanResult(imageHash, result);
       recordScanOutcome(result);
 
-      // Keep every selected component even if segmentation is unavailable or times out.
-      // A crop is retained as a crop, with the original photo and selection coordinates.
-      let isolatedObjects: IsolatedObject[] | undefined;
+      // Show the scan result immediately with crop fallbacks so segmentation never blocks
+      // display, then progressively hydrate higher-precision cutouts in the background.
       const inputs = sceneSelectionInputs(result, focusBox);
-      if (inputs.length) {
-          setAnalysisStep("Mapping the scene");
-          const fallback = createSceneCropFallbacks(inputs);
-          const objects = await optionalVisual(isolateSceneObjects(frame, inputs), SCENE_VISUAL_BUDGET_MS, fallback);
-          if (!isScanRequestActive(requestId)) return;
-          isolatedObjects = keepPrimaryCutout(objects, focusBox, focusMode, isolatedImageBase64);
-      }
+      const fallbackIsolatedObjects = inputs.length
+        ? keepPrimaryCutout(createSceneCropFallbacks(inputs), focusBox, focusMode, isolatedImageBase64)
+        : undefined;
 
       recordScanDebug({ segmenter: isolationSource, focusMode });
       let debug: ScanDebugInfo | undefined;
@@ -793,7 +807,7 @@ export default function Scanner() {
 
       setAnalysisStep("Saving");
       const shopScanContext = buildShopScanContext(scanShopJob, scanVehicleContext, result);
-      return persistAnalyzedReview(
+      const savedLookup = persistAnalyzedReview(
         {
           frame,
           result,
@@ -806,7 +820,7 @@ export default function Scanner() {
           focusBox,
           focusMode,
           isolatedImageBase64,
-          isolatedObjects,
+          isolatedObjects: fallbackIsolatedObjects,
           scanQuality,
           ...shopScanContext,
           provenance: {
@@ -826,6 +840,58 @@ export default function Scanner() {
           sourceUpdatedAt,
         },
       );
+
+      if (inputs.length && isScanRequestActive(requestId)) {
+        const hydrationScope = accountScopeRef.current;
+        const expectedSelectionVersion = selectionVersionRef.current;
+        const targetLookupId = savedLookup?.id;
+        void isolateSceneObjects(frame, inputs).then((objects) => {
+          if (
+            !isScanRequestActive(requestId)
+            || !isAccountScopeCurrent(hydrationScope)
+            || selectionVersionRef.current !== expectedSelectionVersion
+            || !objects.length
+          ) {
+            return;
+          }
+          const hydrated = keepPrimaryCutout(objects, focusBox, focusMode, isolatedImageBase64);
+          if (JSON.stringify(hydrated) === JSON.stringify(fallbackIsolatedObjects)) {
+            return;
+          }
+          if (targetLookupId) {
+            const existing = getLookup(targetLookupId);
+            if (!existing) {
+              return;
+            }
+            const persisted = saveExistingLookup(existing, {
+              ...scanStateFromLookup(existing),
+              isolatedObjects: hydrated,
+            });
+            if (!persisted.ok) {
+              return;
+            }
+            const upgradedState = scanStateFromLookup(persisted.value);
+            saveLatestScanState(upgradedState);
+            setScanReview((current) => (
+              current && current.lookup?.id === targetLookupId
+                ? { ...current, lookup: persisted.value, scanState: upgradedState }
+                : current
+            ));
+            if (getCloudSyncStatus().configured) {
+              syncSavedLookup(persisted.value);
+            }
+            return;
+          }
+          setScanReview((current) => {
+            if (!current || current.lookup) return current;
+            const upgradedState = { ...current.scanState, isolatedObjects: hydrated };
+            saveLatestScanState(upgradedState);
+            return { ...current, scanState: upgradedState };
+          });
+        }).catch(() => undefined);
+      }
+
+      return savedLookup;
     } catch (analysisError) {
       if (isAIRequestCanceled(analysisError)) return;
       if (!isScanRequestActive(requestId)) return;
@@ -862,7 +928,7 @@ export default function Scanner() {
         },
       );
     }
-  }, [activeShopJob, activeShopVehicleContext, vehicleProfile, isScanRequestActive, persistAndShowReview, recordScanOutcome, selectedCameraId, stopForQualityCoach]);
+  }, [activeShopJob, activeShopVehicleContext, vehicleProfile, isScanRequestActive, persistAndShowReview, recordScanOutcome, selectedCameraId, setAnalysisStep, stopForQualityCoach, syncSavedLookup]);
 
   const finishSavedDraft = useCallback(async (draft: PhotoDraftEnvelope, kind: PhotoDraftKind, saved: Lookup | null | undefined, signal?: AbortSignal) => {
     const scope = accountScopeRef.current;
@@ -921,7 +987,7 @@ export default function Scanner() {
       }
       return false;
     }
-  }, []);
+  }, [setPhotoDraftKind, setPhotoDraftMessage, setShowPhotoDraft]);
 
   const handleIdentify = useCallback(async (reviewTargetOverride?: CameraObjectTarget, snapshotOverride?: CaptureVehicleSnapshot) => {
     if (!isAccountScopeCurrent(accountScopeRef.current) || isAnalyzing || activeIdentifyRef.current || photoDraftBusyRef.current) {
@@ -1010,7 +1076,7 @@ export default function Scanner() {
       }
       finishScanRequest(activeRequest);
     }
-  }, [analyzeImageBase64, beginScanRequest, captureFrame, captureVehicleSnapshot, finishScanRequest, isAnalyzing, isScanRequestActive, pauseAutoScan, finishSavedDraft, routeCaptureTarget, routeComparisonTarget, routeCaptureError, routeReservedLookupId, startScanWatchdog]);
+  }, [analyzeImageBase64, beginScanRequest, captureFrame, captureVehicleSnapshot, finishScanRequest, isAnalyzing, isScanRequestActive, pauseAutoScan, finishSavedDraft, routeCaptureTarget, routeComparisonTarget, routeCaptureError, routeReservedLookupId, setAnalysisStep, setIsAnalyzing, setPhotoDraftKind, setPhotoDraftMessage, setShowPhotoDraft, startScanWatchdog]);
 
   const refreshConflictingDraft = useCallback(async (kind: PhotoDraftKind) => {
     const scope = accountScopeRef.current;
@@ -1022,7 +1088,7 @@ export default function Scanner() {
     const message = "Saved photos changed in another tab. Your change was not applied. Review the current draft before continuing.";
     setPhotoDraftMessage(message);
     setCaptureError(current ? null : message);
-  }, []);
+  }, [setPhotoDraftKind, setPhotoDraftMessage, setShowPhotoDraft]);
 
   const handleGalleryFiles = useCallback(async (files: File[]) => {
     if (!isAccountScopeCurrent(accountScopeRef.current) || isAnalyzing || photoDraftBusyRef.current) return;
@@ -1068,14 +1134,14 @@ export default function Scanner() {
       for (const file of files) {
         const raw = await readImageFileAsDataUrl(file);
         const imageBase64 = file.size > COMPRESS_UPLOAD_OVER_BYTES ? await compressImageDataUrl(raw, CAPTURE_MAX_EDGE, 0.85) : raw;
-        if (!isAccountScopeCurrent(scope)) return;
+        if (!isMountedRef.current || !isAccountScopeCurrent(scope)) return;
         next.push({ id: crypto.randomUUID(), label: next.length ? "other" : "overview", imageBase64, capturedAt: new Date().toISOString() });
       }
       const nextEnvelope: PhotoDraftEnvelope = stored ? { ...upgradePhotoDraft(stored), photos: next, photoRelationship: "unknown" } : newCaptureDraft(next, vehicleSnapshot!, routeCaptureTarget ?? undefined, routeComparisonTarget);
       const matched = kind === "capture"
         ? await replacePhotoDraftEnvelopeIfMatches(stored, nextEnvelope, scope, kind)
         : await replacePhotoDraftEnvelopeIfMatches(stored, nextEnvelope, scope);
-      if (!isAccountScopeCurrent(scope)) return;
+      if (!isMountedRef.current || !isAccountScopeCurrent(scope)) return;
       if (!matched) { await refreshConflictingDraft(kind); return; }
       retakeVehicleSnapshotRef.current = null;
       if (kind === "capture") setCaptureDraft(nextEnvelope); else setPhotoDraft(nextEnvelope);
@@ -1084,14 +1150,15 @@ export default function Scanner() {
       setPhotoDraftMessage("Photos saved on this device. Check the labels before analysis.");
       setCaptureError(null);
     } catch (error) {
+      if (!isMountedRef.current) return;
       const message = error instanceof Error ? error.message : "Could not save these photos. Retry before analysis.";
       setCaptureError(message);
       setPhotoDraftMessage(message);
     } finally {
       photoDraftBusyRef.current = false;
-      setPhotoDraftBusy(false);
+      if (isMountedRef.current) setPhotoDraftBusy(false);
     }
-  }, [isAnalyzing, showPhotoDraft, photoDraftKind, activeDraftEnvelope, refreshConflictingDraft, routeCaptureTarget, routeComparisonTarget, routeReservedLookupId, captureVehicleSnapshot]);
+  }, [isAnalyzing, showPhotoDraft, photoDraftKind, activeDraftEnvelope, refreshConflictingDraft, routeCaptureTarget, routeComparisonTarget, routeReservedLookupId, captureVehicleSnapshot, setPhotoDraftBusy, setPhotoDraftKind, setPhotoDraftMessage, setShowPhotoDraft]);
 
   const updatePhotoDraft = async (photos: ScanPhoto[] | null, relationship?: PhotoRelationship) => {
     if (photoDraftBusyRef.current || !activeDraftEnvelope || !isAccountScopeCurrent(accountScopeRef.current)) return;
@@ -1109,16 +1176,17 @@ export default function Scanner() {
         photoRelationship: relationship ?? (sameSources ? photoRelationshipOrUnknown(activeDraftEnvelope.photoRelationship) : "unknown" as const),
       } : null;
       const matched = await replacePhotoDraftEnvelopeIfMatches(activeDraftEnvelope, next, accountScopeRef.current, photoDraftKind);
-      if (!isAccountScopeCurrent(accountScopeRef.current)) return;
+      if (!isMountedRef.current || !isAccountScopeCurrent(accountScopeRef.current)) return;
       if (!matched) { await refreshConflictingDraft(photoDraftKind); return; }
       if (photoDraftKind === "capture") setCaptureDraft(next); else setPhotoDraft(next);
       if (!photos) { setShowPhotoDraft(false); retakeVehicleSnapshotRef.current = null; pendingGuidedRetakeRef.current = false; }
       setPhotoDraftMessage("Draft saved on this device.");
     } catch (error) {
+      if (!isMountedRef.current) return;
       setPhotoDraftMessage(error instanceof Error ? error.message : "The draft could not be updated. Retry.");
     } finally {
       photoDraftBusyRef.current = false;
-      setPhotoDraftBusy(false);
+      if (isMountedRef.current) setPhotoDraftBusy(false);
     }
   };
 
@@ -1196,7 +1264,7 @@ export default function Scanner() {
       }
       finishScanRequest(activeRequest);
     }
-  }, [activeDraftEnvelope, photoDraftKind, analyzeImageBase64, beginScanRequest, finishScanRequest, isAnalyzing, isScanRequestActive, navigate, pauseAutoScan, refreshConflictingDraft, finishSavedDraft, startScanWatchdog]);
+  }, [activeDraftEnvelope, photoDraftKind, analyzeImageBase64, beginScanRequest, finishScanRequest, isAnalyzing, isScanRequestActive, navigate, pauseAutoScan, refreshConflictingDraft, finishSavedDraft, setAnalysisStep, setIsAnalyzing, setPhotoDraftMessage, setShowPhotoDraft, startScanWatchdog]);
 
   const retryReviewScan = useCallback(async () => {
     if (!scanReview?.reviewTarget) {
@@ -1260,6 +1328,7 @@ export default function Scanner() {
   }
 
   function closeScanReview() {
+    scanRequestIdRef.current += 1;
     guidedRetakeUsedRef.current = false;
     pendingGuidedRetakeRef.current = false;
     retakeVehicleSnapshotRef.current = null;
@@ -1267,7 +1336,7 @@ export default function Scanner() {
     setScanReview(null);
     setCaptureError(null);
     setScanCardStatusMessage(null);
-    setFocusedObjectIndex(null);
+    resetReviewPresentation();
     setObjectAnalyses({});
     startedObjectAnalysisRef.current = new Set();
     pauseAutoScan();
@@ -1334,7 +1403,7 @@ export default function Scanner() {
 
   const handleFocusObject = useCallback((index: number | null) => {
     setFocusedObjectIndex(index);
-  }, []);
+  }, [setFocusedObjectIndex]);
 
   const retryFocusedObject = useCallback(() => {
     if (focusedObjectIndex === null) {
@@ -1510,6 +1579,7 @@ export default function Scanner() {
                 onCorrectFocus={isOverviewPhoto ? (box, objectIndex) => {
                   if (!isAccountScopeCurrent(accountScopeRef.current)) return;
                   try {
+                    selectionVersionRef.current += 1;
                     let corrected = correctScanSelection(scanReview.scanState, box, objectIndex);
                     if (scanReview.lookup) {
                       const saved = updateLookupVisualSelection(scanReview.lookup.id, box, objectIndex, scanReview.scanState);
@@ -1555,7 +1625,7 @@ export default function Scanner() {
               <PhotoReviewPanel scan={scanReview.scanState} onSelectPhoto={(id) => {
                 setSelectedPhotoId(id);
                 handleFocusObject(null);
-                setPhotoReviewViewRequest((request) => request + 1);
+                bumpPhotoReviewViewRequest();
               }} />
             </div>
           </div>
@@ -1578,7 +1648,7 @@ export default function Scanner() {
         }}
         type="file"
       />
-      {!showPhotoDraft && !isAnalyzing ? <div className="fixed bottom-24 left-3 z-[65] flex gap-2">{photoDraft ? <button type="button" onClick={() => { setPhotoDraftKind("upload"); setShowPhotoDraft(true); }} className="rounded-xl bg-white px-4 py-3 text-sm font-semibold text-slate-950">Resume {photoDraft.length}-photo draft</button> : null}{captureDraft ? <button type="button" onClick={() => { setPhotoDraftKind("capture"); setShowPhotoDraft(true); }} className="rounded-xl bg-white px-4 py-3 text-sm font-semibold text-slate-950">Resume captured photo</button> : null}</div> : null}
+      {!showPhotoDraft && !isAnalyzing && !scanReview ? <div className="fixed bottom-24 left-3 z-[65] flex gap-2">{photoDraft ? <button type="button" onClick={() => { setPhotoDraftKind("upload"); setShowPhotoDraft(true); }} className="rounded-xl bg-white px-4 py-3 text-sm font-semibold text-slate-950 shadow-[0_10px_28px_rgba(2,6,23,0.45)]">Resume {photoDraft.length}-photo draft</button> : null}{captureDraft ? <button type="button" onClick={() => { setPhotoDraftKind("capture"); setShowPhotoDraft(true); }} className="rounded-xl bg-white px-4 py-3 text-sm font-semibold text-slate-950 shadow-[0_10px_28px_rgba(2,6,23,0.45)]">Resume captured photo</button> : null}</div> : null}
       {activePhotoDraft && showPhotoDraft ? <PhotoGroupReview photos={activePhotoDraft}
         photoRelationship={activeDraftEnvelope?.photoRelationship} onRelationshipChange={(relationship) => void updatePhotoDraft(activePhotoDraft, relationship)}
         vehicleContext={hasPhotoDraftContext(activeDraftEnvelope) ? activeDraftEnvelope.vehicleContext : undefined}
@@ -1587,8 +1657,9 @@ export default function Scanner() {
         requestedEvidence={activeComparisonTarget?.version === 2 ? activeComparisonTarget.requestedEvidence : undefined}
         savedActionLabel={activeComparisonTarget && getLookup(activeComparisonTarget.lookupId) ? activeDraftEnvelope?.target ? "Finish comparison and component link" : "Finish dated comparison" : undefined}
         busy={photoDraftBusy || isAnalyzing} message={captureError ?? photoDraftMessage} onChange={(photos) => void updatePhotoDraft(photos)} onAdd={() => galleryInputRef.current?.click()} onAnalyze={() => void analyzePhotoDraft()} onClose={() => setShowPhotoDraft(false)} onDiscard={() => void updatePhotoDraft(null)} /> : null}
-      {cameraState !== "blocked" && !scanReview && !cropBoxEnabled ? (
-        <LensBottomBar
+      {cameraState !== "blocked" && !scanReview ? (
+        <ScannerControls
+          cropBoxEnabled={cropBoxEnabled}
           isAnalyzing={isAnalyzing}
           isShutterDisabled={cameraState !== "ready" || isAnalyzing}
           onShutter={() => void handleIdentify()}
@@ -1942,7 +2013,8 @@ function ScanResultCard({
   // Collapse hides only this card's body so the AR overlay behind it (outlines, labels, chips) and
   // the debug overlay — both rendered as siblings, not children — stay visible. onClose still tears
   // the whole review down; collapsing does not touch review state.
-  const [collapsed, setCollapsed] = useState(false);
+  const collapsed = useScannerStore((state) => state.isResultCardCollapsed);
+  const toggleCollapsed = useScannerStore((state) => state.toggleResultCardCollapsed);
 
   return (
     <section
@@ -1987,7 +2059,7 @@ function ScanResultCard({
               ? "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-extrabold text-white/80 transition-colors hover:text-white"
               : "grid size-8 place-items-center rounded-full text-white/50 transition-colors hover:text-white/80"}
             style={{ border: "1px solid rgba(255,255,255,0.10)", background: "rgba(255,255,255,0.05)" }}
-            onClick={() => setCollapsed((value) => !value)}
+            onClick={toggleCollapsed}
             type="button"
             aria-expanded={!collapsed}
             aria-label={collapsed ? "Show details" : "Hide details"}
@@ -2075,7 +2147,7 @@ function ScanResultCard({
         ) : result ? (
           <>
             <SceneCategoryList result={result} variant="scanner" />
-            <ResultDetailSections result={result} variant="scanner" compact={isCompact} />
+            <ScannerDetailSections result={result} compact={isCompact} />
           </>
         ) : null}
       </div>
@@ -2201,7 +2273,7 @@ function FocusedObjectCard({
             {summary ? <p className="mt-1 text-sm font-semibold leading-5 text-white/76">{getAnswerBody(result, summary)}</p> : null}
             <div className="mt-3">
               <SceneCategoryList result={result} variant="scanner" />
-              <ResultDetailSections result={result} variant="scanner" compact={prefs.compactCardsByDefault} />
+              <ScannerDetailSections result={result} compact={prefs.compactCardsByDefault} />
             </div>
             <button type="button" className="mt-3 min-h-11 rounded-lg bg-[var(--ds-accent)] px-3 font-bold text-white" onClick={onAsk}>Ask DeepSpec</button>
             {analysis.status === "done" && analysis.saveError ? <p role="alert" className="mt-2 text-sm">{analysis.saveError}</p> : null}
@@ -2569,97 +2641,4 @@ function getSimpleScanErrorMessage(error: unknown) {
 
 function clampNumber(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
-}
-
-function ScannerHUD({ isAnalyzing }: { isAnalyzing: boolean }) {
-  return (
-    <div className="scanner-hud" style={{ top: "max(52px, calc(env(safe-area-inset-top) + 52px))", left: 16 }}>
-      <span className="scanner-hud-dot" />
-      {isAnalyzing ? "READING" : "READY"}
-    </div>
-  );
-}
-
-function LensBottomBar({
-  isAnalyzing,
-  isShutterDisabled,
-  onFlip,
-  onGallery,
-  onShutter,
-}: {
-  isAnalyzing: boolean;
-  isShutterDisabled: boolean;
-  onFlip: () => void;
-  onGallery: () => void;
-  onShutter: () => void;
-}) {
-  return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 flex items-center justify-between px-8 pb-[max(28px,env(safe-area-inset-bottom))] pt-4">
-      <button
-        type="button"
-        aria-label="Open gallery"
-        onClick={onGallery}
-        disabled={isAnalyzing}
-        className="grid size-12 place-items-center rounded-2xl text-white disabled:opacity-40"
-        style={{
-          background: "rgba(7,16,30,0.62)",
-          border: "1px solid rgba(255,255,255,0.16)",
-          backdropFilter: "blur(16px)",
-        }}
-      >
-        <span className="sr-only">Upload photo</span>
-        <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden>
-          <rect x="2" y="5" width="18" height="14" rx="2.5" stroke="currentColor" strokeWidth="1.7" />
-          <circle cx="7.5" cy="10.5" r="1.5" fill="currentColor" />
-          <path d="M2 15l4-4 3 3 4-5 7 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M7 5V3.5A1.5 1.5 0 018.5 2h5A1.5 1.5 0 0115 3.5V5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-      </button>
-
-      <div className="flex items-center justify-center" style={{ width: 86, height: 86 }}>
-        <div className="flex items-center justify-center rounded-full" style={{ width: 86, height: 86, background: "rgba(94,147,166,0.06)", border: "1px solid rgba(94,147,166,0.22)" }}>
-          <button
-            type="button"
-            aria-label="Scan now"
-            onClick={onShutter}
-            disabled={isShutterDisabled}
-            className="grid place-items-center rounded-full disabled:opacity-40"
-            style={{
-              width: 68,
-              height: 68,
-              border: "1px solid rgba(94, 147, 166, 0.60)",
-              background: "rgba(94, 147, 166, 0.08)",
-              color: "#86B2C0",
-              boxShadow: "0 0 18px rgba(94,147,166,0.30)",
-              animation: "ds-btn-pulse 2.4s ease-in-out infinite",
-            }}
-          >
-            <svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden>
-              <circle cx="13" cy="13" r="5" fill="currentColor" opacity="0.90" />
-              <circle cx="13" cy="13" r="10" stroke="currentColor" strokeWidth="1.8" opacity="0.45" />
-              <path d="M9 3.5C9 3.5 10.8 2 13 2s4 1.5 4 1.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity="0.6" />
-            </svg>
-          </button>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        aria-label="Switch camera"
-        onClick={onFlip}
-        disabled={isAnalyzing}
-        className="grid size-12 place-items-center rounded-full text-white disabled:opacity-40"
-        style={{
-          background: "rgba(7,16,30,0.62)",
-          border: "1px solid rgba(255,255,255,0.16)",
-          backdropFilter: "blur(16px)",
-        }}
-      >
-        <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden>
-          <path d="M7 4H15M15 4L12 1M15 4L12 7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M15 18H7M7 18L10 21M7 18L10 15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
-    </div>
-  );
 }

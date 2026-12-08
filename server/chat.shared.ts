@@ -28,12 +28,18 @@ export type ChatResponse =
     };
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions";
 const GROQ_CHAT_MODEL = "qwen/qwen3.8-27b";
+const DEFAULT_GROQ_CHAT_FALLBACK_VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct";
 const GROQ_TEXT_CHAT_MODEL = "openai/gpt-oss-20b";
+const DEFAULT_HF_CHAT_VISION_MODEL = "Qwen/Qwen2.5-VL-7B-Instruct";
+const DEFAULT_HF_ROUTER_CHAT_COMPLETIONS_URL = "https://router.huggingface.co/v1/chat/completions";
+const ALLOWED_HF_CHAT_HOSTS = new Set(["openrouter.ai", "router.huggingface.co"]);
 const SAVED_EVIDENCE_ONLY = "This reply uses your saved scan notes. Live photo review was unavailable.";
 const LEGACY_FALLBACK_MODELS = ["gemini-2.5-flash-lite"];
 const RETRYABLE_PROVIDER_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const BLOCKED_FINISH_REASONS = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION"]);
+type PrimaryChatProvider = "gemini" | "groq";
 type SavedIdentityScope = "first_photo" | "unrecorded" | "none";
 type ChatRequest = { userMessage: string; currentQuestion?: string; savedSafetyCritical: boolean; photos: InspectionPhoto[]; photoRelationship: PhotoRelationship; selectedPart?: SelectedPartReference; savedIdentityScope: SavedIdentityScope; photoReview?: PhotoReview; conditionCoverage: ReturnType<typeof buildConditionCoverage>; research: boolean; sourceUrls: string[]; vehicleContext?: VehicleContext };
 
@@ -63,25 +69,65 @@ export async function createChatResponse(body: unknown, env: Record<string, stri
     return { status: 200, body: { message: SAFETY_CHAT_ACTION } };
   }
 
-  const apiKey = env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    const groqKey = env.GROQ_API_KEY?.trim();
-    if (!groqKey) return errorResponse(503, "not_configured", "Follow-up chat is currently unavailable.");
-    if (parsed.research) {
-      return errorResponse(503, "research_unavailable", "Web research is currently unavailable. You can still ask about your saved scan in Chat.");
-    }
-    return createGroqChatResponse(parsed, groqKey);
+  const geminiKey = env.GEMINI_API_KEY?.trim() || "";
+  const groqKey = env.GROQ_API_KEY?.trim() || "";
+  if (!geminiKey && !groqKey) {
+    return errorResponse(503, "not_configured", "Follow-up chat is currently unavailable.");
+  }
+  if (parsed.research && !geminiKey) {
+    return errorResponse(503, "research_unavailable", "Web research is currently unavailable. You can still ask about your saved scan in Chat.");
   }
 
-  const models = getChatModels(env);
   // Leave room for auth and HTTP overhead before the 30s/60s browser limits.
   const deadline = Date.now() + (parsed.research ? 50_000 : 25_000);
+  const explicitPrimary = getExplicitPrimaryProvider(env);
+  const tryGroqFirst = !parsed.research && Boolean(groqKey) && (explicitPrimary === "groq" || !geminiKey);
+
+  if (tryGroqFirst) {
+    const groqResponse = await createGroqChatResponse(parsed, groqKey, env, deadline);
+    if (groqResponse.status === 200 || getChatErrorCode(groqResponse) === "response_blocked" || !geminiKey) {
+      return groqResponse;
+    }
+    if (Date.now() >= deadline) {
+      return chatTimeoutError();
+    }
+    const geminiFallback = await createGeminiChatResponse(parsed, geminiKey, env, deadline, false);
+    if (geminiFallback.status === 200 || getChatErrorCode(geminiFallback) === "response_blocked") {
+      return geminiFallback;
+    }
+    return groqResponse.status === 400 ? geminiFallback : groqResponse;
+  }
+
+  const canFailOverToGroq = !parsed.research && Boolean(groqKey) && parsed.photos.length <= 3;
+  const geminiResponse = await createGeminiChatResponse(parsed, geminiKey, env, deadline, canFailOverToGroq);
+  if (geminiResponse.status === 200 || getChatErrorCode(geminiResponse) === "response_blocked" || !canFailOverToGroq) {
+    return geminiResponse;
+  }
+  if (Date.now() >= deadline) {
+    return chatTimeoutError();
+  }
+  const groqFallback = await createGroqChatResponse(parsed, groqKey, env, deadline);
+  if (groqFallback.status === 200 || getChatErrorCode(groqFallback) === "response_blocked") {
+    return groqFallback;
+  }
+  return geminiResponse;
+}
+
+async function createGeminiChatResponse(
+  parsed: ChatRequest,
+  apiKey: string,
+  env: Record<string, string | undefined>,
+  deadline: number,
+  hasProviderFallback: boolean,
+): Promise<ChatResponse> {
+  const models = getChatModels(env);
   let rateLimited = false;
   let lastRetryableError: ChatResponse | null = null;
 
   for (let index = 0; index < models.length; index += 1) {
     const model = models[index];
-    const hasFallback = index < models.length - 1;
+    const hasModelFallback = index < models.length - 1;
+    const hasFallback = hasModelFallback || hasProviderFallback;
     const startedAt = Date.now();
     const timeoutMs = Math.min(parsed.research ? 25_000 : 20_000, deadline - startedAt);
     if (timeoutMs <= 0) {
@@ -97,7 +143,7 @@ export async function createChatResponse(body: unknown, env: Record<string, stri
         : errorResponse(502, "network", "Deep Spec could not reach Gemini.");
       lastRetryableError = networkError;
       logChatAttempt(model, startedAt, networkError, hasFallback);
-      if (hasFallback) continue;
+      if (hasModelFallback) continue;
       return networkError;
     }
     const { response, responseBody } = attempt;
@@ -107,15 +153,15 @@ export async function createChatResponse(body: unknown, env: Record<string, stri
       const retryError = errorResponse(429, "rate_limited", "AI chat is currently limited by provider quota or traffic. Try again later.");
       lastRetryableError = retryError;
       logChatAttempt(model, startedAt, retryError, hasFallback);
-      if (hasFallback) continue;
+      if (hasModelFallback) continue;
       return retryError;
     }
 
     if (!response.ok) {
       const providerError = errorResponse(502, "provider_error", "The AI provider could not complete this request. Try again later.");
-      const canFallback = hasFallback && RETRYABLE_PROVIDER_STATUSES.has(response.status);
-      logChatAttempt(model, startedAt, providerError, canFallback, response.status);
-      if (canFallback) {
+      const canModelFallback = hasModelFallback && (RETRYABLE_PROVIDER_STATUSES.has(response.status) || response.status === 404);
+      logChatAttempt(model, startedAt, providerError, canModelFallback || hasProviderFallback, response.status);
+      if (canModelFallback) {
         lastRetryableError = providerError;
         continue;
       }
@@ -137,7 +183,7 @@ export async function createChatResponse(body: unknown, env: Record<string, stri
       const invalidResponse = errorResponse(502, "invalid_response", "Gemini did not return a usable chat answer.");
       lastRetryableError = invalidResponse;
       logChatAttempt(model, startedAt, invalidResponse, hasFallback);
-      if (hasFallback) continue;
+      if (hasModelFallback) continue;
       return invalidResponse;
     }
     // Only a completed answer that fits saved history may become customer advice.
@@ -145,7 +191,7 @@ export async function createChatResponse(body: unknown, env: Record<string, stri
       const incomplete = errorResponse(502, "incomplete_response", "The AI reply was incomplete. It was not saved as advice. Try asking a shorter, more specific question.");
       lastRetryableError = incomplete;
       logChatAttempt(model, startedAt, incomplete, hasFallback);
-      if (hasFallback) continue;
+      if (hasModelFallback) continue;
       return incomplete;
     }
 
@@ -168,6 +214,15 @@ export async function createChatResponse(body: unknown, env: Record<string, stri
   return rateLimited
     ? errorResponse(429, "rate_limited", "AI chat is currently limited by provider quota or traffic. Try again later.")
     : lastRetryableError ?? errorResponse(502, "provider_error", "The AI provider rejected this request.");
+}
+
+function getExplicitPrimaryProvider(env: Record<string, string | undefined>): PrimaryChatProvider | null {
+  const configured = env.DEEPSPEC_PRIMARY_PROVIDER?.trim().toLowerCase();
+  return configured === "gemini" || configured === "groq" ? configured : null;
+}
+
+function getChatErrorCode(response: ChatResponse) {
+  return "error" in response.body ? response.body.error.code : null;
 }
 
 export function isChatEnabled(env: Record<string, string | undefined>) {
@@ -223,48 +278,223 @@ function chatEvidencePrompt(request: ChatRequest, researchContext = "") {
   ].filter(Boolean).join("\n\n");
 }
 
-async function createGroqChatResponse(request: ChatRequest, apiKey: string): Promise<ChatResponse> {
+type OpenAiChatAttempt = {
+  endpoint: string;
+  apiKey: string;
+  model: string;
+  savedEvidenceOnly: boolean;
+  provider: "groq" | "huggingface";
+};
+
+function supportsGroqReasoningParams(model: string) {
+  return /^(?:qwen\/qwen3|openai\/gpt-oss)/i.test(model);
+}
+
+function isAllowedHfChatEndpoint(endpoint: string) {
+  try {
+    const url = new URL(endpoint);
+    return url.protocol === "https:"
+      && url.port === ""
+      && url.username === ""
+      && url.password === ""
+      && ALLOWED_HF_CHAT_HOSTS.has(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function getHfChatVisionBackend(env: Record<string, string | undefined>): { endpoint: string; token: string; model: string } | null {
+  const token = env.HF_TOKEN?.trim();
+  if (!token) {
+    return null;
+  }
+
+  const rawEndpoint = env.HF_CHAT_ENDPOINT_URL?.trim() || env.HF_IDENTIFY_ENDPOINT_URL?.trim();
+  const endpoint = !rawEndpoint
+    ? DEFAULT_HF_ROUTER_CHAT_COMPLETIONS_URL
+    : rawEndpoint.endsWith("/chat/completions")
+      ? rawEndpoint
+      : `${rawEndpoint.replace(/\/$/, "")}/v1/chat/completions`;
+  if (!isAllowedHfChatEndpoint(endpoint)) {
+    return null;
+  }
+
+  const baseModel = env.HF_CHAT_VISION_MODEL?.trim() || env.HF_IDENTIFY_MODEL?.trim() || DEFAULT_HF_CHAT_VISION_MODEL;
+  const routingProvider = env.HF_IDENTIFY_PROVIDER?.trim();
+  const isHfRouter = new URL(endpoint).origin === "https://router.huggingface.co";
+  const model = routingProvider && isHfRouter && baseModel.lastIndexOf(":") <= baseModel.lastIndexOf("/")
+    ? `${baseModel}:${routingProvider}`
+    : baseModel;
+  return { endpoint, token, model };
+}
+
+async function createGroqChatResponse(
+  request: ChatRequest,
+  apiKey: string,
+  env: Record<string, string | undefined>,
+  deadline: number,
+): Promise<ChatResponse> {
   if (request.photos.length > 3) {
     return errorResponse(400, "too_many_photos", "Choose up to three photos for this chat question.");
   }
 
-  const signal = AbortSignal.timeout(20_000);
-  try {
-    let response = await fetchGroqChat(GROQ_CHAT_MODEL, request, apiKey, signal);
-    const useSavedEvidence = response.status === 429;
-    if (useSavedEvidence) {
-      response = await fetchGroqChat(GROQ_TEXT_CHAT_MODEL, request, apiKey, signal);
+  const remainingMs = Math.min(20_000, deadline - Date.now());
+  if (remainingMs <= 0) {
+    return chatTimeoutError();
+  }
+  const signal = AbortSignal.timeout(remainingMs);
+  const hasPhotos = request.photos.length > 0;
+  const fallbackVisionModel = env.GROQ_CHAT_FALLBACK_VISION_MODEL?.trim() || DEFAULT_GROQ_CHAT_FALLBACK_VISION_MODEL;
+  const hfVision = hasPhotos ? getHfChatVisionBackend(env) : null;
+
+  const attempts: OpenAiChatAttempt[] = [
+    {
+      endpoint: GROQ_CHAT_COMPLETIONS_URL,
+      apiKey,
+      model: GROQ_CHAT_MODEL,
+      savedEvidenceOnly: false,
+      provider: "groq",
+    },
+  ];
+  if (hasPhotos && fallbackVisionModel && fallbackVisionModel !== GROQ_CHAT_MODEL) {
+    attempts.push({
+      endpoint: GROQ_CHAT_COMPLETIONS_URL,
+      apiKey,
+      model: fallbackVisionModel,
+      savedEvidenceOnly: false,
+      provider: "groq",
+    });
+  }
+  if (hfVision) {
+    attempts.push({
+      endpoint: hfVision.endpoint,
+      apiKey: hfVision.token,
+      model: hfVision.model,
+      savedEvidenceOnly: false,
+      provider: "huggingface",
+    });
+  }
+  attempts.push({
+    endpoint: GROQ_CHAT_COMPLETIONS_URL,
+    apiKey,
+    model: GROQ_TEXT_CHAT_MODEL,
+    savedEvidenceOnly: true,
+    provider: "groq",
+  });
+
+  let rateLimited = false;
+  let lastError: ChatResponse | null = null;
+
+  for (let index = 0; index < attempts.length; index += 1) {
+    if (signal.aborted) {
+      return chatTimeoutError();
     }
-    if (response.status === 429) {
-      return errorResponse(429, "rate_limited", "AI chat is currently limited by provider quota or traffic. Try again later.");
-    }
-    if (!response.ok) {
-      return errorResponse(502, "provider_error", "The AI provider could not complete this request. Try again later.");
+    const attempt = attempts[index];
+    const isPrimary = index === 0;
+    const hasFallback = index < attempts.length - 1;
+    const startedAt = Date.now();
+    let response: Response;
+    try {
+      response = await fetchOpenAiChat(attempt, request, signal);
+    } catch {
+      const networkError = signal.aborted
+        ? chatTimeoutError()
+        : errorResponse(502, "network", "DeepSpec could not reach the AI provider.");
+      logChatAttempt(attempt.model, startedAt, networkError, hasFallback && !signal.aborted);
+      if (signal.aborted) {
+        return networkError;
+      }
+      lastError = networkError;
+      if (hasFallback) continue;
+      return networkError;
     }
 
-    const body: unknown = await response.json().catch(() => null);
-    const choice = isRecord(body) && Array.isArray(body.choices) ? body.choices[0] : null;
-    if (isRecord(choice) && choice.finish_reason === "content_filter") {
-      return errorResponse(422, "response_blocked", "The AI provider declined this request. No answer was saved. Try a different question.");
+    if (response.status === 429) {
+      rateLimited = true;
+      const retryError = errorResponse(429, "rate_limited", "AI chat is currently limited by provider quota or traffic. Try again later.");
+      logChatAttempt(attempt.model, startedAt, retryError, hasFallback, response.status);
+      lastError = retryError;
+      if (hasFallback) continue;
+      return retryError;
     }
-    if (!isRecord(choice) || choice.finish_reason !== "stop") {
-      return errorResponse(502, "incomplete_response", "The AI reply was incomplete. Try asking a shorter, more specific question.");
+
+    if (!response.ok) {
+      const providerError = errorResponse(502, "provider_error", "The AI provider could not complete this request. Try again later.");
+      const canFallback = hasFallback && (
+        RETRYABLE_PROVIDER_STATUSES.has(response.status)
+        || response.status === 404
+        || (!isPrimary && !attempt.savedEvidenceOnly)
+      );
+      logChatAttempt(attempt.model, startedAt, providerError, canFallback, response.status);
+      lastError = providerError;
+      if (canFallback) continue;
+      return providerError;
     }
-    const content = isRecord(choice.message) ? choice.message.content : null;
-    const message = cleanChatMessage(typeof content === "string" ? content : null);
-    if (!message || message.length > 6000) {
-      return errorResponse(502, "invalid_response", "The AI provider did not return a usable chat answer.");
+
+    let body: unknown = null;
+    try {
+      body = await response.json();
+    } catch {
+      if (signal.aborted) {
+        return chatTimeoutError();
+      }
     }
-    const grounded = guardSelectedPartIdentifierAnswer(message, request);
-    const reply = useSavedEvidence ? `${SAVED_EVIDENCE_ONLY}\n\n${grounded}` : grounded;
-    return { status: 200, body: { message: reply } };
-  } catch {
-    return signal.aborted ? chatTimeoutError() : errorResponse(502, "network", "DeepSpec could not reach the AI provider.");
+    const parsedResponse = parseOpenAiChatResponse(body, request, attempt.savedEvidenceOnly);
+    if (parsedResponse.status === 200 || getChatErrorCode(parsedResponse) === "response_blocked") {
+      if (parsedResponse.status === 200) {
+        console.info("[DeepSpec Chat]", {
+          provider: attempt.provider,
+          model: attempt.model,
+          latencyMs: Date.now() - startedAt,
+          success: true,
+          savedEvidenceOnly: attempt.savedEvidenceOnly && hasPhotos,
+        });
+      } else {
+        logChatAttempt(attempt.model, startedAt, parsedResponse, false);
+      }
+      return parsedResponse;
+    }
+
+    logChatAttempt(attempt.model, startedAt, parsedResponse, hasFallback);
+    lastError = parsedResponse;
+    if (hasFallback) continue;
+    return parsedResponse;
   }
+
+  return rateLimited
+    ? errorResponse(429, "rate_limited", "AI chat is currently limited by provider quota or traffic. Try again later.")
+    : lastError ?? errorResponse(502, "provider_error", "The AI provider could not complete this request. Try again later.");
 }
 
-function fetchGroqChat(model: string, request: ChatRequest, apiKey: string, signal: AbortSignal) {
-  const savedEvidenceOnly = model === GROQ_TEXT_CHAT_MODEL;
+function parseOpenAiChatResponse(
+  body: unknown,
+  request: ChatRequest,
+  savedEvidenceOnly: boolean,
+): ChatResponse {
+  const choice = isRecord(body) && Array.isArray(body.choices) ? body.choices[0] : null;
+  if (isRecord(choice) && choice.finish_reason === "content_filter") {
+    return errorResponse(422, "response_blocked", "The AI provider declined this request. No answer was saved. Try a different question.");
+  }
+  if (!isRecord(choice) || choice.finish_reason !== "stop") {
+    return errorResponse(502, "incomplete_response", "The AI reply was incomplete. Try asking a shorter, more specific question.");
+  }
+  const content = isRecord(choice.message) ? choice.message.content : null;
+  const text = typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content.map((item) => isRecord(item) && typeof item.text === "string" ? item.text : "").join("")
+      : null;
+  const message = cleanChatMessage(text);
+  if (!message || message.length > 6000) {
+    return errorResponse(502, "invalid_response", "The AI provider did not return a usable chat answer.");
+  }
+  const grounded = guardSelectedPartIdentifierAnswer(message, request);
+  const reply = savedEvidenceOnly && request.photos.length > 0 ? `${SAVED_EVIDENCE_ONLY}\n\n${grounded}` : grounded;
+  return { status: 200, body: { message: reply } };
+}
+
+function fetchOpenAiChat(attempt: OpenAiChatAttempt, request: ChatRequest, signal: AbortSignal) {
+  const { endpoint, apiKey, model, savedEvidenceOnly, provider } = attempt;
   const content = savedEvidenceOnly
     ? chatEvidencePrompt({ ...request, photos: [] })
     : [
@@ -274,25 +504,29 @@ function fetchGroqChat(model: string, request: ChatRequest, apiKey: string, sign
         { type: "image_url", image_url: { url: `data:${photo.mimeType};base64,${photo.base64}` } },
       ]),
     ];
-  return fetch("https://api.groq.com/openai/v1/chat/completions", {
+  const payload = {
+    model,
+    messages: [
+      {
+        role: "system",
+        content: savedEvidenceOnly
+          ? `${FOLLOWUP_PROMPT}\nOnly the saved text evidence is available. Never claim to have inspected a photo. If that evidence cannot answer the question, explain the gap and ask for the smallest helpful detail.`
+          : FOLLOWUP_PROMPT,
+      },
+      { role: "user", content },
+    ],
+    ...(provider === "groq"
+      ? {
+        ...(supportsGroqReasoningParams(model) ? { reasoning_effort: "low", include_reasoning: false } : {}),
+        max_completion_tokens: savedEvidenceOnly ? 900 : 1800,
+      }
+      : { max_tokens: 1800 }),
+  };
+  return fetch(endpoint, {
     method: "POST",
     signal,
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model,
-      messages: [
-        {
-          role: "system",
-          content: savedEvidenceOnly
-            ? `${FOLLOWUP_PROMPT}\nOnly the saved text evidence is available. Never claim to have inspected a photo. If that evidence cannot answer the question, explain the gap and ask for the smallest helpful detail.`
-            : FOLLOWUP_PROMPT,
-        },
-        { role: "user", content },
-      ],
-      reasoning_effort: "low",
-      include_reasoning: false,
-      max_completion_tokens: savedEvidenceOnly ? 900 : 1800,
-    }),
+    body: JSON.stringify(payload),
   });
 }
 

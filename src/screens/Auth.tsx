@@ -374,34 +374,43 @@ export default function Auth() {
   }
 
   return (
-    <main className="ds-auth-page min-h-dvh px-4 pb-8 pt-[max(20px,env(safe-area-inset-top))] text-white">
-      <section className="ds-auth-layout">
-        <div className="ds-auth-story">
+    <main className="ds-auth-page flex min-h-dvh items-center justify-center px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-[max(12px,env(safe-area-inset-top))] text-white sm:py-4">
+      <section className="ds-auth-layout w-full" style={{ minHeight: "auto", gap: "48px" }}>
+        <div className="ds-auth-story" style={{ minHeight: "620px" }}>
           <img src="/brand/auth-workshop.webp" alt="Car parts arranged on a mechanic’s workbench" width="1254" height="1254" className="ds-auth-art" />
-          <div className="ds-auth-story-copy">
-            <p className="ds-auth-eyebrow">FROM CAMERA TO CONTEXT</p>
-            <h2>A closer look.<br />A clearer starting point.</h2>
-            <p>Identify a part, keep the useful details, and bring a better question to the workshop.</p>
+          <div
+            aria-hidden="true"
+            data-testid="auth-hero-scrim"
+            className="pointer-events-none absolute inset-0 z-[1]"
+            style={{
+              background:
+                "radial-gradient(ellipse 92% 58% at 24% 18%, rgba(7,15,24,0.90) 0%, rgba(11,21,32,0.56) 54%, rgba(11,21,32,0) 100%), linear-gradient(180deg, rgba(11,21,32,0.94) 0%, rgba(11,21,32,0.74) 38%, rgba(11,21,32,0.20) 68%, rgba(11,21,32,0.88) 100%)",
+            }}
+          />
+          <div className="ds-auth-story-copy relative z-[2]" style={{ paddingTop: "32px" }}>
+            <p className="ds-auth-eyebrow text-[#c7d9e8]">FROM CAMERA TO CONTEXT</p>
+            <h2 className="text-white" style={{ textShadow: "0 2px 20px rgba(4,10,18,0.62)" }}>A closer look.<br />A clearer starting point.</h2>
+            <p className="text-[#d6e4ef]" style={{ textShadow: "0 1px 12px rgba(4,10,18,0.55)" }}>Identify a part, keep the useful details, and bring a better question to the workshop.</p>
           </div>
-          <p className="ds-auth-art-caption">DeepSpec. From the car park to the workshop.</p>
+          <p className="ds-auth-art-caption z-[2]">DeepSpec. From the car park to the workshop.</p>
         </div>
 
-        <section className="ds-auth-card mx-auto flex w-full max-w-[540px] flex-col p-5 sm:p-8">
-          <div className="flex items-center justify-between gap-4">
-            <BrandLockup size="lg" />
+        <section className="ds-auth-card mx-auto flex w-full max-w-[480px] flex-col p-4 sm:px-7 sm:py-6">
+          <div className="flex items-center justify-between gap-3">
+            <BrandLockup size="md" />
             <span className={supabaseConfigured ? "ds-auth-workspace" : "ds-auth-unavailable"}>
               {supabaseConfigured ? "Account workspace" : "Sign-in unavailable"}
             </span>
           </div>
 
-          <div className="mt-9">
-            <h1 className="ds-auth-title">{passwordMode === "signup" ? "Create your DeepSpec account" : "Sign in to DeepSpec"}</h1>
-            <p className="ds-auth-intro">{passwordMode === "signup" ? "Keep your scans, saved details, and conversations together." : "Open your scans, saved details, and conversations."}</p>
-            <a className="ds-demo-entry" href="/intro/index.html">Back to intro</a>
+          <div className="mt-3 sm:mt-4">
+            <h1 className="ds-auth-title !text-[25px] !leading-[1.12] sm:!text-[30px]">{passwordMode === "signup" ? "Create your DeepSpec account" : "Sign in to DeepSpec"}</h1>
+            <p className="ds-auth-intro !mt-1.5 !text-[13px] !leading-[1.45] sm:!text-[14px]">{passwordMode === "signup" ? "Keep your scans, saved details, and conversations together." : "Open your scans, saved details, and conversations."}</p>
+            <a className="ds-demo-entry !mt-1 !min-h-8 !py-1 !text-xs" href="/intro/index.html">Back to intro</a>
           </div>
 
-          <div className="mt-8 space-y-3">
-            {pendingSignOut ? <button type="button" disabled={isBusy} onClick={() => void retrySignOut()} className="h-12 w-full rounded-[8px] border border-white/20 px-4 text-sm font-bold">Retry sign out</button> : null}
+          <div className="mt-4 space-y-2.5">
+            {pendingSignOut ? <button type="button" disabled={isBusy} onClick={() => void retrySignOut()} className="h-11 w-full rounded-[10px] border border-white/20 px-4 text-sm font-bold">Retry sign out</button> : null}
             {googleAuthEnabled ? (
               <OAuthButton
                 brand="G"
@@ -425,22 +434,22 @@ export default function Auth() {
             ) : null}
 
             {oauthEnabled ? (
-              <div className="flex items-center py-3">
+              <div className="flex items-center py-1.5">
                 <div className="h-px flex-1 bg-white/12" />
-                <span className="mx-4 text-xs font-medium uppercase tracking-[0.14em] text-white/45">Or use email</span>
+                <span className="mx-3 text-[11px] font-medium uppercase tracking-[0.14em] text-white/45">Or use email</span>
                 <div className="h-px flex-1 bg-white/12" />
               </div>
             ) : null}
 
-            <form className="space-y-4" onSubmit={handleSubmit}>
-              <fieldset disabled={isBusy} className="space-y-4">
+            <form className="space-y-3" onSubmit={handleSubmit}>
+              <fieldset disabled={isBusy} className="space-y-3">
               {!supabaseConfigured ? (
-                <div className="rounded-[8px] border border-amber-300/30 bg-amber-500/10 px-4 py-3 text-sm font-semibold leading-6 text-amber-100">
+                <div className="rounded-[8px] border border-amber-300/30 bg-amber-500/10 px-3.5 py-2.5 text-xs font-semibold leading-5 text-amber-100 sm:text-sm">
                   Supabase auth is not configured for this build.
                 </div>
               ) : null}
 
-              <div className="grid grid-cols-2 gap-1 rounded-[8px] bg-white/10 p-1" role="tablist" aria-label="Sign in method">
+              <div className="grid grid-cols-2 gap-1 rounded-[10px] bg-white/10 p-1" role="tablist" aria-label="Sign in method">
                 <button
                   id="auth-link-tab"
                   type="button"
@@ -450,7 +459,7 @@ export default function Auth() {
                   onClick={() => switchAuthMode("link")}
                   onKeyDown={handleAuthModeKeyDown}
                   tabIndex={authMode === "link" ? 0 : -1}
-                  className={authMode === "link" ? "h-11 rounded-[7px] bg-white text-sm font-medium text-[var(--ds-logo-ink)] shadow-sm" : "h-11 rounded-[7px] text-sm font-medium text-white/62"}
+                  className={authMode === "link" ? "h-9 rounded-[7px] bg-white text-sm font-medium text-[var(--ds-logo-ink)] shadow-sm sm:h-10" : "h-9 rounded-[7px] text-sm font-medium text-white/62 sm:h-10"}
                 >
                   Email link
                 </button>
@@ -463,17 +472,17 @@ export default function Auth() {
                   onClick={() => switchAuthMode("password")}
                   onKeyDown={handleAuthModeKeyDown}
                   tabIndex={authMode === "password" ? 0 : -1}
-                  className={authMode === "password" ? "h-11 rounded-[7px] bg-white text-sm font-medium text-[var(--ds-logo-ink)] shadow-sm" : "h-11 rounded-[7px] text-sm font-medium text-white/62"}
+                  className={authMode === "password" ? "h-9 rounded-[7px] bg-white text-sm font-medium text-[var(--ds-logo-ink)] shadow-sm sm:h-10" : "h-9 rounded-[7px] text-sm font-medium text-white/62 sm:h-10"}
                 >
                   Account
                 </button>
               </div>
 
-              <div id="auth-method-panel" role="tabpanel" aria-labelledby={`auth-${authMode}-tab`} className="space-y-4">
+              <div id="auth-method-panel" role="tabpanel" aria-labelledby={`auth-${authMode}-tab`} className="space-y-2.5">
               <label className="block">
-                <span className="mb-2 block text-sm font-medium text-white/84">Email address</span>
+                <span className="mb-1 block text-xs font-medium text-white/84 sm:text-sm">Email address</span>
                 <input
-                  className="h-14 w-full rounded-[8px] border border-white/12 bg-white/10 px-4 text-base font-semibold text-white shadow-sm outline-none placeholder:text-white/38 focus:border-[var(--ds-accent)] focus:ring-4 focus:ring-[var(--ds-accent-soft)] disabled:bg-white/5 disabled:text-white/64"
+                  className="h-11 w-full rounded-[10px] border border-white/12 bg-white/10 px-3.5 text-base font-semibold text-white shadow-sm outline-none placeholder:text-white/38 focus:border-[var(--ds-accent)] focus:ring-4 focus:ring-[var(--ds-accent-soft)] disabled:bg-white/5 disabled:text-white/64"
                   autoCapitalize="none"
                   autoComplete="email"
                   disabled={(authMode === "link" && step !== "email") || isSubmitting}
@@ -492,9 +501,9 @@ export default function Auth() {
               {authMode === "password" ? (
                 <>
                   <label className="block">
-                    <span className="mb-2 block text-sm font-medium text-white/84">Password</span>
+                    <span className="mb-1 block text-xs font-medium text-white/84 sm:text-sm">Password</span>
                     <input
-                      className="h-14 w-full rounded-[8px] border border-white/12 bg-white/10 px-4 text-base font-semibold text-white shadow-sm outline-none placeholder:text-white/38 focus:border-[var(--ds-accent)] focus:ring-4 focus:ring-[var(--ds-accent-soft)]"
+                      className="h-11 w-full rounded-[10px] border border-white/12 bg-white/10 px-3.5 text-base font-semibold text-white shadow-sm outline-none placeholder:text-white/38 focus:border-[var(--ds-accent)] focus:ring-4 focus:ring-[var(--ds-accent-soft)]"
                       autoComplete={passwordMode === "signup" ? "new-password" : "current-password"}
                       disabled={isSubmitting}
                       minLength={passwordMode === "signup" ? 8 : undefined}
@@ -511,10 +520,10 @@ export default function Auth() {
 
               {authMode === "link" && step === "code" ? (
                 <label className="block">
-                  <span className="mb-2 block text-sm font-medium text-white/84">Verification code</span>
+                  <span className="mb-1 block text-xs font-medium text-white/84 sm:text-sm">Verification code</span>
                   <input
                     ref={codeInputRef}
-                    className="h-14 w-full rounded-[8px] border border-white/12 bg-white/10 px-4 text-center text-xl font-medium tracking-[0.4em] text-white shadow-sm outline-none placeholder:text-white/38 placeholder:tracking-normal focus:border-[var(--ds-accent)] focus:ring-4 focus:ring-[var(--ds-accent-soft)]"
+                    className="h-11 w-full rounded-[10px] border border-white/12 bg-white/10 px-3.5 text-center text-xl font-medium tracking-[0.4em] text-white shadow-sm outline-none placeholder:text-white/38 placeholder:tracking-normal focus:border-[var(--ds-accent)] focus:ring-4 focus:ring-[var(--ds-accent-soft)]"
                     autoComplete="one-time-code"
                     enterKeyHint="done"
                     inputMode="numeric"
@@ -533,19 +542,19 @@ export default function Auth() {
               </div>
 
               {visibleNotice ? (
-                <p role="status" className="rounded-[8px] border border-sky-300/30 bg-sky-400/12 px-4 py-3 text-sm font-bold leading-6 text-sky-100">
+                <p role="status" className="rounded-[8px] border border-sky-300/30 bg-sky-400/12 px-3.5 py-2.5 text-xs font-bold leading-5 text-sky-100 sm:text-sm">
                   {visibleNotice}
                 </p>
               ) : null}
 
               {error ? (
-                <p className="rounded-[8px] border border-white/15 bg-white/8 px-4 py-3 text-sm font-bold leading-6 text-white/85" role="alert">
+                <p className="rounded-[8px] border border-white/15 bg-white/8 px-3.5 py-2.5 text-xs font-bold leading-5 text-white/85 sm:text-sm" role="alert">
                   {error}
                 </p>
               ) : null}
 
               <button
-                className="ds-auth-primary h-14 w-full px-4 text-base font-semibold disabled:pointer-events-none disabled:opacity-50"
+                className="ds-auth-primary h-11 w-full px-4 text-sm font-semibold disabled:pointer-events-none disabled:opacity-50 sm:h-12 sm:text-base"
                 disabled={
                   isBusy
                   || !canSubmit
@@ -563,40 +572,40 @@ export default function Auth() {
               aria-disabled={isBusy || undefined}
               tabIndex={isBusy ? -1 : undefined}
               onClick={(event) => { if (isBusy) event.preventDefault(); }}
-              className="inline-flex min-h-11 items-center self-start text-sm font-medium text-sky-100 underline decoration-white/30 underline-offset-4 aria-disabled:opacity-50"
+              className="inline-flex min-h-9 items-center self-start text-sm font-medium text-sky-100 underline decoration-white/30 underline-offset-4 aria-disabled:opacity-50"
             >
               {passwordMode === "signup" ? "I already have an account. Sign in" : "I don't have an account"}
             </Link>
             {supabaseConfigured ? (
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <button
                   type="button"
                   onClick={handleGuestSignIn}
                   disabled={isBusy}
-                  className="h-12 w-full rounded-[8px] border border-white/15 bg-white/5 px-4 text-sm font-semibold text-white active:bg-white/10 disabled:opacity-50"
+                  className="h-10 w-full rounded-[10px] border border-white/16 bg-white/5 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/10 active:bg-white/12 disabled:opacity-50 sm:h-11"
                 >
                   {isGuestLoading ? "Opening guest workspace…" : "Continue as guest"}
                 </button>
-                <p className="text-xs text-[var(--ds-fg-3)]">Guest scans stay with this browser session. An email account lets you return on another device.</p>
+                <p className="text-[11px] leading-[1.45] text-[var(--ds-fg-3)]">Guest scans stay with this browser session. An email account lets you return on another device.</p>
               </div>
             ) : null}
-            <p className="ds-auth-footnote">Review AI suggestions before relying on them. A photo cannot confirm that a part works.</p>
+            <p className="ds-auth-footnote !mt-2.5 !pt-2.5 !leading-[1.45]">Review AI suggestions before relying on them. A photo cannot confirm that a part works.</p>
 
             {authMode === "link" && step !== "email" ? (
-              <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     onClick={handleUseDifferentEmail}
                     disabled={isBusy}
-                    className="h-12 rounded-[8px] border border-white/12 bg-white/5 px-3 text-sm font-medium text-white shadow-sm active:bg-white/10"
+                    className="h-10 rounded-[10px] border border-white/12 bg-white/5 px-3 text-sm font-medium text-white shadow-sm active:bg-white/10"
                   >
                     Use another email
                   </button>
                   <button
                     type="button"
                     onClick={handleResendLink}
-                    className="h-12 rounded-[8px] border border-white/12 bg-white/5 px-3 text-sm font-medium text-white shadow-sm active:bg-white/10 disabled:pointer-events-none disabled:opacity-50"
+                    className="h-10 rounded-[10px] border border-white/12 bg-white/5 px-3 text-sm font-medium text-white shadow-sm active:bg-white/10 disabled:pointer-events-none disabled:opacity-50"
                     disabled={isBusy || resendCooldown > 0}
                   >
                     {resendCooldown > 0 ? `Send in ${resendCooldown}s` : "Send another link"}
@@ -640,7 +649,7 @@ function OAuthButton({
     <button
       type="button"
       onClick={onClick}
-      className="ds-auth-oauth grid h-14 w-full grid-cols-[44px_1fr_44px] items-center px-4 text-base font-semibold disabled:pointer-events-none disabled:opacity-50"
+      className="ds-auth-oauth grid h-11 w-full grid-cols-[40px_1fr_40px] items-center px-4 text-sm font-semibold disabled:pointer-events-none disabled:opacity-50 sm:h-12 sm:text-base"
       disabled={disabled}
     >
       <span className="text-lg font-medium text-[#24292F]" aria-hidden="true">

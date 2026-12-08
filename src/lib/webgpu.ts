@@ -1,4 +1,5 @@
 let cachedSupport: Promise<boolean> | null = null;
+const WEBGPU_ADAPTER_PROBE_TIMEOUT_MS = 1500;
 
 /** Bound the initial wait, but retain a late adapter result for subsequent scans. */
 export function supportsWebGpu(): Promise<boolean> {
@@ -23,7 +24,9 @@ export function supportsWebGpu(): Promise<boolean> {
           cachedSupport = Promise.resolve(supported);
           return supported;
         }),
-        new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), 500); }),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), WEBGPU_ADAPTER_PROBE_TIMEOUT_MS);
+        }),
       ]);
     } catch {
       return false;

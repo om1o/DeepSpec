@@ -48,22 +48,29 @@ export function ScanEvidencePanel({ lookup, onDraftQuestion }: ScanEvidencePanel
       <PhotoEvidenceStrip photos={lookup.photos} photoRelationship={lookup.photoRelationship} pipelineVersion={lookup.result ? lookup.result.modelRun?.pipelineVersion : null} selectedId={selectedPhotoId} onSelect={setSelectedPhotoId} />
 
       <div className="ds-evidence-stage" data-has-locked-target={trustedFocus ? "true" : "false"}>
-        <ScanThumb alt={`Saved photo of ${partName}`} className="ds-evidence-photo" src={selectedPhoto?.imageBase64 ?? lookup.frame.imageBase64} />
-        {trustedFocus ? (
-          <button
-            aria-label={`Inspect detected ${partName}`}
-            aria-pressed={selected?.id === "identity"}
-            className="ds-evidence-target"
-            data-testid="chat-focus-target"
-            onClick={() => setSelectedId("identity")}
-            style={percentBox(trustedFocus)}
-            type="button"
-          >
-            <span>{partName}</span>
-          </button>
-        ) : (
+        <div className="ds-evidence-frame" data-testid="chat-evidence-frame">
+          <ScanThumb alt={`Saved photo of ${partName}`} className="ds-evidence-photo" src={selectedPhoto?.imageBase64 ?? lookup.frame.imageBase64} />
+          <span className="ds-evidence-corner ds-evidence-corner-tl" aria-hidden="true" />
+          <span className="ds-evidence-corner ds-evidence-corner-tr" aria-hidden="true" />
+          <span className="ds-evidence-corner ds-evidence-corner-bl" aria-hidden="true" />
+          <span className="ds-evidence-corner ds-evidence-corner-br" aria-hidden="true" />
+          {trustedFocus ? (
+            <button
+              aria-label={`Inspect detected ${partName}`}
+              aria-pressed={selected?.id === "identity"}
+              className="ds-evidence-target"
+              data-testid="chat-focus-target"
+              onClick={() => setSelectedId("identity")}
+              style={percentBox(trustedFocus)}
+              type="button"
+            >
+              <span>{partName}</span>
+            </button>
+          ) : null}
+        </div>
+        {!trustedFocus ? (
           <p className="ds-evidence-geometry-note">{selectedPhotoId && selectedPhotoId === cropPhotoId ? "Selected part close-up" : "Photo context only. No locked target geometry was saved."}</p>
-        )}
+        ) : null}
       </div>
 
       {modelRun ? (

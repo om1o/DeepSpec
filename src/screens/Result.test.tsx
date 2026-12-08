@@ -21,6 +21,11 @@ const cloudHistoryMocks = vi.hoisted(() => ({
 const requestedCaptureMocks = vi.hoisted(() => ({ prepare: vi.fn() }));
 const requestedHistoryMocks = vi.hoisted(() => ({ read: vi.fn() }));
 const areaMocks = vi.hoisted(() => ({ prepare: vi.fn() }));
+const segmentationMocks = vi.hoisted(() => ({ isolateSceneObjects: vi.fn() }));
+vi.mock("../lib/promptableSegmentation", async (original) => ({
+  ...(await original<typeof import("../lib/promptableSegmentation")>()),
+  isolateSceneObjects: segmentationMocks.isolateSceneObjects,
+}));
 vi.mock("../services/observationAreaEvidence", () => ({ prepareObservationAreaBinding: areaMocks.prepare, verifyObservationAreaBinding: vi.fn(), assertObservationAreaGuardCurrent: vi.fn() }));
 vi.mock("../services/observationAreaStore", () => ({ readObservationAreas: async () => [], subscribeObservationAreas: () => () => {}, readObservationAreaDraft: async () => ({ ok: true, raw: null, draft: null, message: "" }), writeObservationAreaDraft: vi.fn(), commitObservationAreaDraft: vi.fn() }));
 vi.mock("../services/requestedEvidenceHistory", () => ({ readRequestedEvidenceHistory: requestedHistoryMocks.read }));
@@ -92,6 +97,8 @@ describe("Result", () => {
     requestedHistoryMocks.read.mockReset();
     requestedHistoryMocks.read.mockResolvedValue({ records: [], complete: true, scannedBuckets: 0 });
     areaMocks.prepare.mockReset();
+    segmentationMocks.isolateSceneObjects.mockReset();
+    segmentationMocks.isolateSceneObjects.mockResolvedValue([]);
     areaMocks.prepare.mockImplementation(async (lookup: Lookup, observationId: string, photoId: string) => {
       const photo = lookup.photos!.find((entry) => entry.id === photoId)!;
       const binding = { version: 1, observation: lookup.result!.conditionAssessment!.observations.find((entry) => entry.id === observationId)!, analysisSha256: "a".repeat(64), reference: { lookupId: lookup.id, photoId, photoLabel: photo.label, photoAddedAt: photo.capturedAt, scanSavedAt: lookup.createdAt, sha256: "b".repeat(64), width: 400, height: 300, observedOn: null, vehicleContext: null } };
@@ -105,15 +112,19 @@ describe("Result", () => {
     vi.unstubAllEnvs();
   });
 
-  it("shows legacy AI-supported fitment as unresolved even with a reviewed VIN", () => {
+  it("shows legacy AI-supported fitment as unresolved even with a reviewed VIN", async () => {
+    const user = userEvent.setup();
     const vehicleContext = confirmVehicleContextField({ vin: "1HGCM82633A004352", buildDetails: "LX, 2WD" }, "vin", true);
     renderResult({ ...successfulScan, vehicleContext, result: { ...successfulScan.result!, fitmentConfidence: "supported" } });
+    await openToolsTab(user, "Fitment");
     expect(within(screen.getByRole("region", { name: "Replacement fitment" })).getByText("Catalog verification needed.")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Replacement fitment" })).toHaveTextContent("photo label, or AI answer alone does not verify fitment");
   });
 
-  it("offers an official VIN recall check without treating the scan as recall clearance", () => {
+  it("offers an official VIN recall check without treating the scan as recall clearance", async () => {
+    const user = userEvent.setup();
     renderResult(successfulScan);
+    await openToolsTab(user, "Fitment");
     const panel = screen.getByRole("region", { name: "Safety recalls" });
     expect(within(panel).getByRole("link", { name: /Check this vehicle's VIN at NHTSA/ })).toHaveAttribute("href", "https://www.nhtsa.gov/recalls");
     expect(panel).toHaveTextContent("A model-wide campaign may not apply to this vehicle");
@@ -148,11 +159,14 @@ describe("Result", () => {
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
     renderResult({ ...successfulScan, savedLookup: local }, `/result/${local.id}`);
     const before = localStorage.getItem(accountStorageKey(LOOKUPS_STORAGE_KEY));
-    await userEvent.click(screen.getByRole("button", { name: /for observation o1/ }));
+    const user = userEvent.setup();
+    await openToolsTab(user, "Inspection");
+    await user.click(screen.getByRole("button", { name: /for observation o1/ }));
     const panel = screen.getByRole("region", { name: "Observation areas" });
     expect(await within(panel).findByRole("img", { name: `Original for observation o1, photo ${photoId}` })).toHaveAttribute("src", local.photos!.find((photo) => photo.id === photoId)!.imageBase64);
-    await userEvent.click(within(panel).getByRole("button", { name: "Original", exact: true }));
+    await user.click(within(panel).getByRole("button", { name: "Original", exact: true }));
     expect(within(panel).getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.getByTestId("isolated-part-image")).toHaveAttribute("src", local.isolatedImageBase64);
     expect(screen.getByRole("img", { name: "Captured car part" })).toHaveAttribute("src", local.photos![0].imageBase64);
     expect(localStorage.getItem(accountStorageKey(LOOKUPS_STORAGE_KEY))).toBe(before);
@@ -160,6 +174,7 @@ describe("Result", () => {
   });
 
   it("replaces a legacy safety action and photo request with professional inspection guidance", async () => {
+    const user = userEvent.setup();
     const safetyAction = "Do not drive until the brake mounting bracket has been checked. A qualified technician should inspect the apparent crack and mounting points before deciding whether the assembly can be reused.";
     const local = makeLookup({ result: { ...successfulScan.result!, partName: "Brake mounting bracket", isSafetyCritical: true,
       safetyTriage: "needs_professional", needsBetterPhoto: false, nextAction: safetyAction,
@@ -172,14 +187,16 @@ describe("Result", () => {
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
     renderResult({ ...successfulScan, savedLookup: local }, `/result/${local.id}`);
     expect(screen.getByRole("region", { name: "Safety action" })).toHaveTextContent(PROFESSIONAL_SAFETY_ACTION);
+    await user.click(screen.getByRole("tab", { name: "Sources", exact: true }));
+    expect(screen.getByRole("region", { name: "Safety action" })).toHaveTextContent(PROFESSIONAL_SAFETY_ACTION);
+    await openToolsTab(user, "Inspection");
     expect(screen.getByRole("region", { name: "Condition evidence" })).toHaveTextContent(PROFESSIONAL_SAFETY_ACTION);
     expect(screen.getByRole("region", { name: "Condition evidence" })).not.toHaveTextContent("Photograph the reverse side.");
     expect(screen.queryByRole("button", { name: "Collect requested photo" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("tab", { name: "Sources", exact: true }));
-    expect(screen.getByRole("region", { name: "Safety action" })).toHaveTextContent(PROFESSIONAL_SAFETY_ACTION);
   });
 
   it("previews the requested earlier photo as Original and opens a separate capture without AI", async () => {
+    const user = userEvent.setup();
     const local = makeLookup({ focusMode: "mask", focusBox: { x: 0.1, y: 0.2, width: 0.4, height: 0.4, confidence: 0.9 }, isolatedImageBase64: "data:image/png;base64,cutout",
       photos: [{ ...frame, id: "bay", label: "overview" }, { ...frame, id: "detail", label: "close_up", imageBase64: "data:image/jpeg;base64,detail" }],
       result: requestedResult("detail"),
@@ -191,39 +208,47 @@ describe("Result", () => {
     renderResult(null, `/result/${local.id}`);
     const before = localStorage.getItem(accountStorageKey(LOOKUPS_STORAGE_KEY));
     screen.getByTestId("result-photo-canvas").scrollIntoView = vi.fn();
-    await userEvent.click(screen.getByRole("button", { name: "Collect requested photo" }));
-    await userEvent.click(screen.getByRole("button", { name: "View selected source image" }));
+    await openToolsTab(user, "Inspection");
+    await user.click(screen.getByRole("button", { name: "Collect requested photo" }));
+    await user.click(screen.getByRole("button", { name: "View selected source image" }));
     expect(screen.getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("img", { name: "Captured car part" })).toHaveAttribute("src", local.photos![1].imageBase64);
     expect(screen.queryByTestId("isolated-part-image")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Start requested photo capture" }));
+    await openToolsTab(user, "Inspection");
+    await user.click(screen.getByRole("button", { name: "Collect requested photo" }));
+    await user.click(screen.getByRole("button", { name: "Start requested photo capture" }));
     expect(await screen.findByText("Requested capture scanner")).toBeInTheDocument();
     expect(requestedCaptureMocks.prepare).toHaveBeenCalledWith(expect.objectContaining({ id: local.id, photos: local.photos }), expect.objectContaining({ kind: "photo", photoIds: ["detail"] }), "detail", expect.any(Object), expect.any(AbortSignal));
     expect(identify).not.toHaveBeenCalled();
     expect(localStorage.getItem(accountStorageKey(LOOKUPS_STORAGE_KEY))).toBe(before);
   });
 
-  it("keeps capture disabled for a result that is not saved on this device", () => {
+  it("keeps capture disabled for a result that is not saved on this device", async () => {
+    const user = userEvent.setup();
     const local = makeLookup({ result: requestedResult("photo-1") });
     renderResult({ ...successfulScan, savedLookup: local }, `/result/${local.id}`);
+    await openToolsTab(user, "Inspection");
     expect(screen.getByRole("button", { name: "Collect requested photo" })).toBeDisabled();
     expect(requestedCaptureMocks.prepare).not.toHaveBeenCalled();
   });
 
   it("opens the existing human service section from a measurement request without invoking AI", async () => {
+    const user = userEvent.setup();
     const result = requestedResult("photo-1"); result.conditionAssessment!.nextEvidence!.kind = "measurement";
     result.conditionAssessment!.nextEvidence!.request = "Measure the bracket thickness.";
     const local = makeLookup({ result });
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
     const identify = vi.spyOn(aiService, "identifyCapturedFrame");
     renderResult(null, `/result/${local.id}`);
-    await userEvent.click(screen.getByRole("button", { name: "Record requested measurement" }));
+    await openToolsTab(user, "Inspection");
+    await user.click(screen.getByRole("button", { name: "Record requested measurement" }));
     expect(screen.getByText(/^Human service history/).closest("details")).toHaveAttribute("open");
     expect(identify).not.toHaveBeenCalled();
     expect(screen.getByRole("region", { name: "Condition evidence" })).toHaveTextContent("Measure the bracket thickness.");
   });
 
   it("shows retained requested-photo history even when the original's current answer has no photo request", async () => {
+    const user = userEvent.setup();
     const identify = vi.spyOn(aiService, "identifyCapturedFrame");
     const origin = makeLookup();
     const followup = makeLookup({ id: "followup-history", result: { ...successfulScan.result!, partName: "Follow-up mounting edge" } });
@@ -237,25 +262,30 @@ describe("Result", () => {
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([origin, followup]));
     renderResult(null, `/result/${origin.id}`);
     expect(requestedHistoryMocks.read).not.toHaveBeenCalled();
+    await openToolsTab(user, "Inspection");
     const details = screen.getByText("Requested-photo follow-ups", { selector: "summary" }).closest("details")!;
     details.open = true; fireEvent(details, new Event("toggle"));
     expect(await screen.findByText(receipt.requestedEvidence.request)).toBeInTheDocument();
     expect(requestedHistoryMocks.read).toHaveBeenCalledWith(origin.id, expect.any(Object));
     expect(screen.getByText(/Collecting photos does not mean this request was resolved/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Open follow-up" }));
+    await user.click(screen.getByRole("button", { name: "Open follow-up" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Follow-up mounting edge" })).toBeInTheDocument();
     expect(identify).not.toHaveBeenCalled();
   });
 
   it("disables requested capture throughout an active retry", async () => {
+    const user = userEvent.setup();
     const local = makeLookup({ result: requestedResult("photo-1"), errorCode: "network", errorMessage: "Network error" });
     let finish!: (result: NonNullable<Lookup["result"]>) => void;
     vi.spyOn(aiService, "identifyCapturedFrame").mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
     renderResult(null, `/result/${local.id}`);
+    await openToolsTab(user, "Inspection");
     expect(screen.getByRole("button", { name: "Collect requested photo" })).toBeEnabled();
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await openToolsTab(user, "Inspection");
     expect(screen.getByRole("button", { name: "Collect requested photo" })).toBeDisabled();
     expect(requestedCaptureMocks.prepare).not.toHaveBeenCalled();
     await act(async () => { finish(requestedResult("photo-1")); });
@@ -263,6 +293,7 @@ describe("Result", () => {
   });
 
   it("keeps capture disabled after feedback saving fails", async () => {
+    const user = userEvent.setup();
     const local = makeLookup({ result: requestedResult("photo-1") });
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
     renderResult(null, `/result/${local.id}`);
@@ -271,12 +302,15 @@ describe("Result", () => {
       if (name === key) throw new DOMException("Full", "QuotaExceededError");
       write.call(this, name, value);
     });
-    await userEvent.click(screen.getByRole("button", { name: "Why or why not" }));
+    await openToolsTab(user, "Feedback");
+    await user.click(screen.getByRole("button", { name: "Why or why not" }));
+    await user.click(screen.getByRole("tab", { name: "Inspection", exact: true }));
     expect(screen.getByRole("button", { name: "Collect requested photo" })).toBeDisabled();
     expect(requestedCaptureMocks.prepare).not.toHaveBeenCalled();
   });
 
   it.each(["bay", "detail"])("opens photo-review disagreement %s as an untouched original without a condition assessment", async (photoId) => {
+    const user = userEvent.setup();
     const local = makeLookup({
       focusBox: { x: 0.1, y: 0.15, width: 0.3, height: 0.4, confidence: 0.9 }, focusMode: "mask", isolatedImageBase64: "data:image/png;base64,cutout",
       photos: [{ ...frame, id: "bay", label: "overview" }, { ...frame, id: "detail", label: "close_up", imageBase64: "data:image/jpeg;base64,detail" }],
@@ -290,7 +324,8 @@ describe("Result", () => {
     renderResult({ ...successfulScan, savedLookup: local }, `/result/${local.id}`);
     const canvas = screen.getByTestId("result-photo-canvas");
     canvas.scrollIntoView = vi.fn();
-    await userEvent.click(screen.getByRole("button", { name: `View Photo ${photoId === "bay" ? "1 — Overview" : "2 — Close-up"} for disagreement d1` }));
+    await openToolsTab(user, "Inspection");
+    await user.click(screen.getByRole("button", { name: `View Photo ${photoId === "bay" ? "1 — Overview" : "2 — Close-up"} for disagreement d1` }));
     expect(screen.getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("img", { name: "Captured car part" })).toHaveAttribute("src", local.photos!.find((photo) => photo.id === photoId)!.imageBase64);
     expect(screen.queryByTestId("isolated-part-image")).not.toBeInTheDocument();
@@ -453,6 +488,7 @@ describe("Result", () => {
       inspection: { ...emptyPartInspection, inspectorName: "Original inspector", inspectedAt: "2026-09-19T12:00:00Z" },
     });
     renderResult({ ...successfulScan, savedLookup: cloudLookup }, `/result/${cloudLookup.id}`);
+    await openToolsTab(user, "Inspection");
     await user.click(screen.getByText("Human inspection — saved"));
     expect(screen.getByLabelText("Inspector name (self-reported)")).toHaveValue("Original inspector");
     await user.clear(screen.getByLabelText("Inspector name (self-reported)"));
@@ -467,6 +503,7 @@ describe("Result", () => {
     [frame.imageBase64, "https://example.test/part.jpg?token=fresh", frame.imageBase64],
     ["https://example.test/cached.jpg", "/brand/deepspec-logo.webp", "https://example.test/cached.jpg"],
   ])("preserves the available photo and local inspection after a device edit (%s / %s)", async (localImage, cloudImage, expectedImage) => {
+    const user = userEvent.setup();
     const local = makeLookup({
       frame: { ...frame, imageBase64: localImage },
       inspection: { ...emptyPartInspection, inspectorName: "Local inspector", inspectedAt: "2026-09-20T12:00:00.000Z" },
@@ -479,10 +516,13 @@ describe("Result", () => {
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
     renderResult({ ...successfulScan, savedLookup: cloudLookup }, `/result/${local.id}`);
     expect(screen.getByRole("img", { name: "Captured car part" })).toHaveAttribute("src", expectedImage);
-    await userEvent.click(screen.getByRole("button", { name: "Yes", exact: true }));
-    expect(screen.getByRole("img", { name: "Captured car part" })).toHaveAttribute("src", expectedImage);
-    await userEvent.click(screen.getByText("Human inspection — saved"));
+    await openToolsTab(user, "Feedback");
+    await user.click(screen.getByRole("button", { name: "Yes", exact: true }));
+    await user.click(screen.getByRole("tab", { name: "Inspection", exact: true }));
+    await user.click(screen.getByText("Human inspection — saved"));
     expect(screen.getByLabelText("Inspector name (self-reported)")).toHaveValue("Local inspector");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("img", { name: "Captured car part" })).toHaveAttribute("src", expectedImage);
     expect(getLookup(local.id)).toMatchObject({
       frame: local.frame, notes: local.notes, inspection: local.inspection, rating: "up",
     });
@@ -505,8 +545,11 @@ describe("Result", () => {
   it("automatically prepares an intake draft after saving without requiring inspection", async () => {
     const user = userEvent.setup();
     renderResult(successfulScan);
+    await openToolsTab(user, "Feedback");
     expect(screen.queryByRole("region", { name: "Automatic intake draft" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close" }));
     await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+    await openToolsTab(user, "Feedback");
     expect(screen.getByRole("region", { name: "Automatic intake draft" })).toHaveTextContent("AI suggestion — not verified");
     expect(screen.getByRole("region", { name: "Automatic intake draft" })).toHaveTextContent("Not tested");
     expect(screen.getByRole("region", { name: "Automatic intake draft" })).toHaveTextContent("Identity awaiting review");
@@ -582,7 +625,7 @@ describe("Result", () => {
     expect(getLookups()).toHaveLength(0);
   });
 
-  it("shows the AI identification result", async () => {
+  it("shows the streamlined Google Lens identification result", async () => {
     renderResult(successfulScan);
 
     expect(screen.getByRole("heading", { level: 1, name: "Alternator" })).toBeInTheDocument();
@@ -592,17 +635,15 @@ describe("Result", () => {
       "data:image/jpeg;base64,test-image",
     );
     expect(screen.getAllByText("It charges the battery while the engine runs.").length).toBeGreaterThan(0);
-    expect(screen.getByText("AI overview")).toBeInTheDocument();
-    expect(screen.getByText("AI estimate: high")).toBeInTheDocument();
-    expect(screen.getByText("AI estimate: low")).toBeInTheDocument();
-    expect(screen.getByText(/do not represent measured chances of a correct identification/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ask DeepSpec" })).toBeInTheDocument();
+    expect(screen.getByText(/high confidence/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ask about this" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add angle" })).toHaveAttribute("href", "/scan");
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Other possible matches" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Complete brief" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Refine" })).not.toBeInTheDocument();
-    expect(screen.queryByText("More evidence")).not.toBeInTheDocument();
-    expect(screen.queryByText("Capture another angle")).not.toBeInTheDocument();
+    // Secondary mechanic/shop panels stay tucked away in the More tools sheet until opened.
+    expect(screen.queryByRole("region", { name: "Replacement fitment" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Safety recalls" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Inspection photos" })).not.toBeInTheDocument();
   });
 
   it.each([
@@ -689,7 +730,7 @@ describe("Result", () => {
     expect(screen.queryByText(/main one was busy|backup model/i)).not.toBeInTheDocument();
   });
 
-  it("restores detected label text and exact research tools in the AI view", async () => {
+  it("restores detected label text and exact research tools in the Text tab", async () => {
     renderResult({
       ...successfulScan,
       result: {
@@ -702,8 +743,7 @@ describe("Result", () => {
     });
 
     expect(screen.getByRole("heading", { level: 1, name: "Alternator" })).toBeInTheDocument();
-    expect(screen.getByText("AI overview")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("tab", { name: "Text output" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Text" }));
     expect(screen.getByRole("region", { name: "Text output" })).toBeInTheDocument();
     expect(screen.getByText("DENSO 104210-1230")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Search exact" })).toHaveAttribute("href", "https://www.google.com/search?q=DENSO%20104210-1230");
@@ -744,7 +784,8 @@ describe("Result", () => {
     expect(screen.queryByRole("button", { name: "Capture another angle" })).not.toBeInTheDocument();
   });
 
-  it("turns matched dataset source evidence into a reference link", () => {
+  it("turns matched dataset source evidence into a reference link inside Export tools", async () => {
+    const user = userEvent.setup();
     const sourceUrl =
       "https://huggingface.co/datasets/DrBimmer/car-parts-and-damage-dataset/resolve/main/Car%20damages%20dataset/File1/img/Car%20damages%20100.png";
 
@@ -759,6 +800,7 @@ describe("Result", () => {
       },
     });
 
+    await openToolsTab(user, "Export");
     expect(screen.getByRole("link", { name: "Hugging Face source 1" })).toHaveAttribute("href", sourceUrl);
     expect(screen.queryByRole("link", { name: "Dataset source" })).not.toBeInTheDocument();
   });
@@ -838,7 +880,7 @@ describe("Result", () => {
     renderResult({ frame, errorCode, errorMessage: "No complete inspection result was produced.", analyzedAt: "2026-05-16T00:00:05.000Z" });
     expect(screen.getByText(title)).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Captured car part" })).toHaveAttribute("src", frame.imageBase64);
-    expect(screen.queryByRole("button", { name: "Ask DeepSpec" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask about this" })).not.toBeInTheDocument();
     expect(identify).not.toHaveBeenCalled();
     if (canRetry) expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     else expect(screen.queryByRole("button", { name: /Try again|Change request/ })).not.toBeInTheDocument();
@@ -871,7 +913,7 @@ describe("Result", () => {
     expect(getLookup(local.id)?.isolatedObjects).toBeUndefined();
   });
 
-  it("exposes named part cards that open the matching crop and part conversation action", async () => {
+  it("exposes horizontal part chips that spotlight the part and open its compact Lens detail card", async () => {
     const box = { x: 0.05, y: 0.1, width: 0.3, height: 0.4, confidence: 0.8 };
     renderResult({ ...successfulScan, isolatedObjects: [
       { name: "Alternator", category: "electrical", primary: true, focusBox: box, isolatedImageBase64: "" },
@@ -881,14 +923,32 @@ describe("Result", () => {
     await userEvent.click(within(parts).getByRole("button", { name: "Bracket", exact: true }));
     const details = screen.getByRole("region", { name: "Selected part details" });
     expect(details).toHaveTextContent("Bracket");
-    expect(within(details).getByRole("button", { name: "Open part chat" })).toBeEnabled();
+    expect(within(details).getByRole("button", { name: "Ask about this part" })).toBeEnabled();
+    expect(within(details).getByRole("button", { name: "Deep re-scan part" })).toBeEnabled();
     expect(screen.getByTestId("lens-focused-label")).toHaveTextContent("Bracket");
-    await userEvent.click(within(details).getByRole("button", { name: "Back to all parts" }));
+    await userEvent.click(within(details).getByRole("button", { name: "All parts" }));
     expect(screen.getByRole("region", { name: "Parts in this photo" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Text output" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Text" })).toBeInTheDocument();
   });
 
-  it("opens the selected component as a separate saved conversation and resumes it without a second analysis", async () => {
+  it("opens an instant part chat using existing scan context without a second Vision API call", async () => {
+    const box = { x: 0.05, y: 0.1, width: 0.3, height: 0.4, confidence: 0.8 };
+    const local = makeLookup({ isolatedObjects: [
+      { name: "Alternator", category: "electrical", primary: true, focusBox: box, isolatedImageBase64: "" },
+      { name: "Bracket", category: "engine", primary: false, focusBox: { ...box, x: 0.6 }, focusMode: "mask", isolatedImageBase64: "data:image/png;base64,YQ==" },
+    ] });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    const identify = vi.spyOn(aiService, "identifyCapturedFrame");
+    renderResult(null, `/result/${local.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Select Bracket" }));
+    const card = screen.getByRole("region", { name: "Selected part details" });
+    expect(within(card).getByRole("img", { name: "Item view for Bracket" })).toHaveAttribute("src", "data:image/png;base64,YQ==");
+    await userEvent.click(within(card).getByRole("button", { name: "Ask about this part" }));
+    expect(await screen.findByRole("heading", { name: "Bracket" })).toBeInTheDocument();
+    expect(identify).not.toHaveBeenCalled();
+  });
+
+  it("runs a deep re-scan on the selected component and resumes it without a second analysis", async () => {
     const box = { x: 0.05, y: 0.1, width: 0.3, height: 0.4, confidence: 0.8 };
     const local = makeLookup({ isolatedObjects: [
       { name: "Alternator", category: "electrical", primary: true, focusBox: box, isolatedImageBase64: "" },
@@ -900,7 +960,7 @@ describe("Result", () => {
       await userEvent.click(await screen.findByRole("button", { name: "Select Bracket" }));
       const card = screen.getByRole("region", { name: "Selected part details" });
       expect(within(card).getByRole("img", { name: "Item view for Bracket" })).toHaveAttribute("src", "data:image/png;base64,YQ==");
-      await userEvent.click(within(card).getByRole("button", { name: "Open part chat" }));
+      await userEvent.click(within(card).getByRole("button", { name: "Deep re-scan part" }));
       await screen.findByRole("heading", { name: "Mounting bracket" });
     };
     const first = renderResult(null, `/result/${local.id}`);
@@ -933,7 +993,7 @@ describe("Result", () => {
       </MemoryRouter>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Ask DeepSpec" }));
+    await userEvent.click(screen.getByRole("button", { name: "Ask about this" }));
 
     expect(screen.getByText("Chat page")).toBeInTheDocument();
     const savedLookups = JSON.parse(localStorage.getItem(accountStorageKey(LOOKUPS_STORAGE_KEY)) ?? "[]") as Lookup[];
@@ -985,7 +1045,7 @@ describe("Result", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Cloud-only starter" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Captured car part" })).toHaveAttribute("src", "https://example.test/signed-cloud-photo");
-    await userEvent.click(screen.getByRole("button", { name: "Ask DeepSpec" }));
+    await userEvent.click(screen.getByRole("button", { name: "Ask about this" }));
     expect(await screen.findByText("Saved cloud guidance")).toBeInTheDocument();
     expect(getLookup("cloud-only")).toMatchObject({
       id: "cloud-only",
@@ -1058,13 +1118,15 @@ describe("Result", () => {
   });
 
   it("captures distrust and a reason for a saved scan", async () => {
+    const user = userEvent.setup();
     const lookup = makeLookup();
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([lookup]));
 
     renderResult(null, `/result/${lookup.id}`);
 
-    await userEvent.click(screen.getByRole("button", { name: "Why or why not" }));
-    await userEvent.type(screen.getByLabelText("Why or why not"), "It was the starter.");
+    await openToolsTab(user, "Feedback");
+    await user.click(screen.getByRole("button", { name: "Why or why not" }));
+    await user.type(screen.getByLabelText("Why or why not"), "It was the starter.");
 
     const savedLookup = JSON.parse(localStorage.getItem(accountStorageKey(LOOKUPS_STORAGE_KEY)) ?? "[]")[0] as Lookup;
     expect(savedLookup.rating).toBe("down");
@@ -1074,23 +1136,27 @@ describe("Result", () => {
   }, 30000);
 
   it("marks a trusted scan with a positive rating", async () => {
+    const user = userEvent.setup();
     const lookup = makeLookup();
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([lookup]));
 
     renderResult(null, `/result/${lookup.id}`);
 
+    await openToolsTab(user, "Feedback");
     expect(screen.getByTestId("trust-control")).toHaveTextContent("Do you trust this scan?");
-    await userEvent.click(screen.getByRole("button", { name: "Yes" }));
+    await user.click(screen.getByRole("button", { name: "Yes" }));
 
     const savedLookup = JSON.parse(localStorage.getItem(accountStorageKey(LOOKUPS_STORAGE_KEY)) ?? "[]")[0] as Lookup;
     expect(savedLookup.rating).toBe("up");
   }, 30000);
 
-  it("keeps failed feedback edits visible and retries saving them without claiming success", () => {
+  it("keeps failed feedback edits visible and retries saving them without claiming success", async () => {
+    const user = userEvent.setup();
     const lookup = makeLookup();
     const key = accountStorageKey(LOOKUPS_STORAGE_KEY);
     localStorage.setItem(key, JSON.stringify([lookup]));
     renderResult(null, `/result/${lookup.id}`);
+    await openToolsTab(user, "Feedback");
     const originalSetItem = Storage.prototype.setItem;
     const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, name, value) {
       if (name === key) throw new DOMException("Full", "QuotaExceededError");
@@ -1100,25 +1166,24 @@ describe("Result", () => {
     fireEvent.click(screen.getByRole("button", { name: "Why or why not" }));
     fireEvent.change(screen.getByLabelText("Why or why not"), { target: { value: "Actually a starter" } });
     expect(screen.getByLabelText("Why or why not")).toHaveValue("Actually a starter");
-    expect(screen.getByText("Not saved locally")).toBeInTheDocument();
-    expect(screen.getByText(/Your device storage is full/)).toBeInTheDocument();
     expect(screen.getByTestId("trust-control")).toHaveTextContent("Feedback is not saved.");
     expect(screen.getByTestId("trust-control")).not.toHaveTextContent("Feedback is saved with this scan.");
     expect(getLookup(lookup.id)).toMatchObject({ rating: null, correction: null });
 
     write.mockRestore();
-    fireEvent.click(screen.getByRole("button", { name: "Retry saving feedback" }));
+    fireEvent.click(within(screen.getByTestId("trust-control")).getByRole("button", { name: "Retry saving feedback" }));
     expect(getLookup(lookup.id)).toMatchObject({ rating: "down", correction: "Actually a starter", trainingLabel: "Actually a starter" });
-    expect(screen.queryByText("Not saved locally")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Retry saving feedback" })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("trust-control")).queryByRole("button", { name: "Retry saving feedback" })).not.toBeInTheDocument();
     expect(screen.getByTestId("trust-control")).toHaveTextContent("Feedback is saved with this scan.");
   });
 
-  it("preserves a failed rating when a later correction write succeeds", () => {
+  it("preserves a failed rating when a later correction write succeeds", async () => {
+    const user = userEvent.setup();
     const lookup = makeLookup();
     const key = accountStorageKey(LOOKUPS_STORAGE_KEY);
     localStorage.setItem(key, JSON.stringify([lookup]));
     renderResult(null, `/result/${lookup.id}`);
+    await openToolsTab(user, "Feedback");
     const originalSetItem = Storage.prototype.setItem;
     const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, name, value) {
       if (name === key) throw new DOMException("Full", "QuotaExceededError");
@@ -1129,13 +1194,15 @@ describe("Result", () => {
     write.mockRestore();
     fireEvent.change(screen.getByLabelText("Why or why not"), { target: { value: "Starter label visible" } });
     expect(getLookup(lookup.id)).toMatchObject({ rating: "down", correction: "Starter label visible" });
-    expect(screen.queryByText("Not saved locally")).not.toBeInTheDocument();
+    expect(screen.getByTestId("trust-control")).toHaveTextContent("Feedback is saved with this scan.");
   });
 
-  it("preserves another tab's latest rating when editing a correction", () => {
+  it("preserves another tab's latest rating when editing a correction", async () => {
+    const user = userEvent.setup();
     const lookup = { ...makeLookup(), rating: "down" as const };
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([lookup]));
     renderResult(null, `/result/${lookup.id}`);
+    await openToolsTab(user, "Feedback");
     expect(updateLookup(lookup.id, { rating: "up" }).ok).toBe(true);
 
     fireEvent.change(screen.getByLabelText("Why or why not"), { target: { value: "New detail from this tab" } });
@@ -1143,11 +1210,13 @@ describe("Result", () => {
     expect(getLookup(lookup.id)).toMatchObject({ rating: "up", correction: "New detail from this tab" });
   });
 
-  it("does not overwrite another tab's rating when retrying only a failed correction", () => {
+  it("does not overwrite another tab's rating when retrying only a failed correction", async () => {
+    const user = userEvent.setup();
     const lookup = { ...makeLookup(), rating: "down" as const };
     const key = accountStorageKey(LOOKUPS_STORAGE_KEY);
     localStorage.setItem(key, JSON.stringify([lookup]));
     renderResult(null, `/result/${lookup.id}`);
+    await openToolsTab(user, "Feedback");
     const originalSetItem = Storage.prototype.setItem;
     const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, name, value) {
       if (name === key) throw new DOMException("Full", "QuotaExceededError");
@@ -1156,16 +1225,18 @@ describe("Result", () => {
     fireEvent.change(screen.getByLabelText("Why or why not"), { target: { value: "Keep my correction" } });
     write.mockRestore();
     expect(updateLookup(lookup.id, { rating: "up" }).ok).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Retry saving feedback" }));
+    fireEvent.click(within(screen.getByTestId("trust-control")).getByRole("button", { name: "Retry saving feedback" }));
 
     expect(getLookup(lookup.id)).toMatchObject({ rating: "up", correction: "Keep my correction" });
   });
 
-  it("keeps pending feedback when an inspection is saved on the same page", () => {
+  it("keeps pending feedback when an inspection is saved on the same page", async () => {
+    const user = userEvent.setup();
     const lookup = makeLookup();
     const key = accountStorageKey(LOOKUPS_STORAGE_KEY);
     localStorage.setItem(key, JSON.stringify([lookup]));
     renderResult(null, `/result/${lookup.id}`);
+    await openToolsTab(user, "Feedback");
     const originalSetItem = Storage.prototype.setItem;
     const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, name, value) {
       if (name === key) throw new DOMException("Full", "QuotaExceededError");
@@ -1175,29 +1246,36 @@ describe("Result", () => {
     fireEvent.change(screen.getByLabelText("Why or why not"), { target: { value: "Pending correction" } });
     write.mockRestore();
 
+    await user.click(screen.getByRole("tab", { name: "Inspection", exact: true }));
     fireEvent.click(screen.getByText("Human inspection — optional"));
     fireEvent.change(screen.getByLabelText("Inspector name (self-reported)"), { target: { value: "Test inspector" } });
     fireEvent.click(screen.getByRole("button", { name: "Save inspection" }));
     expect(getLookup(lookup.id)?.inspection?.inspectorName).toBe("Test inspector");
     expect(getLookup(lookup.id)?.correction).toBeNull();
+
+    await user.click(screen.getByRole("tab", { name: "Feedback", exact: true }));
     expect(screen.getByLabelText("Why or why not")).toHaveValue("Pending correction");
     expect(screen.getByTestId("trust-control")).toHaveTextContent("Feedback is not saved.");
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry saving feedback" }));
+    fireEvent.click(within(screen.getByTestId("trust-control")).getByRole("button", { name: "Retry saving feedback" }));
     expect(getLookup(lookup.id)).toMatchObject({ rating: "down", correction: "Pending correction", inspection: { inspectorName: "Test inspector" } });
   });
 
-  it("keeps share and export report actions on a saved scan", () => {
+  it("keeps share and export report actions on a saved scan", async () => {
+    const user = userEvent.setup();
     const lookup = makeLookup();
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([lookup]));
 
     renderResult(null, `/result/${lookup.id}`);
 
     expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
+    await openToolsTab(user, "Export");
+    expect(within(screen.getByTestId("report-actions")).getByRole("button", { name: "Share" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("report-actions")).getByRole("button", { name: "Export" })).toBeInTheDocument();
   });
 
   it("stays quiet when the user dismisses the native share sheet", async () => {
+    const user = userEvent.setup();
     const lookup = makeLookup();
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([lookup]));
     const share = vi.fn().mockRejectedValue(new DOMException("Share canceled", "AbortError"));
@@ -1205,7 +1283,8 @@ describe("Result", () => {
 
     try {
       renderResult(null, `/result/${lookup.id}`);
-      await userEvent.click(screen.getByRole("button", { name: "Share" }));
+      await openToolsTab(user, "Export");
+      await user.click(within(screen.getByTestId("report-actions")).getByRole("button", { name: "Share" }));
 
       expect(share).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId("report-actions")).not.toHaveTextContent(/won't share/i);
@@ -1215,6 +1294,7 @@ describe("Result", () => {
   });
 
   it("still tells the user when sharing genuinely fails", async () => {
+    const user = userEvent.setup();
     const lookup = makeLookup();
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([lookup]));
     const share = vi.fn().mockRejectedValue(new DOMException("Not allowed", "NotAllowedError"));
@@ -1222,7 +1302,8 @@ describe("Result", () => {
 
     try {
       renderResult(null, `/result/${lookup.id}`);
-      await userEvent.click(screen.getByRole("button", { name: "Share" }));
+      await openToolsTab(user, "Export");
+      await user.click(within(screen.getByTestId("report-actions")).getByRole("button", { name: "Share" }));
 
       expect(screen.getByTestId("report-actions")).toHaveTextContent(/won't share/i);
     } finally {
@@ -1257,6 +1338,7 @@ describe("Result", () => {
   });
 
   it.each(["Save", "Save inspection"])("preserves a successful cloud retry in report and %s under its original id", async (saveAction) => {
+    const user = userEvent.setup();
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
     vi.spyOn(aiService, "identifyCapturedFrame").mockResolvedValue(successfulScan.result!);
     const failedLookup = makeLookup({
@@ -1267,16 +1349,23 @@ describe("Result", () => {
       chatHistory: [{ id: "message-1", role: "user", content: "Original question", timestamp: "2026-09-19T12:00:00.000Z" }],
     });
     renderResult({ frame, errorCode: "network", errorMessage: "Network error", savedLookup: failedLookup }, `/result/${failedLookup.id}`);
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(screen.getByRole("heading", { level: 1, name: "Alternator" })).toBeInTheDocument();
     const report = vi.spyOn(reportService, "buildScanReport");
-    await userEvent.click(screen.getByRole("button", { name: "Share", exact: true }));
+    await openToolsTab(user, "Export");
+    await user.click(within(screen.getByTestId("report-actions")).getByRole("button", { name: "Share", exact: true }));
     expect(report).toHaveBeenCalledWith(expect.objectContaining({
       result: expect.objectContaining({ partName: "Alternator", fitmentConfidence: "needs_vehicle_context", requiredNextEvidence: expect.arrayContaining(["VIN"]) }),
       errorCode: undefined, errorMessage: undefined,
     }));
-    if (saveAction === "Save inspection") await userEvent.click(screen.getByText("Human inspection — saved"));
-    await userEvent.click(screen.getByRole("button", { name: saveAction, exact: true }));
+    if (saveAction === "Save inspection") {
+      await user.click(screen.getByRole("tab", { name: "Inspection", exact: true }));
+      await user.click(screen.getByText("Human inspection — saved"));
+      await user.click(screen.getByRole("button", { name: saveAction, exact: true }));
+    } else {
+      await user.click(screen.getByRole("button", { name: "Close" }));
+      await user.click(screen.getByRole("button", { name: saveAction, exact: true }));
+    }
     expect(getLookups()).toHaveLength(1);
     expect(getLookup(failedLookup.id)).toMatchObject({
       id: failedLookup.id, result: { partName: "Alternator", fitmentConfidence: "needs_vehicle_context", requiredNextEvidence: expect.arrayContaining(["VIN"]) }, notes: failedLookup.notes,
@@ -1357,6 +1446,7 @@ describe("Result", () => {
   });
 
   it("shows a successful retry with a persistence warning when the durable write is full", async () => {
+    const user = userEvent.setup();
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
     vi.spyOn(aiService, "identifyCapturedFrame").mockResolvedValue(successfulScan.result!);
     const failedLookup = makeLookup({ result: undefined, errorCode: "network", errorMessage: "Network error" });
@@ -1369,41 +1459,42 @@ describe("Result", () => {
     });
 
     renderResult(null, `/result/${failedLookup.id}`);
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Alternator" })).toBeInTheDocument();
     expect(screen.getByText(/device storage is full/i)).toBeInTheDocument();
     expect(getLookup(failedLookup.id)?.result).toBeUndefined();
     expect(getLookup(failedLookup.id)?.errorMessage).toBe("Network error");
-    expect(screen.queryByRole("link", { name: "Ask DeepSpec", exact: true })).not.toBeInTheDocument();
-    const ask = screen.getByRole("button", { name: "Ask DeepSpec", exact: true });
+    expect(screen.queryByRole("link", { name: "Ask about this", exact: true })).not.toBeInTheDocument();
+    const ask = screen.getByRole("button", { name: "Ask about this", exact: true });
     expect(ask).toBeDisabled();
-    await userEvent.click(ask);
+    await user.click(ask);
     expect(screen.queryByLabelText("Ask a follow-up question")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Alternator" })).toBeInTheDocument();
+
+    await openToolsTab(user, "Feedback");
     fireEvent.click(screen.getByRole("button", { name: "Why or why not" }));
     fireEvent.change(screen.getByLabelText("Why or why not"), { target: { value: "Starter label is visible" } });
     expect(screen.getByLabelText("Why or why not")).toHaveValue("Starter label is visible");
 
-    await userEvent.click(screen.getByRole("button", { name: "Retry saving scan result" }));
+    await user.click(within(screen.getByTestId("trust-control")).getByRole("button", { name: "Retry saving scan result" }));
     expect(screen.getByLabelText("Why or why not")).toHaveValue("Starter label is visible");
-    expect(screen.getByRole("button", { name: "Retry saving scan result" })).toBeInTheDocument();
-
-    expect(screen.getByRole("button", { name: "Ask DeepSpec", exact: true })).toBeDisabled();
+    expect(within(screen.getByTestId("trust-control")).getByRole("button", { name: "Retry saving scan result" })).toBeInTheDocument();
     expect(getLookup(failedLookup.id)?.result).toBeUndefined();
     write.mockRestore();
 
-    await userEvent.click(screen.getByRole("button", { name: "Retry saving scan result" }));
+    await user.click(within(screen.getByTestId("trust-control")).getByRole("button", { name: "Retry saving scan result" }));
     expect(getLookup(failedLookup.id)).toMatchObject({
       result: { partName: "Alternator" },
       rating: "down",
       correction: "Starter label is visible",
     });
     expect(getLookup(failedLookup.id)?.errorMessage).toBeUndefined();
-    expect(screen.queryByRole("button", { name: "Retry saving scan result" })).not.toBeInTheDocument();
-    const savedAsk = screen.getByRole("link", { name: "Ask DeepSpec", exact: true });
+    expect(within(screen.getByTestId("trust-control")).queryByRole("button", { name: "Retry saving scan result" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    const savedAsk = screen.getByRole("link", { name: "Ask about this", exact: true });
     expect(savedAsk).toHaveAttribute("href", `/result/${failedLookup.id}/chat`);
-    await userEvent.click(savedAsk);
+    await user.click(savedAsk);
     expect(screen.getByRole("heading", { name: "Alternator" })).toBeInTheDocument();
     expect(screen.getByLabelText("Ask a follow-up question")).toBeEnabled();
     expect(aiService.identifyCapturedFrame).toHaveBeenCalledTimes(1);
@@ -1538,7 +1629,73 @@ describe("Result", () => {
 
     onlineSpy.mockRestore();
   });
+
+  it("hides the multi-photo strip when there is only 1 photo and shows it when there are 2+ photos", () => {
+    const single = renderResult({
+      ...successfulScan,
+      photos: [{ ...frame, id: "photo-1", label: "overview" }],
+    });
+    expect(screen.queryByRole("navigation", { name: "Inspection photos" })).not.toBeInTheDocument();
+    single.unmount();
+
+    renderResult({
+      ...successfulScan,
+      photos: [
+        { ...frame, id: "photo-1", label: "overview" },
+        { ...frame, id: "photo-2", label: "close_up", imageBase64: "data:image/jpeg;base64,detail" },
+      ],
+    });
+    expect(screen.getByRole("navigation", { name: "Inspection photos" })).toBeInTheDocument();
+  });
+
+  it("strips raw region prefixes and avoids mid-word truncation in visual observations", () => {
+    const longObservation =
+      "center: ribbed aluminum housing shows clean ventilation slots along the perimeter mounting flange without obvious cracking or oil residue.";
+    renderResult({
+      ...successfulScan,
+      result: {
+        ...successfulScan.result!,
+        visibleObservations: [longObservation],
+        evidence: ["upper left: multi-ribbed serpentine pulley sits cleanly aligned on the shaft."],
+      },
+    });
+    const list = screen.getByTestId("lens-observations");
+    expect(list).toHaveTextContent(
+      "Ribbed aluminum housing shows clean ventilation slots along the perimeter mounting flange without obvious cracking or oil residue.",
+    );
+    expect(list).toHaveTextContent("Multi-ribbed serpentine pulley sits cleanly aligned on the shaft.");
+    expect(list).not.toHaveTextContent(/center:|upper left:/i);
+  });
+
+  it("upgrades crop-only cutouts progressively in the background without blocking the stage", async () => {
+    const box = { x: 0.1, y: 0.15, width: 0.35, height: 0.4, confidence: 0.9 };
+    const upgradedMask = "data:image/png;base64,upgraded-mask";
+    segmentationMocks.isolateSceneObjects.mockResolvedValueOnce([
+      { name: "Alternator", category: "electrical", primary: true, focusBox: box, focusMode: "mask", isolatedImageBase64: upgradedMask },
+    ]);
+
+    renderResult({
+      ...successfulScan,
+      isolatedObjects: [
+        { name: "Alternator", category: "electrical", primary: true, focusBox: box, focusMode: "crop", isolatedImageBase64: "" },
+      ],
+    });
+
+    expect(await screen.findByAltText("Isolated Alternator")).toHaveAttribute("src", upgradedMask);
+  });
 });
+
+async function openToolsTab(
+  user: ReturnType<typeof userEvent.setup>,
+  tabName?: "Feedback" | "Inspection" | "Fitment" | "Export",
+) {
+  if (!screen.queryByRole("dialog", { name: "Shop and inspection tools" })) {
+    await user.click(screen.getByRole("button", { name: /Shop & inspection tools/i }));
+  }
+  if (tabName) {
+    await user.click(screen.getByRole("tab", { name: tabName, exact: true }));
+  }
+}
 
 function renderResult(state: (ScanAnalysisState & { savedLookup?: Lookup }) | null, path = "/result") {
   return render(

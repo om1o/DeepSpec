@@ -1,60 +1,218 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { ArrowLeft, MessageSquare, RefreshCw, ScanSearch, Sparkles } from "lucide-react";
 import { getAccountScope, isAccountScopeCurrent } from "../../lib/accountScope";
 import { getAIErrorMessage } from "../../services/aiService";
 import { getCloudSyncStatus, syncLookupToCloud } from "../../services/cloudSync";
-import { analyzeScenePart } from "../../services/scenePart";
-import { createLookup } from "../../services/storage";
+import { analyzeScenePart, buildInstantPartScanState } from "../../services/scenePart";
+import { createLookup, getLookup } from "../../services/storage";
 import type { IsolatedObject, ScanAnalysisState } from "../../types";
-import { SelectedPartPicture } from "./SelectedPartPicture";
+import { Badge, Button } from "../ui/primitives";
 
-type Props = { scan: ScanAnalysisState; object: IsolatedObject; parentId?: string; disabled: boolean; onBack: () => void };
+type Props = {
+  scan: ScanAnalysisState;
+  object: IsolatedObject;
+  parentId?: string;
+  disabled: boolean;
+  isIsolating?: boolean;
+  onRetryCutout?: () => void;
+  onBack: () => void;
+};
 
-export function ResultScenePartCard({ scan, object, parentId, disabled, onBack }: Props) {
+export function ResultScenePartCard({
+  scan,
+  object,
+  parentId,
+  disabled,
+  isIsolating = false,
+  onRetryCutout,
+  onBack,
+}: Props) {
   const navigate = useNavigate();
-  const [busy, setBusy] = useState(false);
+  const [busyMode, setBusyMode] = useState<"instant" | "rescan" | null>(null);
+  const [failedMask, setFailedMask] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [scope] = useState(getAccountScope);
   const mounted = useRef(false);
   const inFlight = useRef(false);
   const pending = useRef<Awaited<ReturnType<typeof analyzeScenePart>>>(null);
+
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+    };
   }, []);
 
-  async function openChat() {
+  const hasCutout =
+    object.focusMode !== "crop" &&
+    object.focusMode !== "full_frame" &&
+    Boolean(object.isolatedImageBase64) &&
+    object.isolatedImageBase64 !== failedMask;
+
+  const categoryLabel =
+    object.category && object.category !== "unknown"
+      ? object.category.replace(/_/g, " ")
+      : null;
+
+  async function openPartChat(mode: "instant" | "rescan") {
     const current = () => mounted.current && isAccountScopeCurrent(scope);
     if (disabled || inFlight.current || !current()) return;
     inFlight.current = true;
-    setBusy(true);
+    setBusyMode(mode);
     setError("");
+
     try {
-      const analysis = pending.current ?? await analyzeScenePart(scan, object, current, parentId);
+      if (mode === "instant") {
+        const instant = await buildInstantPartScanState(scan, object, parentId);
+        if (!current()) return;
+        if (instant) {
+          const existing = getLookup(instant.reservedId);
+          if (existing) {
+            navigate(`/result/${encodeURIComponent(existing.id)}/chat`);
+            return;
+          }
+          const saved = createLookup(instant.scanState, instant.reservedId);
+          if (!saved.ok) {
+            setError(saved.message);
+            return;
+          }
+          if (getCloudSyncStatus().configured) {
+            void syncLookupToCloud(saved.value).catch(() => {});
+          }
+          navigate(`/result/${encodeURIComponent(saved.value.id)}/chat`);
+          return;
+        }
+      }
+
+      const analysis =
+        mode === "rescan"
+          ? await analyzeScenePart(scan, object, current, parentId)
+          : (pending.current ?? (await analyzeScenePart(scan, object, current, parentId)));
       if (!current() || !analysis) return;
       pending.current = analysis;
       const saved = createLookup(analysis.scanState, analysis.reservedId);
-      if (!saved.ok) { setError(saved.message); return; }
-      if (!analysis.lookupId && getCloudSyncStatus().configured) void syncLookupToCloud(saved.value).catch(() => {});
+      if (!saved.ok) {
+        setError(saved.message);
+        return;
+      }
+      if (!analysis.lookupId && getCloudSyncStatus().configured) {
+        void syncLookupToCloud(saved.value).catch(() => {});
+      }
       navigate(`/result/${encodeURIComponent(saved.value.id)}/chat`);
     } catch (cause) {
       if (current()) setError(getAIErrorMessage(cause));
     } finally {
       inFlight.current = false;
-      if (current()) setBusy(false);
+      if (current()) setBusyMode(null);
     }
   }
 
-  return <section aria-label="Selected part details" className="space-y-3 rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-surface)] p-4">
-    <button type="button" onClick={onBack} className="min-h-11 text-sm font-bold underline">Back to all parts</button>
-    <h2 className="text-xl font-black">{object.name}</h2>
-    <p className="text-sm">Suggested label. Check that the highlighted area contains this part before opening its chat.</p>
-    <SelectedPartPicture source={scan.frame.imageBase64} object={object} />
-    <button type="button" disabled={busy || disabled} onClick={() => void openChat()}
-      className="min-h-11 w-full rounded-xl bg-[var(--ds-accent)] px-4 font-bold text-white disabled:opacity-50">
-      {busy ? "Opening part chat…" : "Open part chat"}
-    </button>
-    <p className="text-xs">The first visit analyzes this area using your scan allowance. Later visits reopen its conversation.</p>
-    {error && <p role="alert" className="text-sm">{error}</p>}
-  </section>;
+  return (
+    <section
+      aria-label="Selected part details"
+      className="space-y-4 rounded-[24px] border border-white/10 bg-[#0D1520] p-4 shadow-[0_14px_40px_rgba(0,0,0,0.35)]"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 text-xs font-semibold text-[#B2CCDF] transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#86B2C0]"
+        >
+          <ArrowLeft className="size-3.5" aria-hidden />
+          All parts
+        </button>
+
+        <div className="flex items-center gap-1.5">
+          {hasCutout ? (
+            <Badge variant="success">Isolated</Badge>
+          ) : isIsolating ? (
+            <Badge variant="cyan">Refining…</Badge>
+          ) : (
+            <Badge variant="muted">Highlighted</Badge>
+          )}
+          {!hasCutout && onRetryCutout ? (
+            <button
+              type="button"
+              aria-label="Retry part cutout"
+              title="Retry cutout"
+              disabled={isIsolating}
+              onClick={onRetryCutout}
+              className="inline-flex size-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-[#8BA9C4] transition-colors hover:bg-white/[0.08] hover:text-white disabled:opacity-45"
+            >
+              <RefreshCw
+                className={`size-3.5 ${isIsolating ? "animate-spin motion-reduce:animate-none" : ""}`}
+                aria-hidden
+              />
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <div>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-xl font-extrabold tracking-tight text-white">{object.name}</h2>
+          {categoryLabel ? (
+            <Badge variant="cyan" className="capitalize">
+              {categoryLabel}
+            </Badge>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Show clean isolated cutout preview ONLY when an actual cutout is ready (no duplicate crop box). */}
+      {hasCutout ? (
+        <div className="grid h-36 place-items-center overflow-hidden rounded-2xl border border-white/10 bg-[radial-gradient(circle_at_50%_42%,rgba(94,147,166,0.16),rgba(8,11,16,0.96))] p-3">
+          <img
+            alt={`Item view for ${object.name}`}
+            src={object.isolatedImageBase64}
+            className="h-full w-full object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,0.55)]"
+            onError={() => setFailedMask(object.isolatedImageBase64)}
+          />
+        </div>
+      ) : null}
+
+      <div className="space-y-2">
+        <Button
+          variant="primary"
+          size="lg"
+          disabled={busyMode !== null || disabled}
+          onClick={() => void openPartChat("instant")}
+          className="w-full"
+        >
+          <MessageSquare className="size-4" aria-hidden />
+          {busyMode === "instant" ? "Opening chat…" : "Ask about this part"}
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busyMode !== null || disabled}
+          onClick={() => void openPartChat("rescan")}
+          className="w-full text-[#8BA9C4] hover:text-white"
+        >
+          {busyMode === "rescan" ? (
+            <>
+              <Sparkles className="size-3.5 animate-pulse motion-reduce:animate-none" aria-hidden />
+              Re-scanning this area…
+            </>
+          ) : (
+            <>
+              <ScanSearch className="size-3.5" aria-hidden />
+              Deep re-scan part
+            </>
+          )}
+        </Button>
+      </div>
+
+      {error ? (
+        <p
+          role="alert"
+          className="rounded-xl border border-[#C2766B]/35 bg-[#C2766B]/12 px-3 py-2 text-xs font-medium text-[#F4CFC9]"
+        >
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
 }

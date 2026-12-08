@@ -1008,6 +1008,21 @@ describe("Chat", () => {
     expect(chatHistory.filter((message) => message.content === "What should I check next?")).toHaveLength(1);
     expect(sendFollowUpMock).toHaveBeenCalledTimes(2);
   });
+
+  it("renders clean header navigation pills, tight image evidence framing, and suggested follow-up chips", async () => {
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([lookup]));
+    renderChat(`/result/${lookup.id}/chat`);
+
+    expect(screen.getByRole("link", { name: "Chats" })).toHaveAttribute("href", "/history?view=chats");
+    expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", `/result/${lookup.id}`);
+    const frame = screen.getByTestId("chat-evidence-frame");
+    expect(within(frame).getByRole("img", { name: "Saved photo of Alternator" })).toBeInTheDocument();
+
+    const suggestion = screen.getByRole("button", { name: "What does this Alternator do?" });
+    await userEvent.click(suggestion);
+    expect(screen.getByLabelText("Ask a follow-up question")).toHaveValue("What does this Alternator do?");
+    expect(sendFollowUpMock).not.toHaveBeenCalled();
+  });
 });
 
 function cloudPhotoLookup(token: string): Lookup {
