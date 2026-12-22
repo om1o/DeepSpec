@@ -44,7 +44,7 @@ import { getSimpleResultSummary } from "../lib/simpleResultSummary";
 import { withLatestInspection } from "../lib/partInspection";
 import { mergeCloudLookup } from "../lib/lookupMerge";
 import { getAccountScope, isAccountScopeCurrent, isCurrentAccountRouteState } from "../lib/accountScope";
-import { deriveIssue, getAnswerBody, getSceneChips } from "../lib/resultFacts";
+import { buildQuoteSanityCheckQuestion, deriveIssue, getAnswerBody, getSceneChips } from "../lib/resultFacts";
 import { readLatestCapturedFrame, readLatestScanState, saveLatestScanState } from "../lib/utils";
 import { buildScanReport } from "../services/report";
 import { recordManualCorrection } from "../services/scanQualityMetrics";
@@ -609,6 +609,7 @@ function ResultView({ id }: { id: string | undefined }) {
               <PartChipStrip
                 objects={orderedObjects}
                 focusedIndex={focusedObjectIndex}
+                frameBase64={displayFrame?.imageBase64}
                 disabled={retryInProgress || hasPendingRetryResult}
                 onSelect={setFocusedObjectIndex}
                 className="-mx-4 lg:mx-0"
@@ -667,6 +668,8 @@ function ResultView({ id }: { id: string | undefined }) {
                       object={focusedObject}
                       scan={scanState}
                       parentId={lookup?.id}
+                      partIndex={focusedObjectIndex ?? undefined}
+                      totalParts={orderedObjects.length}
                       disabled={retryInProgress || hasPendingRetryResult}
                       isIsolating={progressive.status === "isolating"}
                       onRetryCutout={progressive.status !== "ready" ? progressive.retry : undefined}
@@ -949,7 +952,7 @@ function LensAnswerCard({
           ) : lookupId ? (
             <Link
               to={`/result/${lookupId}/chat`}
-              className="col-span-2 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-white/75 bg-[linear-gradient(180deg,#FCFEFF_0%,#E8F1F7_58%,#DCE7F0_100%)] px-5 text-sm font-bold text-[#08131E] shadow-[inset_0_1px_0_#fff,0_6px_20px_rgba(0,0,0,0.28)] transition-all hover:brightness-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#86B2C0]"
+              className="col-span-2 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-white/80 bg-[linear-gradient(180deg,#FCFEFF_0%,#E8F1F7_58%,#DCE7F0_100%)] px-5 text-sm font-bold text-[#08131E] shadow-[inset_0_1px_0_#fff,0_0_24px_rgba(124,204,235,0.28),0_8px_22px_rgba(0,0,0,0.35)] transition-all hover:brightness-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8DCF0]"
             >
               <MessageSquare className="size-4" aria-hidden />
               Ask about this
@@ -1175,33 +1178,47 @@ function FollowUpPrompts({
   result: IdentificationResult;
 }) {
   const prompts = [
-    "What should I check next?",
-    "How serious is this?",
-    result.needsBetterPhoto ? "What photo angle would help?" : "What symptoms match this part?",
+    { label: "What should I check next?", question: "What should I check next?", highlight: false },
+    { label: "How serious is this?", question: "How serious is this?", highlight: false },
+    {
+      label: result.needsBetterPhoto ? "What photo angle would help?" : "What symptoms match this part?",
+      question: result.needsBetterPhoto ? "What photo angle would help?" : "What symptoms match this part?",
+      highlight: false,
+    },
+    {
+      label: "Quote & sanity check",
+      question: buildQuoteSanityCheckQuestion(result.partName),
+      highlight: true,
+    },
   ];
+
+  const promptClass = (highlight: boolean) =>
+    highlight
+      ? "inline-flex min-h-9 items-center rounded-full border border-[#8AC7DE]/45 bg-[#5E93A6]/14 px-3 py-1.5 text-left text-xs font-semibold text-[#E6F4FA] shadow-[0_0_16px_rgba(114,190,220,0.18)] transition-colors hover:border-[#A8DCF0] hover:bg-[#5E93A6]/22 disabled:opacity-45"
+      : "inline-flex min-h-9 items-center rounded-full border border-white/10 bg-[#080E16] px-3 py-1.5 text-left text-xs font-medium text-[#D4E4F0] transition-colors hover:border-[#86B2C0]/50 hover:text-white disabled:opacity-45";
 
   return (
     <section className="space-y-2 border-t border-white/10 pt-3" aria-label="Follow-up questions">
       <h3 className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#6E90AE]">Quick questions</h3>
       <div className="flex flex-wrap gap-1.5">
-        {prompts.map((question) =>
+        {prompts.map(({ label, question, highlight }) =>
           lookupId && !disabled ? (
             <Link
-              key={question}
+              key={label}
               to={`/result/${lookupId}/chat?q=${encodeURIComponent(question)}`}
-              className="inline-flex min-h-9 items-center rounded-full border border-white/10 bg-[#080E16] px-3 py-1.5 text-xs font-medium text-[#D4E4F0] transition-colors hover:border-[#86B2C0]/50 hover:text-white"
+              className={promptClass(highlight)}
             >
-              {question}
+              {label}
             </Link>
           ) : (
             <button
-              key={question}
+              key={label}
               type="button"
               disabled={disabled}
               onClick={() => onSaveAndAsk(question)}
-              className="inline-flex min-h-9 items-center rounded-full border border-white/10 bg-[#080E16] px-3 py-1.5 text-left text-xs font-medium text-[#D4E4F0] transition-colors hover:border-[#86B2C0]/50 hover:text-white disabled:opacity-45"
+              className={promptClass(highlight)}
             >
-              {question}
+              {label}
             </button>
           ),
         )}

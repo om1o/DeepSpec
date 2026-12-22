@@ -13,6 +13,8 @@ type Props = {
   scan: ScanAnalysisState;
   object: IsolatedObject;
   parentId?: string;
+  partIndex?: number;
+  totalParts?: number;
   disabled: boolean;
   isIsolating?: boolean;
   onRetryCutout?: () => void;
@@ -23,6 +25,8 @@ export function ResultScenePartCard({
   scan,
   object,
   parentId,
+  partIndex,
+  totalParts,
   disabled,
   isIsolating = false,
   onRetryCutout,
@@ -117,36 +121,38 @@ export function ResultScenePartCard({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 text-xs font-semibold text-[#B2CCDF] transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#86B2C0]"
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] px-3.5 text-xs font-semibold text-[#D4E4F0] transition-colors hover:border-[#8AC7DE]/45 hover:bg-white/[0.1] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8DCF0]"
         >
           <ArrowLeft className="size-3.5" aria-hidden />
           All parts
         </button>
 
-        <div className="flex items-center gap-1.5">
-          {hasCutout ? (
-            <Badge variant="success">Isolated</Badge>
-          ) : isIsolating ? (
-            <Badge variant="cyan">Refining…</Badge>
-          ) : (
-            <Badge variant="muted">Highlighted</Badge>
-          )}
-          {!hasCutout && onRetryCutout ? (
-            <button
-              type="button"
-              aria-label="Retry part cutout"
-              title="Retry cutout"
-              disabled={isIsolating}
-              onClick={onRetryCutout}
-              className="inline-flex size-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-[#8BA9C4] transition-colors hover:bg-white/[0.08] hover:text-white disabled:opacity-45"
-            >
-              <RefreshCw
-                className={`size-3.5 ${isIsolating ? "animate-spin motion-reduce:animate-none" : ""}`}
-                aria-hidden
-              />
-            </button>
-          ) : null}
-        </div>
+        {typeof partIndex === "number" && totalParts ? (
+          <span className="text-[11px] font-semibold text-[#8BA9C4]">
+            Part {partIndex + 1} of {totalParts}
+          </span>
+        ) : null}
+
+        {isIsolating || (!hasCutout && onRetryCutout) ? (
+          <div className="flex items-center gap-1.5">
+            {isIsolating ? <Badge variant="cyan">Refining…</Badge> : null}
+            {!hasCutout && onRetryCutout ? (
+              <button
+                type="button"
+                aria-label="Retry part cutout"
+                title="Retry cutout"
+                disabled={isIsolating}
+                onClick={onRetryCutout}
+                className="inline-flex size-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-[#8BA9C4] transition-colors hover:bg-white/[0.08] hover:text-white disabled:opacity-45"
+              >
+                <RefreshCw
+                  className={`size-3.5 ${isIsolating ? "animate-spin motion-reduce:animate-none" : ""}`}
+                  aria-hidden
+                />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div>
@@ -158,15 +164,18 @@ export function ResultScenePartCard({
             </Badge>
           ) : null}
         </div>
+        <p className="mt-1.5 text-xs leading-5 text-[#9BB7CE]">
+          Ask DeepSpec what this part does, common failure signs, or whether a repair quote makes sense.
+        </p>
       </div>
 
       {/* Show clean isolated cutout preview ONLY when an actual cutout is ready (no duplicate crop box). */}
       {hasCutout ? (
-        <div className="grid h-36 place-items-center overflow-hidden rounded-2xl border border-white/10 bg-[radial-gradient(circle_at_50%_42%,rgba(94,147,166,0.16),rgba(8,11,16,0.96))] p-3">
+        <div className="grid h-36 place-items-center overflow-hidden rounded-2xl border border-[#8AC7DE]/30 bg-[radial-gradient(circle_at_50%_45%,rgba(114,190,220,0.26),rgba(8,13,22,0.96))] p-3 shadow-[0_0_24px_rgba(94,147,166,0.2)]">
           <img
             alt={`Item view for ${object.name}`}
             src={object.isolatedImageBase64}
-            className="h-full w-full object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,0.55)]"
+            className="h-full w-full object-contain drop-shadow-[0_0_14px_rgba(124,204,235,0.55)]"
             onError={() => setFailedMask(object.isolatedImageBase64)}
           />
         </div>

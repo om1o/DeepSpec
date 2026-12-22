@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { motion } from "motion/react";
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from "react-zoom-pan-pinch";
-import { Crop, Image as ImageIcon, RotateCcw, Scan, Sparkles } from "lucide-react";
+import { Crop, Image as ImageIcon, RotateCcw, Scan, SlidersHorizontal, Sparkles } from "lucide-react";
 import type { IsolatedObject, VisualFocusBox, VisualFocusMode } from "../../types";
 import type { DerivedIssue, SceneChip } from "../../lib/resultFacts";
 import { cn } from "../../lib/cn";
@@ -181,7 +181,7 @@ function IsolatedPartViewContent({
       {showCutout && box ? (
         <motion.img
           alt={`Isolated ${label}`}
-          className="absolute object-contain drop-shadow-[0_18px_40px_rgba(2,6,23,0.6)]"
+          className="absolute object-contain drop-shadow-[0_0_2px_rgba(238,248,255,0.9)] drop-shadow-[0_0_12px_rgba(114,190,220,0.78)]"
           data-testid="isolated-part-image"
           src={isolatedImageBase64}
           style={percentBox(box)}
@@ -207,7 +207,7 @@ function IsolatedPartViewContent({
       {/* Subtle electric-cyan focus frame + crisp single label tag */}
       {view !== "original" && !editing && box ? (
         <div
-          className="pointer-events-none absolute rounded-[18px] ring-1 ring-[#86B2C0]/75"
+          className="pointer-events-none absolute rounded-[18px] ring-1 ring-[#A8DCF0]/85 shadow-[0_0_24px_rgba(94,147,166,0.32)]"
           data-testid="focused-part-window"
           style={percentBox(box)}
         >
@@ -597,8 +597,8 @@ function LensOverview({
                   filter:
                     view === "cutout" && objectHasCutout && !pulse
                       ? object.primary
-                        ? "drop-shadow(0 0 6px rgba(134,178,192,0.75))"
-                        : "drop-shadow(0 0 4px rgba(255,255,255,0.45))"
+                        ? "drop-shadow(0 0 2px rgba(238,248,255,0.9)) drop-shadow(0 0 12px rgba(114,190,220,0.78))"
+                        : "drop-shadow(0 0 2px rgba(235,245,255,0.65)) drop-shadow(0 0 7px rgba(134,178,192,0.55))"
                       : undefined,
                 }}
                 onClick={(event) => {
@@ -661,8 +661,8 @@ function LensOverview({
                     "pointer-events-auto relative flex size-7 items-center justify-center rounded-full border text-[11px] font-bold transition-transform duration-150 hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#86B2C0] motion-reduce:transition-none motion-reduce:hover:scale-100",
                     isOverview
                       ? object.primary
-                        ? "ds-lens-dot-pulse border-[#AAC9D3] bg-[#080B10]/88 text-white"
-                        : "border-white/75 bg-[#080B10]/80 text-[#EEF5FB] shadow-[0_4px_14px_rgba(0,0,0,0.55)]"
+                        ? "ds-lens-dot-pulse border-[#C9EAFF] bg-[#0B1826]/92 text-white"
+                        : "border-[#A8DCF0]/75 bg-[#080B10]/85 text-[#EEF5FB] shadow-[0_0_12px_rgba(114,190,220,0.42),0_4px_14px_rgba(0,0,0,0.55)]"
                       : "size-6 border-white/40 bg-[#080B10]/65 text-white/75 opacity-60 hover:opacity-100",
                   )}
                 >
@@ -684,7 +684,7 @@ function LensOverview({
       {/* Active focused part spotlight frame + ONE crisp non-overlapping tag */}
       {view !== "original" && !editing && focusedObject ? (
         <motion.div
-          className="pointer-events-none absolute rounded-[18px] ring-1 ring-[#86B2C0]/80"
+          className="pointer-events-none absolute rounded-[18px] ring-1 ring-[#A8DCF0]/85 shadow-[0_0_24px_rgba(94,147,166,0.32)]"
           data-testid="lens-focused-frame"
           initial={reducedMotion ? false : { opacity: 0.7, scale: 0.985 }}
           animate={reducedMotion ? undefined : { opacity: 1, scale: 1 }}
@@ -693,21 +693,23 @@ function LensOverview({
         >
           <CornerMarks />
           <div
-            className="absolute flex w-max items-center gap-2 rounded-full border border-white/15 bg-[#080B10]/90 px-3 py-1.5 text-white shadow-[0_12px_32px_rgba(0,0,0,0.6)] backdrop-blur-md"
+            className="absolute flex w-max items-center gap-2 rounded-full border border-[#8AC7DE]/45 bg-[#080B10]/92 px-3 py-1.5 text-white shadow-[0_0_20px_rgba(114,190,220,0.32),0_12px_32px_rgba(0,0,0,0.6)] backdrop-blur-md"
             data-testid="lens-focused-label"
             style={getFocusLabelPlacement(focusedObject.focusBox)}
           >
             <span
-              aria-hidden
+              aria-hidden="true"
               className={cn(
-                "size-1.5 shrink-0 rounded-full",
-                view === "cutout" && hasCutout(focusedObject) ? "bg-[#6FA98B]" : "bg-[#86B2C0]",
+                "inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold shadow-[0_0_10px_rgba(168,220,240,0.75)]",
+                view === "cutout" && hasCutout(focusedObject)
+                  ? "bg-[#A8DCF0] text-[#08131E]"
+                  : "bg-[#86B2C0] text-[#08131E]",
               )}
-            />
-            <span className="truncate text-xs font-bold tracking-tight">{focusedObject.name}</span>
-            <span className="text-[10px] font-semibold text-[#8BA9C4]">
-              {view === "cutout" && hasCutout(focusedObject) ? "Isolated" : "Focused"}
+            >
+              {(focusedIndex ?? 0) + 1}
             </span>
+            <span className="sr-only">{view === "cutout" && hasCutout(focusedObject) ? "Isolated" : "Focused"}</span>
+            <span className="truncate text-xs font-bold tracking-tight">{focusedObject.name}</span>
           </div>
         </motion.div>
       ) : null}
@@ -733,8 +735,8 @@ function LensOverview({
 }
 
 /**
- * Compact floating corner pill for switching photo view modes (Original / Areas / Cutout)
- * and entering area adjustment without cluttering the viewport.
+ * Compact floating corner button that opens a quiet popover for switching photo view modes
+ * (Original / Areas / Cutout) and entering area adjustment without crowding the main canvas.
  */
 function PhotoStagePill({
   view,
@@ -751,6 +753,29 @@ function PhotoStagePill({
   needsSelection?: boolean;
   onCorrect: () => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const menuContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open || editing) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, editing]);
+
   const modes = [
     { id: "original" as const, label: "Original", title: "Original photo", icon: ImageIcon },
     { id: "outline" as const, label: "Areas", title: "Show part areas", icon: Scan },
@@ -758,50 +783,77 @@ function PhotoStagePill({
   ];
 
   return (
-    <div
-      aria-label="Photo view options"
-      className="pointer-events-auto absolute bottom-3 right-3 z-[60] flex items-center gap-0.5 rounded-full border border-white/14 bg-[#080B10]/78 p-1 text-white shadow-[0_10px_28px_rgba(0,0,0,0.55)] backdrop-blur-md"
-    >
-      <div role="group" aria-label="Photo view" className="flex items-center gap-0.5">
-        {modes.map(({ id, label, title, icon: Icon }) => {
-          const active = view === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              aria-label={label}
-              title={title}
-              aria-pressed={active}
-              disabled={editing}
-              onClick={() => onView(id)}
-              className={cn(
-                "inline-flex size-8 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#86B2C0] disabled:opacity-45",
-                active
-                  ? "bg-[#F5F8FC] text-[#08131E] shadow-sm"
-                  : "text-[#B2CCDF] hover:bg-white/10 hover:text-white",
-              )}
-            >
-              <Icon className="size-3.5" aria-hidden />
-            </button>
-          );
-        })}
-      </div>
+    <div ref={menuContainerRef} className="pointer-events-auto absolute bottom-3 right-3 z-[60]">
+      {open && !editing ? (
+        <div
+          className="absolute bottom-11 right-0 w-44 rounded-2xl border border-white/14 bg-[#080B10]/94 p-1.5 text-white shadow-[0_16px_40px_rgba(0,0,0,0.7)] backdrop-blur-xl"
+        >
+          <div role="group" aria-label="Photo view" className="flex flex-col gap-0.5">
+            {modes.map(({ id, label, title, icon: Icon }) => {
+              const active = view === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-label={label}
+                  title={title}
+                  aria-pressed={active}
+                  disabled={editing}
+                  onClick={() => {
+                    onView(id);
+                    setOpen(false);
+                  }}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#86B2C0] disabled:opacity-45",
+                    active
+                      ? "bg-[#F5F8FC] text-[#08131E] shadow-sm"
+                      : "text-[#B2CCDF] hover:bg-white/10 hover:text-white",
+                  )}
+                >
+                  <Icon className="size-3.5 shrink-0" aria-hidden />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
 
-      {canCorrect ? (
-        <>
-          <span aria-hidden className="mx-0.5 h-4 w-px bg-white/15" />
-          <button
-            type="button"
-            aria-label="Correct area"
-            title={needsSelection ? "Select a part first to adjust its area" : "Adjust selected area"}
-            disabled={editing || needsSelection}
-            onClick={onCorrect}
-            className="inline-flex size-8 items-center justify-center rounded-full text-[#B2CCDF] transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#86B2C0] disabled:opacity-35"
-          >
-            <Crop className="size-3.5" aria-hidden />
-          </button>
-        </>
+          {canCorrect ? (
+            <>
+              <div aria-hidden className="my-1.5 h-px bg-white/10" />
+              <button
+                type="button"
+                aria-label="Correct area"
+                title={needsSelection ? "Select a part first to adjust its area" : "Adjust selected area"}
+                disabled={editing || needsSelection}
+                onClick={() => {
+                  setOpen(false);
+                  onCorrect();
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#B2CCDF] transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#86B2C0] disabled:opacity-35"
+              >
+                <Crop className="size-3.5 shrink-0" aria-hidden />
+                <span>Correct area</span>
+              </button>
+            </>
+          ) : null}
+        </div>
       ) : null}
+
+      <button
+        type="button"
+        aria-label="Photo view options"
+        aria-expanded={open}
+        aria-haspopup="true"
+        title="View options"
+        disabled={editing}
+        onClick={() => setOpen((previous) => !previous)}
+        className={cn(
+          "inline-flex size-10 items-center justify-center rounded-full border border-white/18 bg-[#080B10]/85 text-[#C7D8E6] shadow-[0_10px_28px_rgba(0,0,0,0.55)] backdrop-blur-md transition-all hover:border-[#8AC7DE]/60 hover:bg-[#0D1520] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A8DCF0] disabled:opacity-45",
+          (open || view !== "cutout") && "border-[#8AC7DE]/65 text-white shadow-[0_0_16px_rgba(114,190,220,0.35),0_10px_28px_rgba(0,0,0,0.55)]",
+        )}
+      >
+        <SlidersHorizontal className="size-4" aria-hidden />
+      </button>
     </div>
   );
 }
@@ -891,7 +943,7 @@ function ApproximateIssueArea({ anchor, text }: { anchor: VisualFocusBox; text: 
 }
 
 function CornerMarks() {
-  const common = "absolute size-5 border-[#AAC9D3]";
+  const common = "absolute size-5 border-[#C9EAFF] drop-shadow-[0_0_8px_rgba(124,204,235,0.75)]";
   return (
     <>
       <span aria-hidden className={`${common} -left-0.5 -top-0.5 rounded-tl-[16px] border-l-[3px] border-t-[3px]`} />

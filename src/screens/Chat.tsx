@@ -1,6 +1,7 @@
 import { accountStorageKey, getAccountScope, isAccountScopeCurrent } from "../lib/accountScope";
 import { mergeCloudLookup } from "../lib/lookupMerge";
 import { PROFESSIONAL_SAFETY_ACTION, safeChatContent, withSafeGuidance } from "../lib/safetyGuidance";
+import { buildQuoteSanityCheckQuestion } from "../lib/resultFacts";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { BrandLockup } from "../components/BrandLockup";
@@ -439,18 +440,19 @@ function ChatConversation({ id }: { id: string | undefined }) {
                     {canChat ? (
                       <div className="ds-chat-suggestions" aria-label="Suggested follow-up questions">
                         {[
-                          partName ? `What does this ${partName} do?` : "What does this part do?",
-                          "Which markings should I check?",
-                          "What should I ask my mechanic?",
+                          { label: partName ? `What does this ${partName} do?` : "What does this part do?", question: partName ? `What does this ${partName} do?` : "What does this part do?" },
+                          { label: "Which markings should I check?", question: "Which markings should I check?" },
+                          { label: "What should I ask my mechanic?", question: "What should I ask my mechanic?" },
+                          { label: "Quote & sanity check", question: buildQuoteSanityCheckQuestion(partName) },
                         ].map((suggestion) => (
                           <button
-                            key={suggestion}
+                            key={suggestion.label}
                             type="button"
                             disabled={inputDisabled}
                             className="ds-chat-suggestion-chip"
-                            onClick={() => draftEvidenceQuestion(suggestion)}
+                            onClick={() => draftEvidenceQuestion(suggestion.question)}
                           >
-                            {suggestion}
+                            {suggestion.label}
                           </button>
                         ))}
                       </div>

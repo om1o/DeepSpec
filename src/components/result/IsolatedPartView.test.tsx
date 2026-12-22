@@ -27,6 +27,14 @@ const sceneObjects: IsolatedObject[] = [
   },
 ];
 
+async function openViewOptions() {
+  const button = screen.getByRole("button", { name: "Photo view options" });
+  if (button.getAttribute("aria-expanded") !== "true") {
+    await userEvent.click(button);
+  }
+  return button;
+}
+
 function damageResult(regionLabel: string, observation = "Surface rust on the bracket."): IdentificationResult {
   return {
     partName: "Bracket",
@@ -90,12 +98,14 @@ describe("IsolatedPartView", () => {
         />,
       );
       if (puzzle) await userEvent.click(screen.getByRole("button", { name: "Select Xbox Controller" }));
+      await openViewOptions();
       await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
       expect(screen.getByTestId("focus-area-editor")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Apply area" })).toBeEnabled();
       expect(screen.queryByRole("button", { name: "Reset zoom" })).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
       expect(screen.queryByTestId("focus-area-editor")).not.toBeInTheDocument();
+      await openViewOptions();
       expect(screen.getByRole("button", { name: "Correct area" })).toBeEnabled();
     },
   );
@@ -116,12 +126,15 @@ describe("IsolatedPartView", () => {
           issue={{ text: "Crack", anchor: box }}
         />,
       );
+      await openViewOptions();
       expect(screen.getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
       expect(screen.getByAltText("Captured car part").className).not.toMatch(/blur|brightness|contrast|saturate/);
       expect(screen.queryByTestId("issue-callout")).not.toBeInTheDocument();
       expect(screen.queryByTestId("isolated-part-image")).not.toBeInTheDocument();
       expect(screen.queryByTestId("lens-object")).not.toBeInTheDocument();
+      await openViewOptions();
       await userEvent.click(screen.getByRole("button", { name: "Cutout", exact: true }));
+      await openViewOptions();
       expect(screen.getByRole("button", { name: "Cutout", exact: true })).toHaveAttribute("aria-pressed", "true");
       expect(
         puzzle ? screen.getAllByTestId("lens-object").length : screen.getAllByTestId("isolated-part-image").length,
@@ -154,6 +167,7 @@ describe("IsolatedPartView", () => {
           label="Unplaced engine identity"
         />,
       );
+      await openViewOptions();
       expect(screen.getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
       expect(screen.getByTestId("result-focus-frame")).toHaveAttribute("data-focus-mode", "full_frame");
       expect(screen.queryByTestId("isolated-part-image")).not.toBeInTheDocument();
@@ -162,6 +176,7 @@ describe("IsolatedPartView", () => {
       expect(screen.getByAltText("Captured car part")).toHaveAttribute("src", frame);
       expect(screen.getByAltText("Captured car part").className).not.toMatch(/blur|brightness|contrast|saturate/);
       for (const view of ["Cutout", "Areas"]) {
+        await openViewOptions();
         await userEvent.click(screen.getByRole("button", { name: view, exact: true }));
         expect(screen.queryByTestId("isolated-part-image")).not.toBeInTheDocument();
         expect(screen.queryByTestId("focused-part-window")).not.toBeInTheDocument();
@@ -183,6 +198,7 @@ describe("IsolatedPartView", () => {
     );
     expect(screen.queryByTestId("focus-area-editor")).not.toBeInTheDocument();
     expect(screen.queryByTestId("focused-part-window")).not.toBeInTheDocument();
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
     expect(screen.getByTestId("focus-area-editor")).toBeInTheDocument();
     expect(screen.getByRole("slider", { name: "Selection x" })).toHaveValue("16");
@@ -205,6 +221,7 @@ describe("IsolatedPartView", () => {
       />,
     );
     expect(screen.queryByTestId("issue-callout")).not.toBeInTheDocument();
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Areas", exact: true }));
     expect(screen.getByTestId("issue-callout")).toHaveTextContent("Surface rust");
     expect(screen.getByTestId("approximate-issue-area")).toHaveStyle({ left: "20%", top: "20%", width: "50%", height: "50%" });
@@ -217,6 +234,7 @@ describe("IsolatedPartView", () => {
     const replacementCorrection = vi.fn();
     const props = { variant: "result" as const, frameBase64: frame, focusMode: "crop" as const, label: "Engine" };
     const { rerender } = render(<IsolatedPartView {...props} focusBox={box} onCorrectFocus={originalCorrection} />);
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
     rerender(<IsolatedPartView {...props} focusBox={{ ...box, x: 0.4 }} onCorrectFocus={replacementCorrection} />);
     expect(screen.getByRole("slider", { name: "Selection x" })).toHaveValue("20");
@@ -324,6 +342,7 @@ describe("IsolatedPartView", () => {
     const original = <IsolatedPartView variant="result" frameBase64={frame} focusBox={box} focusMode="crop" label="Bracket" issue={issue} />;
     const { rerender } = render(original);
     expect(screen.getByTestId("approximate-issue-area")).toBeInTheDocument();
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Original", exact: true }));
     expect(screen.queryByTestId("approximate-issue-area")).not.toBeInTheDocument();
     expect(screen.getByAltText("Captured car part")).toHaveAttribute("src", frame);
@@ -431,7 +450,9 @@ describe("IsolatedPartView", () => {
         issue={{ text: "Crack", anchor: box }}
       />,
     );
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Original", exact: true }));
+    await openViewOptions();
     expect(screen.getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByAltText("Captured car part")).toHaveAttribute("src", frame);
     expect(screen.getByAltText("Captured car part").className).not.toMatch(/blur|brightness|contrast|saturate/);
@@ -442,10 +463,12 @@ describe("IsolatedPartView", () => {
 
   it("shows an outline on the unchanged source and restores the cutout when requested", async () => {
     render(<IsolatedPartView variant="result" frameBase64={frame} focusBox={box} focusMode="mask" isolatedImageBase64={cutout} label="Engine" />);
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Areas", exact: true }));
     expect(screen.getByTestId("focused-part-window")).toHaveStyle({ left: "20%", top: "20%" });
     expect(screen.getByAltText("Captured car part").className).not.toMatch(/blur|brightness|contrast/);
     expect(screen.queryByTestId("isolated-part-image")).not.toBeInTheDocument();
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Cutout", exact: true }));
     expect(screen.getByTestId("isolated-part-image")).toHaveAttribute("src", cutout);
   });
@@ -470,6 +493,7 @@ describe("IsolatedPartView", () => {
         onCorrectFocus={onCorrectFocus}
       />,
     );
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
     expect(screen.queryByTestId("isolated-part-image")).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "40" } });
@@ -477,6 +501,7 @@ describe("IsolatedPartView", () => {
     expect(onCorrectFocus).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Apply area" }));
     expect(onCorrectFocus).toHaveBeenCalledExactlyOnceWith({ ...box, x: 0.4, width: 0.6, confidence: 0 }, null);
+    await openViewOptions();
     expect(screen.getByRole("button", { name: "Areas", exact: true })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByTestId("focus-area-editor")).not.toBeInTheDocument();
   });
@@ -484,6 +509,7 @@ describe("IsolatedPartView", () => {
   it("cancels an edit without changing parent evidence", async () => {
     const onCorrectFocus = vi.fn();
     render(<IsolatedPartView variant="result" frameBase64={frame} focusBox={box} focusMode="crop" label="Engine" onCorrectFocus={onCorrectFocus} />);
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
     fireEvent.change(screen.getByRole("slider", { name: "Selection y" }), { target: { value: "30" } });
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -494,6 +520,7 @@ describe("IsolatedPartView", () => {
   it("normalizes a reversed pointer drag against the photo stage rather than the viewport", async () => {
     const onCorrectFocus = vi.fn();
     render(<IsolatedPartView variant="result" frameBase64={frame} focusBox={box} focusMode="crop" label="Engine" onCorrectFocus={onCorrectFocus} />);
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
     const surface = screen.getByTestId("focus-area-editor");
     vi.spyOn(surface, "getBoundingClientRect").mockReturnValue({
@@ -536,14 +563,18 @@ describe("IsolatedPartView", () => {
         onCorrectFocus={onCorrectFocus}
       />,
     );
+    await openViewOptions();
     expect(screen.getByRole("button", { name: "Correct area" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Select Wall poster" }));
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Original", exact: true }));
     expect(screen.queryByTestId("lens-object")).not.toBeInTheDocument();
     expect(screen.queryByTestId("lens-focused-frame")).not.toBeInTheDocument();
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Areas", exact: true }));
     expect(screen.getByRole("button", { name: "Select Wall poster" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByAltText("Isolated Wall poster")).not.toBeInTheDocument();
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
     fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "10" } });
     await userEvent.click(screen.getByRole("button", { name: "Apply area" }));
@@ -577,6 +608,7 @@ describe("IsolatedPartView", () => {
     const onCorrectFocus = vi.fn();
     const props = { variant: "result" as const, focusBox: box, focusMode: "crop" as const, label: "Engine", onCorrectFocus };
     const { rerender } = render(<IsolatedPartView {...props} frameBase64={frame} />);
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
     rerender(<IsolatedPartView {...props} frameBase64="data:image/jpeg;base64,new-photo" />);
     expect(screen.queryByTestId("focus-area-editor")).not.toBeInTheDocument();
@@ -622,10 +654,12 @@ describe("IsolatedPartView", () => {
     await userEvent.click(crop);
     expect(screen.getByTestId("lens-focused-label")).toHaveTextContent("Wall poster");
     expect(screen.getByTestId("lens-focused-label")).toHaveTextContent("Focused");
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
     fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "10" } });
     await userEvent.click(screen.getByRole("button", { name: "Apply area" }));
     expect(onCorrectFocus).toHaveBeenCalledExactlyOnceWith({ ...objects[1].focusBox, x: 0.1, confidence: 0 }, 1);
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Original", exact: true }));
     expect(screen.queryByTestId("lens-object")).not.toBeInTheDocument();
     expect(screen.queryByTestId("lens-focused-frame")).not.toBeInTheDocument();
@@ -639,6 +673,7 @@ describe("IsolatedPartView", () => {
     const props = { variant: "result" as const, frameBase64: frame, focusMode: "mask" as const, label: "Parts" };
     const { rerender } = render(<IsolatedPartView {...props} objects={objects} onCorrectFocus={originalCorrection} />);
     await userEvent.click(screen.getByRole("button", { name: "Select Wall poster" }));
+    await openViewOptions();
     await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
     rerender(<IsolatedPartView {...props} objects={[objects[1], objects[0]]} onCorrectFocus={replacementCorrection} />);
     expect(screen.getByRole("slider", { name: "Selection x" })).toHaveValue("5");
@@ -717,5 +752,35 @@ describe("edge-safe label placement (labels stay inside the overflow-hidden stag
   it("puts the label above the box, or below when the box hugs the top", () => {
     expect(getFocusLabelPlacement(b(0.2, 0.4, 0.2, 0.2))).toMatchObject({ bottom: "calc(100% + 10px)" });
     expect(getFocusLabelPlacement(b(0.2, 0.05, 0.2, 0.2))).toMatchObject({ top: "calc(100% + 10px)" });
+  });
+});
+
+describe("photo view options popover", () => {
+  it("hides Original, Areas, Cutout, and Correct area until Photo view options is clicked", async () => {
+    render(
+      <IsolatedPartView
+        variant="result"
+        frameBase64={frame}
+        focusBox={box}
+        focusMode="mask"
+        isolatedImageBase64={cutout}
+        label="Bracket"
+        onCorrectFocus={vi.fn()}
+      />
+    );
+
+    const trigger = screen.getByRole("button", { name: "Photo view options" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Original", exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Areas", exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cutout", exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Correct area" })).not.toBeInTheDocument();
+
+    await userEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Original", exact: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Areas", exact: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cutout", exact: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Correct area" })).toBeInTheDocument();
   });
 });

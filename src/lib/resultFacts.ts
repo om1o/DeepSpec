@@ -4,6 +4,12 @@ import type { IdentificationResult, SceneObject, VisualFocusBox } from "../types
 import type { SimpleResultSummary } from "./simpleResultSummary";
 import { describesVisibleDamage } from "./damageWords";
 
+/** Builds a grounded plain-English prompt to sanity-check a repair quote and urgency. */
+export function buildQuoteSanityCheckQuestion(partName?: string): string {
+  const subject = partName?.trim() || "part";
+  return `Explain what this ${subject} does in plain English, whether any visible issue looks urgent or minor, and what fair questions to ask a mechanic before paying for a quote.`;
+}
+
 /** The first sentence describing visible damage, or null when nothing looks wrong. */
 export function findVisibleIssue(result: IdentificationResult): string | null {
   return result.visibleObservations.find((item) => describesVisibleDamage(item))

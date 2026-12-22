@@ -694,6 +694,7 @@ describe("Scanner", () => {
     expect(isolateSceneObjects).toHaveBeenCalledTimes(source === "cached" ? 0 : 1);
 
     await userEvent.click(screen.getByRole("button", { name: "Select Reservoir" }));
+    await userEvent.click(screen.getByRole("button", { name: "Photo view options" }));
     await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
     fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "40" } });
     await userEvent.click(screen.getByRole("button", { name: "Apply area" }));
@@ -827,6 +828,7 @@ describe("Scanner", () => {
     await userEvent.click(screen.getByRole("button", { name: "Scan now" }));
     await userEvent.click(await screen.findByRole("button", { name: "Select Wrench" }));
     await userEvent.click(screen.getByRole("button", { name: "Analyze selected area" }));
+    await userEvent.click(screen.getByRole("button", { name: "Photo view options" }));
     await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
     fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "40" } });
     await userEvent.click(screen.getByRole("button", { name: "Apply area" }));
@@ -1189,6 +1191,7 @@ describe("Scanner", () => {
     expect(await screen.findByRole("heading", { level: 3, name: "Alternator" })).toBeInTheDocument();
     expect(screen.getByTestId("focused-part-overlay")).toHaveAttribute("data-focus-mode", "full_frame");
     expect(screen.queryByTestId("focused-part-window")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Photo view options" }));
     expect(screen.getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
   }, 10000);
 
@@ -1274,6 +1277,7 @@ describe("Scanner", () => {
     render(<MemoryRouter><Scanner /></MemoryRouter>);
     await userEvent.click(screen.getByRole("button", { name: "Scan now" }));
     await screen.findByRole("heading", { level: 3, name: "Alternator" });
+    await userEvent.click(screen.getByRole("button", { name: "Photo view options" }));
     await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
     fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "40" } });
     await userEvent.click(screen.getByRole("button", { name: "Apply area" }));
@@ -2390,7 +2394,8 @@ describe("Scanner", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Resume 2-photo draft" }));
     await analyzeReviewedPhotos();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Areas", exact: true }));
+    await userEvent.click(await screen.findByRole("button", { name: "Photo view options" }));
+    await userEvent.click(screen.getByRole("button", { name: "Areas", exact: true }));
     expect(screen.getByTestId("issue-callout")).toHaveTextContent(issue);
     expect(screen.getByAltText("Reviewed scan photo")).toHaveAttribute("src", photos[0].imageBase64);
     await userEvent.click(screen.getByRole("button", { name: "2. Close-up" }));
@@ -2399,6 +2404,7 @@ describe("Scanner", () => {
     expect(screen.queryByTestId("issue-callout")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "1. Overview" }));
     expect(screen.getByAltText("Reviewed scan photo")).toHaveAttribute("src", photos[0].imageBase64);
+    await userEvent.click(screen.getByRole("button", { name: "Photo view options" }));
     await userEvent.click(screen.getByRole("button", { name: "Areas", exact: true }));
     expect(screen.getByTestId("issue-callout")).toHaveTextContent(issue);
     expect(identifyCapturedFrame).toHaveBeenCalledTimes(1);
@@ -2430,11 +2436,15 @@ describe("Scanner", () => {
     const review = await screen.findByRole("region", { name: "Photo review" });
     await waitFor(() => expect(getLookups()[0]?.result?.photoReview).toEqual(photoReview));
     const saved = JSON.stringify(getLookups());
+    await userEvent.click(screen.getByRole("button", { name: "Photo view options" }));
     await userEvent.click(screen.getByRole("button", { name: "Areas", exact: true }));
     await userEvent.click(within(review).getByRole("button", { name: "View Photo 1 — Overview for disagreement d1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Photo view options" }));
     expect(screen.getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Photo view options" }));
     expect(screen.getByAltText("Reviewed scan photo")).toHaveAttribute("src", photos[0].imageBase64);
     await userEvent.click(within(review).getByRole("button", { name: "View Photo 2 — Close-up for disagreement d1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Photo view options" }));
     expect(screen.getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByAltText("Reviewed scan photo")).toHaveAttribute("src", photos[1].imageBase64);
     expect(identifyCapturedFrame).toHaveBeenCalledTimes(1);

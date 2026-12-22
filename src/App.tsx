@@ -2,23 +2,25 @@ import type { ReactNode } from "react";
 import { Fragment, lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Auth from "./screens/Auth";
-import Chat from "./screens/Chat";
-import EarlyAccess from "./screens/EarlyAccess";
 import History from "./screens/History";
-import Account from "./screens/Account";
-import Pricing from "./screens/Pricing";
-import Result from "./screens/Result";
-import Shop from "./screens/Shop";
-import ShopJob from "./screens/ShopJob";
-import ShopNewJob from "./screens/ShopNewJob";
 import { getVerifiedAuthUser, subscribeToAuthChanges } from "./services/auth";
 import { getAccountScope, setActiveAccount } from "./lib/accountScope";
 
 const loadScanner = () => import("./screens/Scanner");
+const loadResult = () => import("./screens/Result");
 const Scanner = lazy(loadScanner);
-// Load capture tools on app routes after the intro.
+const Result = lazy(loadResult);
+const Chat = lazy(() => import("./screens/Chat"));
+const EarlyAccess = lazy(() => import("./screens/EarlyAccess"));
+const Pricing = lazy(() => import("./screens/Pricing"));
+const Shop = lazy(() => import("./screens/Shop"));
+const ShopNewJob = lazy(() => import("./screens/ShopNewJob"));
+const ShopJob = lazy(() => import("./screens/ShopJob"));
+const Account = lazy(() => import("./screens/Account"));
+// Load capture & result tools on app routes after the intro.
 if (window.location.pathname !== "/" && !window.location.pathname.startsWith("/intro")) {
   void loadScanner().catch(() => {});
+  setTimeout(() => void loadResult().catch(() => {}), 400);
 }
 
 type AuthStatus = "checking" | "allowed" | "blocked";
@@ -169,7 +171,9 @@ export default function App() {
         path="/early-access"
         element={
           <RequireAuth>
-            <EarlyAccess />
+            <Suspense fallback={<ScannerRouteFallback />}>
+              <EarlyAccess />
+            </Suspense>
           </RequireAuth>
         }
       />
@@ -177,7 +181,9 @@ export default function App() {
         path="/pricing"
         element={
           <RequireAuth>
-            <Pricing />
+            <Suspense fallback={<ScannerRouteFallback />}>
+              <Pricing />
+            </Suspense>
           </RequireAuth>
         }
       />
@@ -185,7 +191,9 @@ export default function App() {
         path="/shop"
         element={
           <RequireAuth>
-            <Shop />
+            <Suspense fallback={<ScannerRouteFallback />}>
+              <Shop />
+            </Suspense>
           </RequireAuth>
         }
       />
@@ -193,7 +201,9 @@ export default function App() {
         path="/shop/new"
         element={
           <RequireAuth>
-            <ShopNewJob />
+            <Suspense fallback={<ScannerRouteFallback />}>
+              <ShopNewJob />
+            </Suspense>
           </RequireAuth>
         }
       />
@@ -201,7 +211,9 @@ export default function App() {
         path="/shop/jobs/:jobId"
         element={
           <RequireAuth>
-            <ShopJob />
+            <Suspense fallback={<ScannerRouteFallback />}>
+              <ShopJob />
+            </Suspense>
           </RequireAuth>
         }
       />
@@ -209,7 +221,9 @@ export default function App() {
         path="/account"
         element={
           <RequireAuth>
-            <Account />
+            <Suspense fallback={<ScannerRouteFallback />}>
+              <Account />
+            </Suspense>
           </RequireAuth>
         }
       />
@@ -217,7 +231,9 @@ export default function App() {
         path="/result"
         element={
           <RequireAuth>
-            <Result />
+            <Suspense fallback={<ScannerRouteFallback />}>
+              <Result />
+            </Suspense>
           </RequireAuth>
         }
       />
@@ -225,7 +241,9 @@ export default function App() {
         path="/result/:id"
         element={
           <RequireAuth>
-            <Result />
+            <Suspense fallback={<ScannerRouteFallback />}>
+              <Result />
+            </Suspense>
           </RequireAuth>
         }
       />
@@ -233,7 +251,9 @@ export default function App() {
         path="/result/:id/chat"
         element={
           <RequireAuth>
-            <Chat />
+            <Suspense fallback={<ScannerRouteFallback />}>
+              <Chat />
+            </Suspense>
           </RequireAuth>
         }
       />

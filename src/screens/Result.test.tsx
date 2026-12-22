@@ -211,6 +211,7 @@ describe("Result", () => {
     await openToolsTab(user, "Inspection");
     await user.click(screen.getByRole("button", { name: "Collect requested photo" }));
     await user.click(screen.getByRole("button", { name: "View selected source image" }));
+    await user.click(screen.getByRole("button", { name: "Photo view options" }));
     expect(screen.getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("img", { name: "Captured car part" })).toHaveAttribute("src", local.photos![1].imageBase64);
     expect(screen.queryByTestId("isolated-part-image")).not.toBeInTheDocument();
@@ -326,10 +327,11 @@ describe("Result", () => {
     canvas.scrollIntoView = vi.fn();
     await openToolsTab(user, "Inspection");
     await user.click(screen.getByRole("button", { name: `View Photo ${photoId === "bay" ? "1 — Overview" : "2 — Close-up"} for disagreement d1` }));
-    expect(screen.getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("img", { name: "Captured car part" })).toHaveAttribute("src", local.photos!.find((photo) => photo.id === photoId)!.imageBase64);
     expect(screen.queryByTestId("isolated-part-image")).not.toBeInTheDocument();
     expect(canvas).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Photo view options" }));
+    expect(screen.getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
     expect(identify).not.toHaveBeenCalled();
     expect(getLookup(local.id)?.result?.photoReview).toEqual(local.result!.photoReview);
   });
@@ -347,6 +349,7 @@ describe("Result", () => {
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
     renderResult({ ...successfulScan, savedLookup: local }, `/result/${local.id}`);
 
+    await user.click(screen.getByRole("button", { name: "Photo view options" }));
     await user.click(screen.getByRole("button", { name: "Correct area" }));
     fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "25" } });
     await user.click(screen.getByRole("button", { name: "Apply area" }));
@@ -382,6 +385,7 @@ describe("Result", () => {
 
     expect(screen.getByAltText("Captured car part")).toHaveAttribute("src", frame.imageBase64);
     expect(screen.queryByTestId("issue-callout")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Photo view options" }));
     await user.click(screen.getByRole("button", { name: "Areas", exact: true }));
     expect(screen.getByTestId("issue-callout")).toHaveTextContent(issue);
     await user.click(screen.getByRole("button", { name: "2. Close-up" }));
@@ -389,9 +393,11 @@ describe("Result", () => {
     expect(screen.getByTestId("result-focus-frame")).toHaveAttribute("data-focus-mode", "full_frame");
     expect(screen.queryByTestId("issue-callout")).not.toBeInTheDocument();
     expect(screen.queryByTestId("focused-part-window")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Photo view options" }));
     expect(screen.getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("button", { name: "1. Overview" }));
     expect(screen.getByAltText("Captured car part")).toHaveAttribute("src", frame.imageBase64);
+    await user.click(screen.getByRole("button", { name: "Photo view options" }));
     await user.click(screen.getByRole("button", { name: "Areas", exact: true }));
     expect(screen.getByTestId("issue-callout")).toHaveTextContent(issue);
     expect(getLookup(local.id)?.result?.evidenceRegions).toEqual(local.result?.evidenceRegions);
@@ -408,6 +414,7 @@ describe("Result", () => {
     const sync = vi.spyOn(cloudSync, "syncLookupToCloud");
     renderResult({ ...successfulScan, savedLookup: local }, `/result/${local.id}`);
     await user.click(screen.getByRole("button", { name: "Select Bracket" }));
+    await user.click(screen.getByRole("button", { name: "Photo view options" }));
     await user.click(screen.getByRole("button", { name: "Correct area" }));
     fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "35" } });
     const newer = { ...local, isolatedObjects: [local.isolatedObjects![0], { ...local.isolatedObjects![1], name: "Reservoir", focusBox: { ...box, x: 0.4 } }] };
@@ -423,6 +430,7 @@ describe("Result", () => {
     const local = makeLookup({ focusBox: { x: 0.1, y: 0.1, width: 0.3, height: 0.4, confidence: 0 }, focusMode: "crop" });
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
     renderResult({ ...successfulScan, savedLookup: local }, `/result/${local.id}`);
+    await userEvent.click(screen.getByRole("button", { name: "Photo view options" }));
     await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), "[]");
     await userEvent.click(screen.getByRole("button", { name: "Apply area" }));
@@ -432,6 +440,7 @@ describe("Result", () => {
 
   it("applies an open unsaved editor to the same scan after Save without duplicating it", async () => {
     renderResult({ ...successfulScan, focusBox: { x: 0.1, y: 0.1, width: 0.3, height: 0.4, confidence: 0 }, focusMode: "crop" });
+    await userEvent.click(screen.getByRole("button", { name: "Photo view options" }));
     await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
     fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "30" } });
     await userEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
@@ -458,11 +467,13 @@ describe("Result", () => {
       .mockResolvedValueOnce({ ok: true, message: "Selection synced." });
     renderResult({ ...successfulScan, savedLookup: local }, `/result/${local.id}`);
 
+    await user.click(screen.getByRole("button", { name: "Photo view options" }));
     await user.click(screen.getByRole("button", { name: "Correct area" }));
     fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "20" } });
     await user.click(screen.getByRole("button", { name: "Apply area" }));
     expect(sync).toHaveBeenCalledTimes(1);
 
+    await user.click(screen.getByRole("button", { name: "Photo view options" }));
     await user.click(screen.getByRole("button", { name: "Correct area" }));
     fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "40" } });
     await user.click(screen.getByRole("button", { name: "Apply area" }));
@@ -619,6 +630,7 @@ describe("Result", () => {
     expect(screen.getByAltText("Captured car part")).toHaveAttribute("src", replacement.frame.imageBase64);
     expect(screen.getByTestId("result-focus-frame")).toHaveAttribute("data-focus-mode", "full_frame");
     expect(screen.queryByTestId("focused-part-window")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Photo view options" }));
     expect(screen.getByRole("button", { name: "Original", exact: true })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("heading", { level: 1, name: "Alternator" })).not.toBeInTheDocument();
     expect(screen.getByText("Replacement photo is not analyzed.")).toBeInTheDocument();
@@ -944,7 +956,8 @@ describe("Result", () => {
     const card = screen.getByRole("region", { name: "Selected part details" });
     expect(within(card).getByRole("img", { name: "Item view for Bracket" })).toHaveAttribute("src", "data:image/png;base64,YQ==");
     await userEvent.click(within(card).getByRole("button", { name: "Ask about this part" }));
-    expect(await screen.findByRole("heading", { name: "Bracket" })).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Ask DeepSpec" });
+    expect(screen.getByRole("heading", { name: "Bracket" })).toBeInTheDocument();
     expect(identify).not.toHaveBeenCalled();
   });
 
@@ -1682,6 +1695,20 @@ describe("Result", () => {
     });
 
     expect(await screen.findByAltText("Isolated Alternator")).toHaveAttribute("src", upgradedMask);
+  });
+
+  it("exposes a plain-English Quote & sanity check prompt that drafts grounded mechanic questions in Chat", async () => {
+    const user = userEvent.setup();
+    const local = makeLookup();
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    renderResult({ ...successfulScan, savedLookup: local }, `/result/${local.id}`);
+
+    await user.click(screen.getByRole("link", { name: "Quote & sanity check" }));
+
+    expect(await screen.findByRole("heading", { name: "Ask DeepSpec" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Ask a follow-up question")).toHaveValue(
+      "Explain what this Alternator does in plain English, whether any visible issue looks urgent or minor, and what fair questions to ask a mechanic before paying for a quote.",
+    );
   });
 });
 

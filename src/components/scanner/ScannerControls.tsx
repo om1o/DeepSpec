@@ -58,7 +58,7 @@ export function ScannerControls({
 
       {!cropBoxEnabled ? (
         <div className="flex items-center justify-center" style={{ width: 86, height: 86 }}>
-          <div className="flex items-center justify-center rounded-full" style={{ width: 86, height: 86, background: "rgba(94,147,166,0.06)", border: "1px solid rgba(94,147,166,0.22)" }}>
+          <div className="flex items-center justify-center rounded-full" style={{ width: 86, height: 86, background: "rgba(114,190,220,0.09)", border: "1px solid rgba(168,220,240,0.34)", boxShadow: "0 0 24px rgba(124,204,235,0.22)" }}>
             <button
               type="button"
               aria-label="Scan now"
@@ -68,10 +68,10 @@ export function ScannerControls({
               style={{
                 width: 68,
                 height: 68,
-                border: "1px solid rgba(94, 147, 166, 0.60)",
-                background: "rgba(94, 147, 166, 0.08)",
-                color: "#86B2C0",
-                boxShadow: "0 0 18px rgba(94,147,166,0.30)",
+                border: "1.5px solid rgba(168, 220, 240, 0.78)",
+                background: "rgba(114, 190, 220, 0.14)",
+                color: "#C9EAFF",
+                boxShadow: "0 0 26px rgba(124,204,235,0.42), inset 0 0 12px rgba(124,204,235,0.16)",
                 animation: "ds-btn-pulse 2.4s ease-in-out infinite",
               }}
             >

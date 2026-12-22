@@ -47,14 +47,14 @@ export default function ShopNewJob() {
   }
 
   return (
-    <main className="min-h-dvh bg-[var(--ds-page)] px-4 pb-8 pt-[max(18px,env(safe-area-inset-top))] text-slate-950">
+    <main className="min-h-dvh bg-[var(--ds-page)] px-4 pb-8 pt-[max(18px,env(safe-area-inset-top))] text-[var(--ds-fg-1)]">
       <div className="mx-auto w-full max-w-4xl">
         <header className="flex items-center justify-between gap-3">
           <div>
             <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--ds-accent)]">Shop intake</p>
             <h1 className="mt-1 text-3xl font-black tracking-tight">New job</h1>
           </div>
-          <Link to="/shop" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-900">
+          <Link to="/shop" className="rounded-full border border-[var(--ds-border)] bg-[var(--ds-elevated)] px-4 py-2 text-sm font-bold text-[var(--ds-fg-1)] transition-colors hover:border-[#8AC7DE]/45 hover:bg-[var(--ds-surface)]">
             Queue
           </Link>
         </header>
@@ -65,7 +65,7 @@ export default function ShopNewJob() {
           </div>
         ) : null}
 
-        <form className="mt-6 rounded-[8px] border border-slate-200 bg-white p-5 shadow-sm" onSubmit={handleSubmit}>
+        <form className="mt-6 rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-surface)] p-5 shadow-[0_14px_40px_rgba(0,0,0,0.32)]" onSubmit={handleSubmit}>
           <section>
             <h2 className="text-lg font-black tracking-tight">Required before scan</h2>
             <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -75,8 +75,8 @@ export default function ShopNewJob() {
             </div>
           </section>
 
-          <section className="mt-7 border-t border-slate-100 pt-5">
-            <p className="mb-3 text-sm font-semibold text-slate-500">Year, make and model are required for a shop job. Other vehicle details are optional.</p>
+          <section className="mt-7 border-t border-[var(--ds-border)] pt-5">
+            <p className="mb-3 text-sm font-semibold text-[var(--ds-fg-3)]">Year, make and model are required for a shop job. Other vehicle details are optional.</p>
             <VehicleContextEditor value={form} hideSymptom onChange={(context) => setForm((current) => ({
               ...current, ...context,
               year: context?.year ?? "", make: context?.make ?? "", model: context?.model ?? "",
@@ -91,9 +91,9 @@ export default function ShopNewJob() {
               <TextField label="Bay / RO number" value={form.bayOrRo} onChange={(value) => updateField("bayOrRo", value)} />
             </div>
             <label className="mt-4 block">
-              <span className="text-sm font-bold text-slate-700">Notes</span>
+              <span className="text-sm font-bold text-[var(--ds-fg-2)]">Notes</span>
               <textarea
-                className="mt-1 min-h-28 w-full rounded-[8px] border border-slate-200 px-3 py-2 text-sm font-semibold outline-none focus:border-[var(--ds-accent)]"
+                className="mt-1 min-h-28 w-full rounded-xl border border-[var(--ds-border)] bg-[#08111B] px-3 py-2 text-sm font-semibold text-[var(--ds-fg-1)] placeholder:text-[var(--ds-fg-mute)] outline-none focus:border-[#8AC7DE]"
                 onChange={(event) => updateField("notes", event.target.value)}
                 value={form.notes}
               />
@@ -101,7 +101,7 @@ export default function ShopNewJob() {
           </section>
 
           <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
-            <Link to="/shop" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-900">
+            <Link to="/shop" className="rounded-full border border-[var(--ds-border)] bg-[var(--ds-elevated)] px-4 py-2 text-sm font-bold text-[var(--ds-fg-1)] transition-colors hover:border-[#8AC7DE]/45 hover:bg-[var(--ds-surface)]">
               Cancel
             </Link>
             <Button type="submit">
@@ -127,12 +127,12 @@ function TextField({
 }) {
   return (
     <label className="block">
-      <span className="text-sm font-bold text-slate-700">
+      <span className="text-sm font-bold text-[var(--ds-fg-2)]">
         {label}
         {required ? <span className="text-[var(--ds-warn-ink)]"> *</span> : null}
       </span>
       <input
-        className="mt-1 w-full rounded-[8px] border border-slate-200 px-3 py-2 text-sm font-semibold outline-none focus:border-[var(--ds-accent)]"
+        className="mt-1 w-full rounded-xl border border-[var(--ds-border)] bg-[#08111B] px-3 py-2 text-sm font-semibold text-[var(--ds-fg-1)] placeholder:text-[var(--ds-fg-mute)] outline-none focus:border-[#8AC7DE]"
         onChange={(event) => onChange(event.target.value)}
         required={required}
         value={value ?? ""}

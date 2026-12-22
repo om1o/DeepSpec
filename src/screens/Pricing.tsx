@@ -108,7 +108,14 @@ export default function Pricing() {
 
         <section className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {REVENUE_PLANS.map((plan) => (
-            <article key={plan.id} className="flex min-h-[370px] flex-col rounded-[8px] border border-white/[0.10] bg-white/[0.055] p-5 shadow-[0_14px_44px_rgba(0,0,0,0.28)]">
+            <article
+              key={plan.id}
+              className={`flex min-h-[370px] flex-col rounded-[8px] border p-5 ${
+                plan.id === "plus_monthly"
+                  ? "border-[#8AC7DE]/45 bg-white/[0.08] shadow-[0_0_28px_rgba(94,147,166,0.22),0_14px_44px_rgba(0,0,0,0.35)]"
+                  : "border-white/[0.10] bg-white/[0.055] shadow-[0_14px_44px_rgba(0,0,0,0.28)]"
+              }`}
+            >
               <p className="min-h-[34px] text-xs font-extrabold uppercase tracking-[0.12em] text-[var(--slate-300)]">{plan.audience}</p>
               <h2 className="mt-3 text-xl font-black tracking-tight text-white">{plan.name}</h2>
               <p className="mt-2 text-3xl font-black text-white">{plan.price}</p>
@@ -122,7 +129,7 @@ export default function Pricing() {
                 ))}
               </ul>
               <button
-                className="mt-5 h-11 rounded-[8px] border border-[var(--electric-300)] bg-[var(--electric-500)]/[0.14] px-4 text-sm font-bold text-white disabled:opacity-50"
+                className="mt-5 h-11 rounded-[8px] border border-[var(--electric-300)] bg-[var(--electric-500)]/[0.14] px-4 text-sm font-bold text-white transition-all hover:border-[#A8DCF0] hover:bg-[var(--electric-500)]/[0.24] hover:shadow-[0_0_18px_rgba(124,204,235,0.28)] disabled:opacity-50"
                 disabled={activePlanId !== null}
                 onClick={() => void startCheckout(plan.id)}
                 type="button"

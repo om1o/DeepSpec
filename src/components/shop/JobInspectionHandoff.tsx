@@ -39,16 +39,16 @@ export function JobInspectionHandoff({ context, disabled = false }: Props) {
   }
 
   if (!isAccountScopeCurrent(scope)) return <p role="alert">Account changed. Job inspections are hidden; reopen the job.</p>;
-  return <section aria-label="Job inspection handoff" className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-    <h2 className="text-lg font-black tracking-tight">Inspection handoff</h2>
-    <p className="mt-2 text-sm leading-6 text-slate-600">Choose the saved inspection that should start the report. Its linked evidence can be included; selecting it does not combine every scan in this job or confirm that they show the same vehicle.</p>
-    <p className="mt-2 text-xs text-slate-500">This list uses job records saved in this browser. Cloud history is not searched here. Missing details stay unknown.</p>
+  return <section aria-label="Job inspection handoff" className="rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-surface)] p-5 text-[var(--ds-fg-1)] shadow-[0_14px_40px_rgba(0,0,0,0.32)]">
+    <h2 className="text-lg font-black tracking-tight text-[var(--ds-fg-1)]">Inspection handoff</h2>
+    <p className="mt-2 text-sm leading-6 text-[var(--ds-fg-2)]">Choose the saved inspection that should start the report. Its linked evidence can be included; selecting it does not combine every scan in this job or confirm that they show the same vehicle.</p>
+    <p className="mt-2 text-xs text-[var(--ds-fg-mute)]">This list uses job records saved in this browser. Cloud history is not searched here. Missing details stay unknown.</p>
     {context.unavailableScanIds.length ? <p role="alert" className="mt-3 break-words text-sm">Unavailable on this device: {context.unavailableScanIds.join(", ")}. These scans cannot be selected.</p> : null}
     {context.conflictingScanIds.length ? <p role="alert" className="mt-3 break-words text-sm">Conflicting job membership: {context.conflictingScanIds.join(", ")}. These scans name a different job and are excluded from selection.</p> : null}
     {missingOriginals.length ? <p role="alert" className="mt-3 break-words text-sm">First original unavailable: {missingOriginals.map((scan) => scan.id).join(", ")}. No other photo or cutout is substituted.</p> : null}
     <label className="mt-4 block text-sm font-bold">
       Overview inspection
-      <select className="mt-2 min-h-11 w-full rounded-lg border border-slate-300 bg-white p-2 text-base" value={selected?.id ?? ""} disabled={disabled || !eligible.length} onChange={(event) => select(event.target.value)}>
+      <select className="mt-2 min-h-11 w-full rounded-xl border border-[var(--ds-border)] bg-[#08111B] p-2 text-base text-[var(--ds-fg-1)] outline-none focus:border-[#8AC7DE]" value={selected?.id ?? ""} disabled={disabled || !eligible.length} onChange={(event) => select(event.target.value)}>
         <option value="">Choose an inspection…</option>
         {eligible.map((scan) => <option key={scan.id} value={scan.id}>{scanTitle(scan)} — saved {displayDate(scan.createdAt)} — {scan.id}</option>)}
       </select>
@@ -59,7 +59,7 @@ export function JobInspectionHandoff({ context, disabled = false }: Props) {
     {message ? <p role="alert" className="mt-3 text-sm">{message}</p> : null}
     {selected ? <div className="mt-4 space-y-3" aria-label="Selected overview inspection">
       <div className="flex flex-col gap-4 sm:flex-row">
-        <ScanThumb src={firstOriginal(selected)} alt={`First original of ${scanTitle(selected)}`} className="h-32 w-40 max-w-full rounded-lg border border-slate-200 object-contain" />
+        <ScanThumb src={firstOriginal(selected)} alt={`First original of ${scanTitle(selected)}`} className="h-32 w-40 max-w-full rounded-xl border border-[var(--ds-border)] bg-[#08111B] object-contain" />
         <div className="min-w-0 flex-1 text-sm">
           <h3 className="font-bold">{scanTitle(selected)}</h3>
           <p className="mt-1">Saved {displayDate(selected.createdAt)}. This is the saved date, not a verified photo exposure date.</p>
@@ -68,10 +68,10 @@ export function JobInspectionHandoff({ context, disabled = false }: Props) {
         </div>
       </div>
       <VehicleDifference context={context} scan={selected} />
-      <Link className="inline-flex min-h-11 items-center rounded-full border border-slate-300 px-4 text-sm font-bold" aria-disabled={disabled} to={`/result/${encodeURIComponent(selected.id)}`} onClick={(event) => {
+      <Link className="inline-flex min-h-11 items-center rounded-full border border-[var(--ds-border)] bg-[var(--ds-elevated)] px-4 text-sm font-bold text-[var(--ds-fg-1)] transition-colors hover:border-[#8AC7DE]/45" aria-disabled={disabled} to={`/result/${encodeURIComponent(selected.id)}`} onClick={(event) => {
         try { assertCurrent(); } catch (error) { event.preventDefault(); setMessage(error instanceof Error ? error.message : "Refresh this job before opening the inspection."); }
       }}>Open this inspection</Link>
-      <p className="text-xs text-slate-500">Use your browser’s Back action to return to this job and its selected overview.</p>
+      <p className="text-xs text-[var(--ds-fg-mute)]">Use your browser’s Back action to return to this job and its selected overview.</p>
       <InspectionReportExport lookupId={selected.id} jobContext={context} disabled={disabled} />
     </div> : null}
   </section>;
@@ -102,8 +102,8 @@ function VehicleDifference({ context, scan }: { context: JobInspectionContext; s
     return Boolean(first && second && first !== second);
   });
   return different.length
-    ? <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">Saved vehicle details differ from this job: {different.map((field) => field === "buildDetails" ? "build / option details" : field).join(", ")}. Review the originals and vehicle identity before handoff; membership does not resolve this difference.</p>
-    : <p className="text-sm text-slate-600">Job membership and matching or missing vehicle details do not establish that this inspection shows the same vehicle.</p>;
+    ? <p role="alert" className="rounded-xl border border-[var(--ds-warn-line)] bg-[var(--ds-warn-soft)] p-3 text-sm text-[#F6E8D0]">Saved vehicle details differ from this job: {different.map((field) => field === "buildDetails" ? "build / option details" : field).join(", ")}. Review the originals and vehicle identity before handoff; membership does not resolve this difference.</p>
+    : <p className="text-sm text-[var(--ds-fg-3)]">Job membership and matching or missing vehicle details do not establish that this inspection shows the same vehicle.</p>;
 }
 function suppliedFact(value: unknown) {
   const result = typeof value === "string" ? value.trim().replace(/\s+/g, " ").toLowerCase() : "";

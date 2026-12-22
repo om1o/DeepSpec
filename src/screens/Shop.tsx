@@ -28,7 +28,7 @@ export default function Shop() {
   }
 
   return (
-    <main className="min-h-dvh bg-[var(--ds-page)] px-4 pb-8 pt-[max(18px,env(safe-area-inset-top))] text-slate-950">
+    <main className="min-h-dvh bg-[var(--ds-page)] px-4 pb-8 pt-[max(18px,env(safe-area-inset-top))] text-[var(--ds-fg-1)]">
       <div className="mx-auto w-full max-w-6xl">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
@@ -38,10 +38,10 @@ export default function Shop() {
             <p className="mt-2 text-sm font-semibold text-[var(--ds-fg-2)]">{getCurrentOrganization().name}</p>
           </div>
           <div className="flex flex-wrap justify-end gap-2">
-            <Link to="/history" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-900">
+            <Link to="/history" className="rounded-full border border-[var(--ds-border)] bg-[var(--ds-elevated)] px-4 py-2 text-sm font-bold text-[var(--ds-fg-1)] transition-colors hover:border-[#8AC7DE]/45 hover:bg-[var(--ds-surface)]">
               History
             </Link>
-            <Link to="/scan" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-900">
+            <Link to="/scan" className="rounded-full border border-[var(--ds-border)] bg-[var(--ds-elevated)] px-4 py-2 text-sm font-bold text-[var(--ds-fg-1)] transition-colors hover:border-[#8AC7DE]/45 hover:bg-[var(--ds-surface)]">
               Scan
             </Link>
             <Link to="/shop/new" className="rounded-full bg-[var(--ds-accent)] px-4 py-2 text-sm font-bold text-white shadow-sm">
@@ -58,16 +58,16 @@ export default function Shop() {
         </section>
 
         <section className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_330px]">
-          <div className="rounded-[8px] border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-surface)] p-4 shadow-[0_14px_40px_rgba(0,0,0,0.32)]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-black tracking-tight">Technician queue</h2>
-                <p className="mt-1 text-sm font-semibold text-slate-500">Needs review, confirmed, and corrected jobs stay searchable.</p>
+                <p className="mt-1 text-sm font-semibold text-[var(--ds-fg-3)]">Needs review, confirmed, and corrected jobs stay searchable.</p>
               </div>
               <label className="min-w-[220px]">
                 <span className="sr-only">Search shop jobs</span>
                 <input
-                  className="w-full rounded-[8px] border border-slate-200 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[var(--ds-accent)]"
+                  className="w-full rounded-xl border border-[var(--ds-border)] bg-[#08111B] px-3 py-2 text-sm font-semibold text-[var(--ds-fg-1)] placeholder:text-[var(--ds-fg-mute)] outline-none focus:border-[#8AC7DE]"
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Search VIN, RO, customer, symptom"
                   value={query}
@@ -82,9 +82,9 @@ export default function Shop() {
                 ))}
               </div>
             ) : (
-              <div className="mt-6 rounded-[8px] border border-dashed border-slate-200 bg-slate-50 p-6 text-center">
+              <div className="mt-6 rounded-2xl border border-dashed border-[var(--ds-border)] bg-[var(--ds-elevated)] p-6 text-center">
                 <p className="text-sm font-bold text-[var(--ds-accent)]">{jobs.length ? "No jobs match" : "No shop jobs yet"}</p>
-                <p className="mt-2 text-sm leading-6 text-slate-500">Create a job before scanning so the answer has vehicle and complaint context.</p>
+                <p className="mt-2 text-sm leading-6 text-[var(--ds-fg-3)]">Create a job before scanning so the answer has vehicle and complaint context.</p>
                 <Button className="mt-4" onClick={() => window.location.assign("/shop/new")}>
                   New job
                 </Button>
@@ -93,7 +93,7 @@ export default function Shop() {
           </div>
 
           <aside className="space-y-4">
-            <section className="rounded-[8px] border border-slate-200 bg-white p-4 shadow-sm">
+            <section className="rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-surface)] p-4 shadow-[0_14px_40px_rgba(0,0,0,0.32)]">
               <h2 className="text-lg font-black tracking-tight">Accuracy feedback</h2>
               <div className="mt-3 grid grid-cols-3 gap-2">
                 <MiniMetric label="Review" value={String(metrics.needsReviewScans)} />
@@ -105,7 +105,7 @@ export default function Shop() {
                 className={`mt-4 w-full rounded-[8px] px-4 py-3 text-left text-sm font-bold ${
                   permission.learningOptIn
                     ? "bg-[var(--ds-ok-soft)] text-[var(--ds-ok-ink)]"
-                    : "bg-slate-100 text-slate-700"
+                    : "border border-white/10 bg-[var(--ds-elevated)] text-[var(--ds-fg-2)]"
                 }`}
                 onClick={handleLearningToggle}
                 type="button"
@@ -114,22 +114,22 @@ export default function Shop() {
                   ? `${metrics.learnedCorrections} shop corrections available for review. Tap to opt out.`
                   : "Model improvement is off. Tap to allow corrections to be reviewed."}
               </button>
-              <p className="mt-2 text-xs leading-5 text-slate-500">This preference is saved on this device. Corrections are not automatically verified or used to train a model.</p>
+              <p className="mt-2 text-xs leading-5 text-[var(--ds-fg-3)]">This preference is saved on this device. Corrections are not automatically verified or used to train a model.</p>
             </section>
 
-            <section className="rounded-[8px] border border-slate-200 bg-white p-4 shadow-sm">
+            <section className="rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-surface)] p-4 shadow-[0_14px_40px_rgba(0,0,0,0.32)]">
               <h2 className="text-lg font-black tracking-tight">Missed categories</h2>
               {metrics.topMissedCategories.length ? (
                 <div className="mt-3 space-y-2">
                   {metrics.topMissedCategories.map((item) => (
-                    <div key={item.category} className="flex items-center justify-between gap-3 rounded-[8px] bg-slate-50 px-3 py-2 text-sm font-bold">
+                    <div key={item.category} className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[var(--ds-elevated)] px-3 py-2 text-sm font-bold text-[var(--ds-fg-1)]">
                       <span className="capitalize">{item.category}</span>
                       <span>{item.count}</span>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="mt-3 text-sm leading-6 text-slate-500">No corrected scans yet.</p>
+                <p className="mt-3 text-sm leading-6 text-[var(--ds-fg-3)]">No corrected scans yet.</p>
               )}
             </section>
           </aside>
@@ -151,8 +151,8 @@ function JobRow({ job }: { job: ShopJob }) {
         <p className="mt-1 text-sm font-semibold text-slate-500">
           {job.year} {job.make} {job.model} / {job.technicianName}
         </p>
-        <p className="mt-2 line-clamp-2 text-sm leading-6 text-slate-600">{job.symptom}</p>
-        <div className="mt-2 flex flex-wrap gap-2 text-xs font-bold text-slate-400">
+        <p className="mt-2 line-clamp-2 text-sm leading-6 text-[var(--ds-fg-2)]">{job.symptom}</p>
+        <div className="mt-2 flex flex-wrap gap-2 text-xs font-bold text-[var(--ds-fg-mute)]">
           {job.vin ? <span>VIN {job.vin}</span> : <span>VIN needed</span>}
           {job.bayOrRo ? <span>RO {job.bayOrRo}</span> : null}
           <span>{job.scanIds.length} scan{job.scanIds.length === 1 ? "" : "s"}</span>
@@ -162,7 +162,7 @@ function JobRow({ job }: { job: ShopJob }) {
         <Link to={`/scan?jobId=${encodeURIComponent(job.id)}`} className="rounded-full bg-[var(--ds-accent)] px-4 py-2 text-sm font-bold text-white">
           Scan
         </Link>
-        <Link to={`/shop/jobs/${encodeURIComponent(job.id)}`} className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-900">
+        <Link to={`/shop/jobs/${encodeURIComponent(job.id)}`} className="rounded-full border border-[var(--ds-border)] bg-[var(--ds-elevated)] px-4 py-2 text-sm font-bold text-[var(--ds-fg-1)] transition-colors hover:border-[#8AC7DE]/45 hover:bg-[var(--ds-surface)]">
           Open
         </Link>
       </div>
@@ -172,8 +172,8 @@ function JobRow({ job }: { job: ShopJob }) {
 
 function MetricTile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-[8px] border border-slate-200 bg-white p-4 shadow-sm">
-      <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-slate-400">{label}</p>
+    <div className="rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-surface)] p-4 shadow-[0_14px_40px_rgba(0,0,0,0.32)]">
+      <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-[var(--ds-fg-mute)]">{label}</p>
       <p className="mt-2 text-2xl font-black tracking-tight">{value}</p>
     </div>
   );
@@ -181,8 +181,8 @@ function MetricTile({ label, value }: { label: string; value: string }) {
 
 function MiniMetric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-[8px] bg-slate-50 p-3">
-      <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-400">{label}</p>
+    <div className="rounded-xl border border-white/10 bg-[var(--ds-elevated)] p-3">
+      <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-[var(--ds-fg-mute)]">{label}</p>
       <p className="mt-1 text-lg font-black">{value}</p>
     </div>
   );
@@ -190,7 +190,7 @@ function MiniMetric({ label, value }: { label: string; value: string }) {
 
 function StatusPill({ label, quiet = false }: { label: string; quiet?: boolean }) {
   return (
-    <span className={`rounded-full px-2.5 py-1 text-[11px] font-black capitalize ${quiet ? "bg-slate-100 text-slate-500" : "bg-[var(--ds-accent-soft)] text-[var(--ds-accent)]"}`}>
+    <span className={`rounded-full px-2.5 py-1 text-[11px] font-black capitalize ${quiet ? "bg-white/[0.06] text-[var(--ds-fg-3)]" : "bg-[#5E93A6]/22 text-[#A8DCF0]"}`}>
       {label.replaceAll("_", " ")}
     </span>
   );

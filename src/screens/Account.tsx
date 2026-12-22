@@ -94,7 +94,7 @@ export default function Account() {
   }
 
   return (
-    <main className="min-h-dvh bg-[var(--ds-page)] px-4 pb-8 pt-[max(18px,env(safe-area-inset-top))] text-slate-950">
+    <main className="min-h-dvh bg-[var(--ds-page)] px-4 pb-8 pt-[max(18px,env(safe-area-inset-top))] text-[var(--ds-fg-1)]">
       <div className="mx-auto w-full max-w-2xl">
         <header className="ds-app-header">
           <BrandLockup size="sm" />
@@ -102,17 +102,17 @@ export default function Account() {
             <Link to="/scan" className="text-sm font-semibold text-[var(--slate-100)]">
               Scan
             </Link>
-            <Link to="/pricing" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-900">
+            <Link to="/pricing" className="rounded-full border border-[var(--ds-border)] bg-[var(--ds-elevated)] px-4 py-2 text-sm font-bold text-[var(--ds-fg-1)] transition-colors hover:border-[#8AC7DE]/45 hover:bg-[var(--ds-surface)]">
               Pricing
             </Link>
           </nav>
         </header>
 
-        <section className="mt-8 rounded-[8px] border border-slate-200 bg-white p-6 shadow-sm">
+        <section className="mt-8 rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-surface)] p-6 shadow-[0_14px_40px_rgba(0,0,0,0.32)]">
           <p className="text-sm font-extrabold uppercase tracking-[0.14em] text-[var(--ds-accent)]">Account</p>
           <h1 className="mt-3 text-3xl font-black tracking-tight">Your DeepSpec access</h1>
           {checkoutState === "success" ? (
-            <p className="mt-3 rounded-[8px] bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900">
+            <p className="mt-3 rounded-xl border border-[#8AC7DE]/30 bg-[#5E93A6]/14 px-3 py-2 text-sm font-semibold text-[#D4E4F0]">
               Checkout complete. Paid scans unlock once entitlement verification confirms an active plan.
             </p>
           ) : null}
@@ -121,13 +121,13 @@ export default function Account() {
             <Metric label="Scans used" value={formatMetric(entitlement.scansUsed)} />
             <Metric label="Remaining" value={formatMetric(remaining)} />
           </div>
-          <p className="mt-5 text-sm leading-6 text-slate-600">
+          <p className="mt-5 text-sm leading-6 text-[var(--ds-fg-3)]">
             Status: {getAccessStatus(entitlement)}.
             {" "}
             {verification.status === "checking" ? "Checking account access..." : getVerificationMessage(verification, entitlement.status)}
           </p>
           <button
-            className="mt-5 h-11 rounded-full bg-slate-950 px-4 text-sm font-bold text-white disabled:opacity-50"
+            className="mt-5 h-11 rounded-full border border-white/75 bg-[#F5F8FC] px-4 text-sm font-bold text-[#08131E] shadow-[0_0_20px_rgba(124,204,235,0.22)] transition-all hover:brightness-105 disabled:opacity-50"
             disabled={verification.status === "checking"}
             onClick={() => void openBillingPortal()}
             type="button"
@@ -135,12 +135,12 @@ export default function Account() {
             Manage billing
           </button>
           {portalStatus ? (
-            <p className="mt-3 text-sm font-semibold text-slate-600">{portalStatus}</p>
+            <p className="mt-3 text-sm font-semibold text-[var(--ds-fg-3)]">{portalStatus}</p>
           ) : null}
         </section>
 
-        <section className="mt-4 rounded-[8px] border border-slate-200 bg-white p-6 text-sm leading-6 text-slate-600 shadow-sm">
-          <h2 className="text-lg font-black tracking-tight text-slate-950">How access works</h2>
+        <section className="mt-4 rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-surface)] p-6 text-sm leading-6 text-[var(--ds-fg-3)] shadow-[0_14px_40px_rgba(0,0,0,0.32)]">
+          <h2 className="text-lg font-black tracking-tight text-[var(--ds-fg-1)]">How access works</h2>
           <p className="mt-2">
             Free and paid scan usage must come from the server account record tied to your verified session. Saved scans in this browser do not determine your allowance.
           </p>
@@ -184,9 +184,9 @@ function formatMetric(value: number | null) {
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-[8px] border border-slate-100 bg-slate-50 p-3">
-      <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-slate-400">{label}</p>
-      <p className="mt-1 text-lg font-black text-slate-950">{value}</p>
+    <div className="rounded-xl border border-white/10 bg-[var(--ds-elevated)] p-3">
+      <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-[var(--ds-fg-mute)]">{label}</p>
+      <p className="mt-1 text-lg font-black text-[var(--ds-fg-1)]">{value}</p>
     </div>
   );
 }
