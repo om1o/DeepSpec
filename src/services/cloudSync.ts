@@ -1,7 +1,7 @@
 import { accountStorageKey, getAccountScope, isAccountScopeCurrent, type AccountScope } from "../lib/accountScope";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { getAuthClient } from "./auth";
-import { assertCloudSyncEnabled, CLOUD_SYNC_DISABLED_MESSAGE, isCloudSyncEnabled } from "./cloudSyncPolicy";
+import { assertCloudSyncEnabled, CLOUD_SYNC_DISABLED_MESSAGE, isCloudSyncEnabled, type CloudSyncPurpose } from "./cloudSyncPolicy";
 import { getLookup, readLookups, recordCloudRevision, recordCloudSaveAttempt } from "./storage";
 import type { FeedbackSubmission, Lookup, WaitlistSignup } from "../types";
 import { feedbackCloudMessage, getFeedbackIssue, normalizeFeedbackContext } from "./feedbackDetails";
@@ -79,9 +79,12 @@ export type CloudBatchSyncResult = {
   synced: number;
 };
 
-export function getCloudSyncStatus(): CloudSyncStatus {
-  if (!isCloudSyncEnabled()) return { configured: false, message: CLOUD_SYNC_DISABLED_MESSAGE };
-  const config = getCloudSyncConfig();
+export function getCloudSyncStatus(purpose: CloudSyncPurpose = "records"): CloudSyncStatus {
+  if (purpose === "records" && getAccountScope().isGuest) {
+    return { configured: false, message: "Guest scans are saved in this browser. Use a verified account for cloud history." };
+  }
+  if (!isCloudSyncEnabled(purpose)) return { configured: false, message: CLOUD_SYNC_DISABLED_MESSAGE };
+  const config = getCloudSyncConfig(purpose);
 
   if (!config) {
     return {
@@ -92,7 +95,9 @@ export function getCloudSyncStatus(): CloudSyncStatus {
 
   return {
     configured: true,
-    message: "Cloud sync is set up. Run a quick check to confirm your scans save and stay private.",
+    message: purpose === "submissions"
+      ? "Waitlist and feedback forms can send the information you submit."
+      : "Cloud sync is set up. Run a quick check to confirm your scans save and stay private.",
   };
 }
 
@@ -380,7 +385,8 @@ async function performLookupSync(lookup: Lookup, scope: AccountScope, guard: () 
   const original = await uploadEvidenceImage(supabase, user.id, lookup.id, lookup.frame.imageBase64, "original", guard);
   const imagePath = original.image_path;
   const isolatedImage = await uploadIsolatedImage(supabase, user.id, lookup, guard);
-  const cachedPaths = new Map([[`photo:${lookup.frame.imageBase64}`, imagePath]]);
+  const cachedPaths = new Map<string, string>();
+  if (isOwnedEvidencePath(imagePath, user.id, lookup.id)) cachedPaths.set(`photo:${lookup.frame.imageBase64}`, imagePath);
   if (lookup.isolatedImageBase64 && isolatedImage.isolated_image_path) cachedPaths.set(`isolated:${lookup.isolatedImageBase64}`, isolatedImage.isolated_image_path);
   const evidence = hasVisualEvidence(lookup) ? await uploadEvidenceBundle(supabase, user.id, lookup, guard, cachedPaths) : undefined;
   guard();
@@ -709,7 +715,10 @@ function clearedCutoutFields(lookup: Lookup) {
 async function uploadEvidenceImage(supabase: SupabaseClient, userId: string, lookupId: string, source: string, kind: "original" | "photo" | "isolated", guard: () => void) {
   if (!/^[a-zA-Z0-9._:-]+$/.test(lookupId) || lookupId === "." || lookupId === "..") throw new Error("Evidence not synced: invalid scan identity.");
   guard();
-  if (!source.startsWith("data:")) {
+  let image: ReturnType<typeof dataUrlToBlob>;
+  if (source.startsWith("data:")) {
+    image = dataUrlToBlob(source);
+  } else {
     let path: string | undefined;
     try {
       const url = new URL(source);
@@ -719,9 +728,16 @@ async function uploadEvidenceImage(supabase: SupabaseClient, userId: string, loo
     } catch { /* Invalid or foreign image references are never persisted. */ }
     const ownsPath = kind === "isolated" ? isOwnedEvidencePath : isOwnedOriginalPath;
     if (!ownsPath(path, userId, lookupId)) throw new Error("Evidence not synced: a saved photo reference does not belong to this account and scan. Reopen the saved scan before retrying.");
-    return { image_path: path } as { image_path: string; image_hash?: string | null; image_mime_type?: string; image_byte_length?: number };
+    if (kind !== "photo" || isOwnedEvidencePath(path, userId, lookupId)) {
+      return { image_path: path } as { image_path: string; image_hash?: string | null; image_mime_type?: string; image_byte_length?: number };
+    }
+    // Older bundle readers only accept photos in the scan folder. Keep the flat original untouched.
+    const { data: blob, error } = await supabase.storage.from(SCAN_BUCKET).download(path);
+    guard();
+    if (error || !blob?.size) throw new Error("The original photo could not be retrieved for this group. Reopen the scan and retry.");
+    image = { blob, bytes: new Uint8Array(await blob.arrayBuffer()), byteLength: blob.size,
+      contentType: blob.type, extension: getImageExtension(blob.type) };
   }
-  const image = dataUrlToBlob(source);
   if (!["image/jpeg", "image/png", "image/webp"].includes(image.contentType)) throw new Error("Evidence not synced: unsupported image format.");
   const hash = await hashBytes(image.bytes);
   if (kind === "isolated" && !hash) throw new Error("A secure connection is required to verify the isolated image.");
@@ -911,14 +927,14 @@ function hasOcrEvidence(lookup: Lookup) {
 }
 
 export async function syncWaitlistSignupToCloud(signup: WaitlistSignup): Promise<CloudSyncResult> {
-  if (!isCloudSyncEnabled()) return { ok: false, message: CLOUD_SYNC_DISABLED_MESSAGE };
-  const config = getCloudSyncConfig();
+  if (!isCloudSyncEnabled("submissions")) return { ok: false, message: CLOUD_SYNC_DISABLED_MESSAGE };
+  const config = getCloudSyncConfig("submissions");
   if (!config) {
     return { ok: false, message: "Cloud sync is not configured yet." };
   }
 
   try {
-    const supabase = await getClient();
+    const supabase = await getClient("submissions");
     const inserted = await supabase.from("waitlist_signups").insert({
       email: signup.email,
       main_problem: signup.mainProblem,
@@ -941,24 +957,24 @@ export async function syncWaitlistSignupToCloud(signup: WaitlistSignup): Promise
 }
 
 export async function syncFeedbackToCloud(feedback: FeedbackSubmission): Promise<CloudSyncResult> {
-  if (!isCloudSyncEnabled()) return { ok: false, message: CLOUD_SYNC_DISABLED_MESSAGE };
+  if (!isCloudSyncEnabled("submissions")) return { ok: false, message: CLOUD_SYNC_DISABLED_MESSAGE };
   const scope = getAccountScope();
   function checkFeedbackAccount() {
     const current = getAccountScope();
     if (current.userId !== scope.userId || current.generation !== scope.generation) throw new Error("Account changed. Reopen feedback before sending it again.");
   }
-  const config = getCloudSyncConfig();
+  const config = getCloudSyncConfig("submissions");
   if (!config) {
     return { ok: false, message: "Cloud sync is not configured yet." };
   }
 
   try {
-    const supabase = await getClient();
+    const supabase = await getClient("submissions");
     checkFeedbackAccount();
     const issue = getFeedbackIssue(feedback.issue);
     const context = normalizeFeedbackContext(feedback.context);
     let linkedScan = false;
-    if (context && scope.userId) {
+    if (context && scope.userId && !scope.isGuest) {
       const ownedScan = await supabase.from("scan_lookups").select("local_id")
         .eq("user_id", scope.userId).eq("local_id", context.scanId)
         .abortSignal(AbortSignal.timeout(15000)).maybeSingle();
@@ -987,8 +1003,8 @@ export async function syncFeedbackToCloud(feedback: FeedbackSubmission): Promise
   }
 }
 
-function getCloudSyncConfig(): CloudSyncConfig | null {
-  if (!isCloudSyncEnabled()) return null;
+function getCloudSyncConfig(purpose?: CloudSyncPurpose): CloudSyncConfig | null {
+  if (!isCloudSyncEnabled(purpose)) return null;
   const env = import.meta.env;
   const url = env.VITE_SUPABASE_URL?.trim();
   const key = env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -1000,8 +1016,8 @@ function getCloudSyncConfig(): CloudSyncConfig | null {
   return { key, url };
 }
 
-async function getClient() {
-  assertCloudSyncEnabled();
+async function getClient(purpose?: CloudSyncPurpose) {
+  assertCloudSyncEnabled(purpose);
   // Reuse the single persistent auth client so only one GoTrueClient ever
   // owns the shared auth-token storage key. Callers have already validated
   // config (same VITE_SUPABASE_* env that getAuthClient reads), so a null
@@ -1041,7 +1057,7 @@ async function ensureCloudUser(supabase: SupabaseClient, scope: AccountScope): P
 }
 
 function assertVerifiedCloudUser(user: User) {
-  if (user.is_anonymous !== true && !user.email_confirmed_at && !user.phone_confirmed_at) {
+  if (user.is_anonymous === true || (!user.email_confirmed_at && !user.phone_confirmed_at)) {
     throw new Error("Sign in to a verified account before syncing. Confirm your email or phone first.");
   }
 }

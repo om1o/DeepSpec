@@ -1717,6 +1717,19 @@ describe("Scanner", () => {
     expect(identifyCapturedFrame).not.toHaveBeenCalled();
   });
 
+  it.each(["unsupported_photo_count", "response_blocked"])("lets the user edit an uploaded draft directly after %s", async (code) => {
+    const { AIServiceError } = await import("../services/aiService");
+    identifyCapturedFrame.mockRejectedValueOnce(new AIServiceError(code, "Provider unavailable"));
+    render(<MemoryRouter><Scanner /></MemoryRouter>);
+    await userEvent.upload(screen.getByLabelText("Upload photo"), new File(["part"], "part.jpg", { type: "image/jpeg" }));
+    await analyzeReviewedPhotos();
+    await screen.findByTestId("scan-analysis-workspace");
+    await userEvent.click(screen.getByRole("button", { name: "Resume 1-photo draft" }));
+    const dialog = await screen.findByRole("dialog", { name: "Review inspection photos" });
+    expect(within(dialog).getAllByRole("img")).toHaveLength(1);
+    expect(identifyCapturedFrame).toHaveBeenCalledTimes(1);
+  }, 10000);
+
   it("reviews both labeled photos and verifies their durable group without rewriting it before asking the provider", async () => {
     render(<MemoryRouter><Scanner /></MemoryRouter>);
     await userEvent.upload(screen.getByLabelText("Upload photo"), [
@@ -1747,6 +1760,7 @@ describe("Scanner", () => {
     await screen.findByRole("heading", { level: 3, name: "Alternator" });
     expect(getLookups()[0].photoRelationship).toBe("independent");
     expect(getLookups()[0].photos).toEqual(reviewed);
+    expect(screen.queryByRole("button", { name: "Resume 2-photo draft" })).not.toBeInTheDocument();
   }, 10000);
 
   it("keeps the requested marking guide through capture, chooser cancellation, close and reload before explicit analysis", async () => {

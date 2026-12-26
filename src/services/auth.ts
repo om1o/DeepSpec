@@ -111,7 +111,7 @@ async function verifyAuthUser(client: SupabaseClient, revision = authRevision, e
   const matchesIdentity = (user: User) => (!expectedUserId || user.id === expectedUserId)
     && (identity === undefined || (user.is_anonymous === true) === (identity === "guest"));
   if (cachedUser && matchesIdentity(cachedUser)) {
-    setActiveAccount(cachedUser.id);
+    setActiveAccount(cachedUser.id, cachedUser.is_anonymous);
     return cachedUser;
   }
 
@@ -132,7 +132,7 @@ async function verifyAuthUser(client: SupabaseClient, revision = authRevision, e
 
   if (explicitSignIn) setSignOutLock(false);
   verifiedAuthUserCache = { user: data.user, verifiedAt: Date.now(), generation };
-  setActiveAccount(data.user.id);
+  setActiveAccount(data.user.id, data.user.is_anonymous);
   return data.user;
 }
 

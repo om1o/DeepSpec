@@ -20,6 +20,20 @@ describe("visual selection source matching", () => {
   });
   afterEach(() => { vi.unstubAllEnvs(); setActiveAccount(null); });
 
+  it.each(["jpg", "png", "webp"])("accepts a renewed flat original only for this owner and scan (%s)", (extension) => {
+    const flat = `/storage/v1/object/sign/scan-images/${owner}/${lookupId}.${extension}`;
+    const old = snapshot(signed("old", flat)), fresh = snapshot(signed("fresh", flat));
+    expect(visualSelectionSourceMatches(old, fresh, context)).toBe(true);
+    expect(visualSelectionSourceMatches(old, fresh, { lookupId: "another" })).toBe(false);
+    expect(visualSelectionSourceMatches(old, snapshot(signed("fresh", flat, "&width=300")), context)).toBe(false);
+    expect(visualSelectionSourceMatches(
+      { ...old, isolatedImageBase64: old.frame.imageBase64 },
+      { ...old, isolatedImageBase64: fresh.frame.imageBase64 }, context,
+    )).toBe(false);
+    setActiveAccount("other-owner");
+    expect(visualSelectionSourceMatches(old, fresh, context)).toBe(false);
+  });
+
   it("permits token renewal for the same owned original, photo and cutout references", () => {
     const source = (token: string): ScanAnalysisState => ({
       ...snapshot(signed(token)),

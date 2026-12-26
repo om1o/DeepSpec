@@ -256,7 +256,7 @@ async function createGroqChatResponse(request: ChatRequest, apiKey: string): Pro
     if (!message) {
       return errorResponse(502, "invalid_response", "The AI provider did not return a usable chat answer.");
     }
-    const grounded = guardSelectedPartIdentifierAnswer(message, request);
+    const grounded = guardSelectedPartIdentifierAnswer(message, request, useSavedEvidence);
     const reply = useSavedEvidence ? `${SAVED_EVIDENCE_ONLY}\n\n${grounded}` : grounded;
     if (reply.length > 6000) {
       return errorResponse(502, "incomplete_response", "The AI reply was too long to save. Try asking a shorter, more specific question.");
@@ -521,12 +521,13 @@ function cleanChatMessage(value: string | null) {
   return cleaned || null;
 }
 
-function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest) {
-  if (!request.selectedPart || !asksForExactIdentifier(request.currentQuestion)) {
-    return message;
-  }
-
-  if (citesReadableSelectedPartMarking(message) || (statesIdentifierLimit(message) && !containsPossibleIdentifier(message))) {
+function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest, textOnly = false) {
+  if (!request.selectedPart) return message;
+  const hasIdentifier = containsPossibleIdentifier(message);
+  // A follow-up can repeat a number from an earlier turn without asking for it again.
+  const repeatsIdentifier = hasIdentifier && (asksForExactIdentifier(request.userMessage) || asksForExactIdentifier(message));
+  if (!asksForExactIdentifier(request.currentQuestion) && !repeatsIdentifier) return message;
+  if ((!textOnly && citesReadableSelectedPartMarking(message)) || (statesIdentifierLimit(message) && !hasIdentifier)) {
     return message;
   }
 
@@ -534,7 +535,7 @@ function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest
 }
 
 function asksForExactIdentifier(message: string) {
-  return /\b(?:part|serial|model|oem|casting|catalog)\s*(?:#|(?:number|no|code|id|identifier)\b)|\bexact\s+(?:part|serial|model|oem|casting|catalog)\b/i.test(message);
+  return /\b(?:part(?!\s*#\s*\d{1,2}\b)|serial|model|oem|casting|catalog)\s*(?:#|(?:number|no|code|id|identifier)\b)|\bexact\s+(?:part|serial|model|oem|casting|catalog)\b/i.test(message);
 }
 
 function asksForExactFitment(message: string) {

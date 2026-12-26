@@ -34,7 +34,7 @@ export default function EarlyAccess() {
   const [contactEmail, setContactEmail] = useState("");
   const [waitlistStatus, setWaitlistStatus] = useState<string | null>(null);
   const [feedbackStatus, setFeedbackStatus] = useState<string | null>(null);
-  const cloudSync = getCloudSyncStatus();
+  const cloudSync = getCloudSyncStatus("submissions");
   const cloudStatusMessage = cloudSync.message;
   const demandSignals = useMemo(
     () => [

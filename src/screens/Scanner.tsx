@@ -1354,7 +1354,7 @@ export default function Scanner() {
   // auto-target reticle + default shutter and feeds its region into the same identify pipeline.
   const cropBoxEnabled = isCropBoxEnabled();
   const captureNoticePosition = cameraState === "blocked" ? "relative mx-4" : "fixed left-4 right-4 top-20";
-  const canResumeUpload = photoDraft && (!scanReview?.scanState.photos || !photoGroupsMatch(photoDraft, scanReview.scanState.photos));
+  const canResumeUpload = photoDraft && (!scanReview?.scanState.result || !scanReview.scanState.photos || !photoGroupsMatch(photoDraft, scanReview.scanState.photos));
   const draftActions = !showPhotoDraft && !showVehicleEditor && !isAnalyzing && (canResumeUpload || captureDraft) ? (
     <div className="flex flex-wrap justify-center gap-2 px-3 py-2">
       {canResumeUpload ? <button type="button" onClick={() => { setPhotoDraftKind("upload"); setShowPhotoDraft(true); }} className="rounded-xl bg-white px-4 py-3 text-sm font-semibold text-slate-950">Resume {photoDraft.length}-photo draft</button> : null}

@@ -207,15 +207,19 @@ describe("cloudSync", () => {
     { originalPath: "user-1/lookup-1/original.jpg", grouped: true },
     { originalPath: "user-1/lookup-1.jpg", grouped: false },
     { originalPath: "user-1/lookup-1.jpg", grouped: true },
-  ])("saves a corrected cloud selection by reference without overwriting original image metadata: $originalPath grouped=$grouped", async ({ originalPath, grouped }) => {
+    { originalPath: "user-1/lookup-1.jpg", grouped: true, missing: true },
+  ])("keeps legacy selections and grouped photos readable on older clients: $originalPath grouped=$grouped missing=$missing", async ({ originalPath, grouped, missing }) => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
-    const upload = vi.fn();
+    const upload = vi.fn().mockResolvedValue({ error: null });
+    const originalBytes = new Uint8Array([1, 2, 3]);
+    const originalBlob = Object.assign(new Blob([originalBytes], { type: "image/jpeg" }), { arrayBuffer: async () => originalBytes.buffer });
+    const download = vi.fn().mockResolvedValue(missing ? { error: { message: "Missing" } } : { data: originalBlob, error: null });
     const scanWrite = vi.fn().mockResolvedValue({ data: { revision: 2 }, error: null });
     mocks.createClient.mockReturnValue({ rpc: mocks.syncDetails,
       auth: { getSession: async () => ({ data: { session: { user: { id: "user-1", email_confirmed_at: "now" } } }, error: null }) },
       from: (table: string) => table === "scan_lookups" ? makeScanWriteQuery(scanWrite) : { insert: async () => ({ error: null }), upsert: async () => ({ error: null }) },
-      storage: { from: () => ({ upload }) },
+      storage: { from: () => ({ upload, download }) },
     });
     const lookup = makeLookup();
     lookup.cloudRevision = 1;
@@ -226,15 +230,28 @@ describe("cloudSync", () => {
     lookup.isolatedImageBase64 = "";
     lookup.isolatedObjects = [{ name: "Corrected", category: "engine", primary: true, focusBox: lookup.focusBox, focusMode: "crop", correctedAt: "today", isolatedImageBase64: "" }];
     const { syncLookupToCloud } = await import("./cloudSync");
+    if (missing) {
+      expect((await syncLookupToCloud(lookup)).ok).toBe(false);
+      expect(download).toHaveBeenCalledWith(originalPath);
+      expect(scanWrite).not.toHaveBeenCalled();
+      expect(upload).not.toHaveBeenCalled();
+      return;
+    }
     expect(await syncLookupToCloud(lookup)).toMatchObject({ ok: true });
-    expect(upload).not.toHaveBeenCalled();
+    const copy = grouped && originalPath === "user-1/lookup-1.jpg";
+    expect(download).toHaveBeenCalledTimes(copy ? 1 : 0);
+    expect(upload).toHaveBeenCalledTimes(copy ? 1 : 0);
+    if (copy) {
+      expect(download).toHaveBeenCalledWith(originalPath);
+      expect(upload).toHaveBeenCalledWith(expect.stringMatching(/^user-1\/lookup-1\/photo-.+\.jpg$/), originalBlob, { contentType: "image/jpeg", upsert: false });
+    }
     const row = scanWrite.mock.calls[0][0];
     expect(row.image_path).toBe(originalPath);
     expect(row).not.toHaveProperty("image_hash");
     expect(row).not.toHaveProperty("image_byte_length");
     expect(row.isolated_image_path).toBeNull();
     expect(row.evidence_bundle_json).toMatchObject({ isolatedImagePath: null, focusMode: "crop", isolatedObjects: [{ imagePath: null, correctedAt: "today" }] });
-    if (grouped) expect(row.evidence_bundle_json.photos).toMatchObject([{ imagePath: originalPath }]);
+    if (grouped) expect(row.evidence_bundle_json.photos).toMatchObject([{ imagePath: copy ? upload.mock.calls[0][0] : originalPath }]);
     else expect(row.evidence_bundle_json).not.toHaveProperty("photos");
     const { parseEvidenceBundle } = await import("./visualEvidence");
     expect(parseEvidenceBundle(row.evidence_bundle_json, "user-1", lookup.id)).toEqual(row.evidence_bundle_json);
@@ -1551,11 +1568,11 @@ describe("cloudSync", () => {
     if (mode === "account-switch") expect(localStorage.length).toBe(0);
   });
 
-  it("refuses normal cloud sync for an unconfirmed permanent session", async () => {
+  it.each([false, true])("refuses cloud uploads from unconfirmed or anonymous sessions (guest %s)", async (guest) => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
     const upload = vi.fn();
-    mocks.createClient.mockReturnValue({ auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { user: { id: "user-1", is_anonymous: false, email_confirmed_at: null } } }, error: null }) }, storage: { from: vi.fn().mockReturnValue({ upload }) } });
+    mocks.createClient.mockReturnValue({ auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { user: { id: "user-1", is_anonymous: guest, email_confirmed_at: null } } }, error: null }) }, storage: { from: vi.fn().mockReturnValue({ upload }) } });
     const { LOOKUPS_STORAGE_KEY } = await import("./storage");
     const { accountStorageKey } = await import("../lib/accountScope");
     const { syncLookupToCloud } = await import("./cloudSync");

@@ -449,10 +449,11 @@ export async function runWalkthroughs(origin, directory, { mode, withinWindow })
   for (const engine of matrix ? Object.keys(engines) : ["chromium"]) {
     const selected = matrix ? (engine === "chromium" ? [...journeys, "camera"] : journeys)
       : [mode === "live" ? "provider" : "guest"];
-    const browser = await engines[engine].launch();
-    try {
-      for (const [width, height] of profiles) {
-        if (!withinWindow()) return results;
+    for (const [width, height] of profiles) {
+      if (!withinWindow()) return results;
+      // Recycle the browser between screen sizes to bound long-run memory use.
+      const browser = await engines[engine].launch();
+      try {
         for (const motion of matrix ? ["reduce", "no-preference"] : ["reduce"]) {
           for (const journey of selected) {
             const spec = { width, height, engine, motion, journey };
@@ -464,9 +465,9 @@ export async function runWalkthroughs(origin, directory, { mode, withinWindow })
           }
           console.log(engine, width, motion, results.length, "walkthroughs,", results.filter(x => x.status === "fail").length, "failed");
         }
+      } finally {
+        await browser.close();
       }
-    } finally {
-      await browser.close();
     }
   }
   writeJson(join(directory, "walkthroughs.json"), results);

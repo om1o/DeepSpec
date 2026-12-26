@@ -1,4 +1,4 @@
-import { accountStorageKey } from "../lib/accountScope";
+import { accountStorageKey, setActiveAccount } from "../lib/accountScope";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -55,7 +55,8 @@ describe("EarlyAccess", () => {
     expect(savedData.feedback).toHaveLength(1);
   });
 
-  it("syncs waitlist and feedback when cloud config is present", async () => {
+  it.each([false, true])("syncs voluntary submissions when configured (guest %s)", async (guest) => {
+    setActiveAccount("submitter", guest);
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
     const waitlistSync = vi.spyOn(cloudSync, "syncWaitlistSignupToCloud").mockResolvedValue({ ok: true, message: "Waitlist entry synced." });

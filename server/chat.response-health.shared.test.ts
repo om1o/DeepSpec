@@ -61,8 +61,7 @@ describe("chat provider response health", () => {
     await expect(createChatResponse(question, groq)).resolves.toMatchObject({ status, body: { error: { code } } });
   });
 
-  it("keeps ordinary follow-up answers after an earlier selected-part number question", async () => {
-    const currentQuestion = "What does the alternator do?";
+  it.each(["What does the alternator do?", "What does part # 2 do?", "What does part #12 do?"])("keeps ordinary follow-up answers after an earlier selected-part number question (%s)", async (currentQuestion) => {
     const message = "It charges the battery.";
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ candidates: [candidate("STOP", message)] }));
     await expect(createChatResponse({
@@ -71,6 +70,26 @@ describe("chat provider response health", () => {
       imageBase64: "data:image/png;base64,aGVsbG8=",
       selectedPart: { photoId: "photo-1", rectangle: { x: 0.1, y: 0.2, width: 0.4, height: 0.5 } },
     }, env)).resolves.toEqual({ status: 200, body: { message } });
+  });
+
+  it.each(["vision", "text fallback"])("requires marking evidence when a follow-up refers to an earlier number request (%s)", async (mode) => {
+    const currentQuestion = "Can you give it to me again?";
+    const provider = vi.spyOn(globalThis, "fetch");
+    if (mode === "vision") {
+      provider.mockResolvedValue(jsonResponse({ candidates: [candidate("STOP", "Use AB-12345.")] }));
+    } else {
+      provider.mockResolvedValueOnce(jsonResponse({}, 429)).mockResolvedValueOnce(jsonResponse({ choices: [
+        { finish_reason: "stop", message: { content: "The selected part label clearly reads AB-12345." } },
+      ] }));
+    }
+    const response = await createChatResponse({
+      userMessage: `Recent chat:\nuser: What is the part number?\nassistant: Please show the label.\nUser question: ${currentQuestion}`,
+      currentQuestion,
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+      selectedPart: { photoId: "photo-1", rectangle: { x: 0.1, y: 0.2, width: 0.4, height: 0.5 } },
+    }, mode === "vision" ? env : groq);
+    expect(response).toMatchObject({ status: 200, body: { message: expect.stringContaining("straight-on close-up") } });
+    expect(JSON.stringify(response.body)).not.toContain("AB-12345");
   });
 
   it.each(["What is the exact part number?", "What is its part #?", "Read the serial #."])("cannot read a selected marking from the text-only fallback (%s)", async (userMessage) => {

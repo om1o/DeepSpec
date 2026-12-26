@@ -36,7 +36,7 @@ function RootEntry() {
     getVerifiedAuthUser()
       .then((user) => {
         if (isMounted) {
-          setActiveAccount(user?.id ?? null);
+          setActiveAccount(user?.id ?? null, user?.is_anonymous);
           setStatus(user ? "allowed" : "blocked");
         }
       })
@@ -70,8 +70,8 @@ function RequireAuth({ children }: { children: ReactNode }) {
     let isMounted = true;
     let unsubscribe: () => void = () => undefined;
     let revision = 0;
-    const applyUser = (user: { id: string } | null) => {
-      setActiveAccount(user?.id ?? null);
+    const applyUser = (user: { id: string; is_anonymous?: boolean } | null) => {
+      setActiveAccount(user?.id ?? null, user?.is_anonymous);
       setUserId(user?.id ?? null);
       setStatus(user ? "allowed" : "blocked");
     };

@@ -4,9 +4,31 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { checkAuthSessionAndDatabase, checkCapturedConsole, checkPlaywrightInstalled, checkPublicAuthConfiguration, checkScreenshot, checkSelectors } from "./qa-doctor.mjs";
+import { checkAuthSessionAndDatabase, checkBrowserLaunch, checkCapturedConsole, checkPlaywrightInstalled, checkPublicAuthConfiguration, checkScreenshot, checkSelectors } from "./qa-doctor.mjs";
 
 const config = { url: "https://example.supabase.co/", key: "sb_publishable_test_only" };
+
+it("isolates the daily preflight before auth can load a remote font", async () => {
+  vi.stubEnv("DEEP_SPEC_DAILY_BROWSER", "synthetic");
+  const context = { route: vi.fn(), addInitScript: vi.fn() };
+  const newPage = vi.fn(async () => ({ context: () => context, on: vi.fn() }));
+  try {
+    const state = { playwright: { chromium: { launch: async () => ({ newPage }) } } };
+    expect((await checkBrowserLaunch(state, "http://127.0.0.1:4401")).status).toBe("passed");
+    expect(newPage).toHaveBeenCalledWith(expect.objectContaining({ serviceWorkers: "block" }));
+    const handle = context.route.mock.calls[0][1];
+    const fulfill = vi.fn(), abort = vi.fn(), forward = vi.fn();
+    const request = url => ({ request: () => ({ url: () => url }), fulfill, abort, continue: forward });
+    await handle(request("https://fonts.googleapis.com/css2"));
+    await handle(request("https://unrelated.example.invalid/image"));
+    await handle(request("http://127.0.0.1:4401/auth"));
+    expect(fulfill).toHaveBeenCalledWith({ contentType: "text/css", body: "" });
+    expect(abort).toHaveBeenCalledWith("blockedbyclient");
+    expect(forward).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 
 it("skips screenshot and selector diagnosis when /auth navigation fails", async () => {
   const page = { screenshot: vi.fn(), waitForFunction: vi.fn() };
