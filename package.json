@@ -13,7 +13,7 @@
     "build": "node scripts/package-intro.mjs && npm run check:server && tsc -b && vite build --configLoader native && npm run verify:public",
     "lint": "eslint .",
     "test": "vitest run --configLoader native --pool threads --maxWorkers=1 --no-file-parallelism",
-    "test:backend": "npm test -- server/ scripts/ src/test/apiEntrypoints.test.ts src/services/supabaseSchema.test.ts",
+    "test:backend": "npm test -- --environment node server/ scripts/ src/test/apiEntrypoints.test.ts src/services/supabaseSchema.test.ts",
     "check:server": "tsc -p tsconfig.server.json && tsc -p tsconfig.server.json --strict false",
     "check": "npm run lint && npm test && npm run build",
     "verify:public": "node scripts/verify-public-assets.mjs && node scripts/verify-brand-assets.mjs",

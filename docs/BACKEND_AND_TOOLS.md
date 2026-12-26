@@ -81,7 +81,7 @@ For an existing project, start with [the inventory query](../supabase/diagnostic
 | `npm run preview` | Network listener | [Vite preview](../vite.config.ts) on all interfaces. Serves a built client with method guards. |
 | `npm run lint` | Local | [ESLint](../eslint.config.js) checks the repository. |
 | `npm run test` | Local | [Vitest settings](../package.json). Pass file filters after `--`. |
-| `npm run test:backend` | Local | [Focused suite](../package.json) for server, scripts, emitted handlers and schema assertions. No hosted SQL or provider acceptance. |
+| `npm run test:backend` | Local | [Focused suite](../package.json) for server, scripts, emitted handlers and schema assertions. It defaults to Node. The [scan access tests](../scripts/qa/scan-access.test.mjs) use jsdom for browser storage. No hosted SQL or provider acceptance. |
 | `npm run check:server` | Local | [NodeNext type checks](../tsconfig.server.json) for `api/` and `server/` in both compiler modes. |
 | `npm run build` | Local writes | [Package the intro](../scripts/package-intro.mjs), type-check, build `dist/` and verify assets. Inspect `public/intro/` for regenerated files. |
 | `npm run verify:public` | Local | Check [public files](../scripts/verify-public-assets.mjs) and [brand assets](../scripts/verify-brand-assets.mjs). |
