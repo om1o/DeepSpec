@@ -205,7 +205,18 @@ async function walk(page, origin, journey, record) {
   assert.equal(response.status(), expected, "Unexpected identification response");
   await workspace.waitFor();
   await workspace.getByText(/Saved on this device/i).first().waitFor();
-  assert.equal(await page.getByRole("button", { name: /^Resume .*draft/ }).count(), 0, "Draft obscures the result");
+  if (response.ok()) {
+    assert.equal(await page.getByRole("button", { name: /^Resume .*draft/ }).count(), 0, "A completed scan still offers the same draft");
+  } else {
+    const resume = button(workspace, "Resume 1-photo draft");
+    await checkControl(resume);
+    await resume.click();
+    const draft = byRole(page, "dialog", "Review inspection photos");
+    await draft.waitFor();
+    assert.ok((await draft.getByRole("img").getAttribute("src")).endsWith("," + photoBytes), "Failed scan lost its draft photo");
+    await button(draft, "Keep draft and close").click();
+    await draft.waitFor({ state: "hidden" });
+  }
   if (journey === "provider") {
     const { result, modelRun } = await response.json();
     assert.ok(result?.partName?.trim() && modelRun?.provider === "gemini", "Expected an identification from the staging provider");
