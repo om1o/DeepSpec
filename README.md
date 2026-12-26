@@ -4,6 +4,19 @@ Mobile-first PWA scanner for identifying car parts. The current build covers sca
 
 See `docs/PROJECT_GOAL.md` for the Deep Spec engineering, UI, UX, framework, and definition-of-done standard.
 
+## Backend and tools
+
+Start with the [backend and tools directory](docs/BACKEND_AND_TOOLS.md) for API routes, Supabase data, developer commands and their side effects. Use Node 22 from the repository root.
+
+```bash
+npm run tools -- identify
+npm run tools -- billing
+npm run tools -- supabase sync
+npm run test:backend
+```
+
+The first three commands search locally without running the listed tools. The last runs the focused local test suite. Run `npm run tools` to see the full directory.
+
 ## Run locally
 
 ```bash
@@ -23,7 +36,7 @@ GEMINI_CHAT_MODEL=gemini-3.5-flash-lite
 GEMINI_CHAT_FALLBACK_MODELS=
 ```
 
-Keep provider keys on the server. The app calls `/api/identify` and `/api/chat`. A server-side `GROQ_API_KEY` supports identification and also powers follow-up chat when `GEMINI_API_KEY` is absent.
+Keep provider keys on the server. For Groq identification, configure both `GROQ_API_KEY` and `DEEPSPEC_ENABLE_GROQ_IDENTIFY_FALLBACK=true`. Despite the flag name, [identification](server/identify.shared.ts) tries enabled Groq before Gemini. [Chat](server/chat.shared.ts) uses Groq when `GEMINI_API_KEY` is absent.
 
 The default model has no automatic Gemini fallback. Add comma-separated fallback models only when your project can use them. Explicit model overrides remain supported; selecting a Gemini 2.5 Flash primary retains the Gemini 2.5 Flash-Lite fallback for projects that still have access to those models.
 
@@ -38,14 +51,14 @@ OLLAMA_IDENTIFY_MODEL=llava:latest
 
 Keep this off for normal release checks unless the fallback host is intentionally available to the backend. A deployed Vercel function cannot reach Ollama on your laptop at `localhost`.
 
-Optional cloud sync uses Supabase. This needs parent-approved privacy terms before real users upload photos:
+Supabase handles sign-in, server session checks and optional cloud sync. This needs parent-approved privacy terms before real users upload photos.
 
 ```bash
 VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=your_publishable_or_anon_key
 ```
 
-Never put a Supabase service-role key in a `VITE_` variable. Browser code can only use the publishable/anon key. Apply every migration in `supabase/migrations` in timestamp order, disable Supabase anonymous sign-ins before preview promotion, and keep the `scan-images` bucket private.
+Keep `SUPABASE_SECRET_KEY` or the legacy `SUPABASE_SERVICE_ROLE_KEY` on the server. Never put either in a `VITE_` variable. For a fresh database, use [the migrations](supabase/migrations) in timestamp order. For an existing project, check [the read-only inventory](supabase/diagnostics/backend_inventory.sql) and reconcile applied migrations first. Keep the `scan-images` bucket private.
 
 For email sign-in, the app requests a Supabase OTP email with a `/scan` redirect link. The default Supabase template sends a magic link; if you want typed code entry too, configure the email template to show the OTP token with `{{ .Token }}`. Users can also sign in with Supabase email/password credentials or create a password account. If Supabase requires email confirmation, the app waits for confirmation instead of opening the scanner immediately.
 
@@ -54,21 +67,16 @@ After a session is verified, Deep Spec opens the scanner at `/scan`.
 ### Vercel preview deployment
 
 Keep `api/` for HTTP entry points only. Vercel discovers each file there as a
-separate function; shared implementation modules and their tests belong in
-`server/`. The six endpoint URLs remain `/api/account-entitlement`,
-`/api/billing-checkout`, `/api/billing-portal`, `/api/billing-webhook`, `/api/chat`,
-and `/api/identify`. Imported server modules are bundled with those endpoints.
+separate function. Shared implementation modules and their tests belong in
+`server/`. The [route directory](docs/BACKEND_AND_TOOLS.md#request-paths)
+maps each method to its handler and callers, including `/api/vehicle-reference`.
+[vercel.json](vercel.json) defines function settings, asset inclusion, headers and rewrites.
+Use the Vite project preset, repository root, `npm run build` and `dist` output.
 
-This layout uses six of Hobby's 12 function slots. It does not require a root
-`vercel.json` or a Pro upgrade to address the function-count limit. Use the Vite
-project preset, repository-root directory, `npm run build`, and `dist` output.
-Keep the existing Preview environment variables configured in Vercel.
-
-Before pushing, run `npm test -- server scripts/eval-identify.test.mjs` and
-`npm run check`. The layout regression test rejects helpers/tests added under
-`api/` and loads all six handlers. After pushing the PR branch, check the new
-commit's Vercel status and Deployment Summary for a Ready preview with only
-these six functions. Local checks do not substitute for that deployed check.
+Before pushing, run `npm run test:backend` and `npm run check`. The layout tests
+load every handler and reject helpers or tests under `api/`. For a deployed
+preview, check the exact commit's Vercel status and compare the Deployment
+Summary with the functions in `vercel.json`.
 
 See [Vercel's function-count rules](https://vercel.com/docs/functions/runtimes#functions-created-per-deployment).
 
@@ -140,7 +148,7 @@ VITE_ENABLE_GOOGLE_AUTH=true
 VITE_ENABLE_GITHUB_AUTH=true
 ```
 
-There is no local continue or fixture login path. A protected route opens only after Supabase verifies an email code, password, or OAuth session.
+Guest access uses a verified Supabase anonymous session. Both [Auth verification](scripts/verify-auth-flows.mjs) and [cloud sync verification](scripts/verify-supabase-sync.mjs) require anonymous sign-ins to be disabled for preview promotion. Resolve that policy conflict before changing Auth settings.
 
 ## Current scope
 
@@ -148,7 +156,7 @@ There is no local continue or fixture login path. A protected route opens only a
 - Motion permission prompt for iOS
 - Fixed lens frame, automatic hold capture, and a low manual Scan shutter
 - Capture and compress the current frame
-- Gemini-backed result screen through `/api/identify`
+- Server-side part identification through `/api/identify`
 - Model-backed scan category saved on every AI result, with deterministic fallback for old scans and user corrections
 - Saved scan database in localStorage with photo, AI result/error, category, training label, rating, correction, notes, and chat history
 - Follow-up chat attached to each saved scan through `/api/chat`
@@ -157,7 +165,7 @@ There is no local continue or fixture login path. A protected route opens only a
 - Nearby repair options CTA for professional-verification cases
 - Optional Supabase cloud sync for saved scans, waitlist entries, and feedback
 
-Pricing, account sync, public share links, and settings are not included yet.
+Pricing and account screens call the [billing handlers](docs/BACKEND_AND_TOOLS.md#request-paths). Live billing requires separate configuration and verification.
 
 Scans are private product records, not automatically approved training data. Future training requires explicit consent, privacy and quality checks, human verification, and dataset lineage. LocalStorage is the default storage layer, capped at 50 saved scans and validated on read. Supabase sync is optional and preserves the same dataset fields with auth ownership, row-level security, a private storage bucket, and explicit grants for browser-safe access. The current direction and launch gates are in [the V1 launch plan](docs/V1_LAUNCH_PLAN.md).
 
@@ -165,10 +173,10 @@ Waitlist and feedback entries save locally first, then sync to Supabase only whe
 
 ## Supabase security shape
 
-- `public.scan_lookups`: owned by `auth.uid()`, no anonymous table access, RLS for select/insert/update/delete.
-- `storage.scan-images`: private bucket; users can only access files in their own user-id folder.
-- `public.waitlist_signups` and `public.feedback_submissions`: public insert only, narrow validation checks, no public read.
-- The browser requires an existing confirmed, non-anonymous Supabase account for cloud sync; local-only use does not create an Auth identity.
+- `public.scan_lookups` uses owner-scoped row-level security. The unauthenticated `anon` role has no access.
+- `scan-images` is a private bucket. Storage policies scope files to the user's folder.
+- `public.waitlist_signups` and `public.feedback_submissions` allow [restricted inserts by signed-in, non-guest users](supabase/migrations/20261101121028_harden_public_write_surfaces.sql).
+- [Scan sync](src/services/cloudSync.ts) checks the current owner. It accepts a Supabase guest session or an account with confirmed email or phone. [Cloud sync settings](src/services/cloudSyncPolicy.ts) are separate from sign-in.
 
 To prove a real Supabase project is wired correctly, run:
 
