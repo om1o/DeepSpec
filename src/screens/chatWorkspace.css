@@ -62,7 +62,7 @@
 }
 
 .ds-evidence-heading h2 { margin-top: 4px; overflow-wrap: anywhere; font-size: 18px; font-weight: 750; }
-.ds-evidence-open { flex: none; color: #b7d8e4; font-size: 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+.ds-evidence-open { display: inline-flex; flex: none; min-height: 44px; align-items: center; color: #b7d8e4; font-size: 13px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
 .ds-evidence-stage { position: relative; flex: none; min-height: 220px; aspect-ratio: 4 / 3; overflow: hidden; border-block: 1px solid var(--ds-border); background: #030811; }
 .ds-evidence-photo { display: block; width: 100%; height: 100%; object-fit: contain; background: #030811; }
 
@@ -143,7 +143,7 @@
 .ds-evidence-detail li:first-child { border-top: 0; padding-top: 0; }
 .ds-evidence-detail a { border-radius: 8px; }
 
-.ds-chat-conversation { display: flex; flex-direction: column; }
+.ds-chat-conversation { display: flex; flex-direction: column; overflow-y: auto; }
 .ds-chat-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 24px clamp(16px, 4vw, 48px); }
 .ds-chat-message { width: fit-content; max-width: min(88%, 760px); margin-bottom: 18px; border-radius: 8px; padding: 13px 15px; font-size: 14px; line-height: 1.7; }
 .ds-chat-message-user { background: #20445c; color: white; }
@@ -172,7 +172,7 @@
 .ds-chat-input::placeholder, .ds-chat-reference-input::placeholder { color: var(--ds-fg-3); }
 .ds-chat-input:focus, .ds-chat-reference-input:focus { border-color: #74dfff; box-shadow: 0 0 0 3px rgba(85, 217, 255, .1); }
 .ds-chat-compose-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
-.ds-chat-research-toggle { display: inline-flex; min-height: 38px; align-items: center; gap: 8px; margin-right: auto; color: var(--ds-fg-3); font-size: 12px; }
+.ds-chat-research-toggle { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; margin-right: auto; color: var(--ds-fg-3); font-size: 12px; }
 .ds-chat-research-toggle input { width: 17px; height: 17px; accent-color: #55d9ff; }
 .ds-chat-counter { color: var(--ds-fg-3); font-size: 11px; }
 .ds-chat-reference-label { display: block; margin-top: 10px; color: var(--ds-fg-3); font-size: 12px; font-weight: 650; }
@@ -203,16 +203,37 @@
 @media (max-width: 560px) {
   .ds-chat-workspace { padding-inline: max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-left)); }
   .ds-chat-header nav { gap: 6px; }
-  .ds-chat-header .ds-workbench-back { min-height: 40px; padding: 8px 10px; }
+  .ds-chat-header .ds-workbench-back { min-height: 44px; padding: 8px 10px; }
   .ds-chat-columns { grid-template-rows: minmax(220px, 42dvh) minmax(0, 1fr); }
   .ds-evidence-panel { max-height: 42dvh; }
   .ds-evidence-stage { height: 150px; min-height: 150px; }
   .ds-evidence-index { grid-template-columns: minmax(0, 1fr); }
   .ds-evidence-index-item:nth-child(odd) { border-right: 0; }
   .ds-evidence-detail-heading { align-items: center; }
-  .ds-chat-compose-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 7px; }
-  .ds-chat-research-toggle { min-width: 0; margin-right: 0; font-size: 11px; }
+  .ds-chat-compose-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .ds-chat-research-toggle { min-width: 0; margin-right: 0; }
+  .ds-chat-research-toggle input { flex: none; }
   .ds-chat-counter { display: none; }
+}
+
+/* Let the page scroll when the keyboard or expanded composer takes the space
+   normally reserved for messages. Keep both the evidence and reply reachable. */
+@media (max-width: 900px), (max-height: 650px) {
+  .ds-chat-shell { height: auto; min-height: calc(100dvh - var(--ds-chat-top) - var(--ds-chat-bottom)); }
+  .ds-chat-conversation { min-height: 340px; }
+  .ds-chat-log { flex: 1 0 140px; }
+  .ds-chat-error { flex: none; max-height: none; }
+}
+
+@media (max-width: 900px) and (max-height: 700px) {
+  .ds-chat-columns { grid-template-rows: minmax(142px, 26dvh) minmax(340px, 1fr); }
+  .ds-evidence-panel { max-height: none; }
+  .ds-evidence-heading { padding-block: 6px; }
+  .ds-chat-log { padding-block: 10px; }
+  .ds-chat-message { margin-bottom: 8px; padding-block: 8px; }
+  .ds-chat-composer { padding: 8px; }
+  .ds-chat-input { min-height: 48px; padding: 8px 10px; }
+  .ds-chat-compose-actions { margin-top: 6px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

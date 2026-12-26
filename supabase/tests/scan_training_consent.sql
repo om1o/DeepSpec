@@ -68,7 +68,9 @@ begin
     from public.scan_training_review_queue where user_id = owner_id and scan_local_id = scan_id;
   select ready_for_dataset_review into allowed from public.scan_training_review_queue where user_id = owner_id;
   if allowed is distinct from true then raise exception 'Current reviewed consent not recognized'; end if;
-  update public.scan_lookups set correction = 'Changed label' where user_id = owner_id and local_id = scan_id;
+  update public.scan_lookups set correction = 'Changed label', revision = 2
+    where user_id = owner_id and local_id = scan_id and revision = 1;
+  if not found then raise exception 'Expected to revise the original scan'; end if;
   select ready_for_dataset_review into allowed from public.scan_training_review_queue where user_id = owner_id;
   if allowed is distinct from false then raise exception 'Changed scan kept old approval'; end if;
   update public.scan_training_reviews r set reviewed_scan_hash = q.current_scan_hash

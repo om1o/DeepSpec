@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -27,16 +27,25 @@ it("classifies browser transport messages separately from application errors", (
   expect(checkCapturedConsole(state)).toMatchObject({ status: "failed", classification: "real product bug" });
 });
 
-it("writes a diagnostic report when invoked directly without configuration", () => {
+it.each([
+  ["writes a diagnostic report when invoked directly without configuration", ""],
+  ["ignores local credentials and URLs during a daily walkthrough", "matrix"],
+])("%s", (_, mode) => {
   const directory = mkdtempSync(join(tmpdir(), "deepspec-doctor-cli-"));
   try {
+    if (mode) {
+      writeFileSync(join(directory, ".env.local"), "DEEPSPEC_QA_BASE_URL=http://127.0.0.1:2\nVITE_SUPABASE_URL=http://127.0.0.1:2\nDEEPSPEC_AUTH_TEST_EMAIL=local@example.invalid\n");
+      writeFileSync(join(directory, ".env"), "VITE_SUPABASE_PUBLISHABLE_KEY=test\nDEEPSPEC_AUTH_TEST_PASSWORD=local-only\n");
+    }
     const result = spawnSync(process.execPath, [resolve("scripts/qa/qa-doctor.mjs")], {
       cwd: directory,
       encoding: "utf8",
       timeout: 10_000,
       env: {
         ...process.env,
-        DEEPSPEC_QA_BASE_URL: "http://127.0.0.1:1",
+        DEEP_SPEC_DAILY_BROWSER: mode,
+        DEEPSPEC_QA_BASE_URL: "",
+        QA_BASE_URL: "http://127.0.0.1:1",
         QA_ARTIFACT_DIR: directory,
         VITE_SUPABASE_URL: "",
         VITE_SUPABASE_PUBLISHABLE_KEY: "",
@@ -50,6 +59,9 @@ it("writes a diagnostic report when invoked directly without configuration", () 
     expect(result.stderr).not.toContain("ReferenceError");
     expect(result.stdout).toContain("QA doctor: failed (missing env)");
     const report = JSON.parse(readFileSync(join(directory, "qa-doctor.json"), "utf8"));
+    expect(report.baseUrl).toBe("http://127.0.0.1:1");
+    expect(report.checks.find(check => check.name === "required env vars exist").missing).toHaveLength(2);
+    expect(report.checks.find(check => check.name === "test account exists or is configured").classification).toBe("missing env");
     expect(report.checks.some((check) => check.name === "Playwright installed")).toBe(true);
   } finally {
     rmSync(directory, { recursive: true, force: true });

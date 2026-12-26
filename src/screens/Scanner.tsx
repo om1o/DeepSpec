@@ -1353,9 +1353,17 @@ export default function Scanner() {
   // Google Lens–style manual crop box (feature-flagged, ships dark). When on, it replaces the
   // auto-target reticle + default shutter and feeds its region into the same identify pipeline.
   const cropBoxEnabled = isCropBoxEnabled();
+  const captureNoticePosition = cameraState === "blocked" ? "relative mx-4" : "fixed left-4 right-4 top-20";
+  const canResumeUpload = photoDraft && (!scanReview?.scanState.photos || !photoGroupsMatch(photoDraft, scanReview.scanState.photos));
+  const draftActions = !showPhotoDraft && !showVehicleEditor && !isAnalyzing && (canResumeUpload || captureDraft) ? (
+    <div className="flex flex-wrap justify-center gap-2 px-3 py-2">
+      {canResumeUpload ? <button type="button" onClick={() => { setPhotoDraftKind("upload"); setShowPhotoDraft(true); }} className="rounded-xl bg-white px-4 py-3 text-sm font-semibold text-slate-950">Resume {photoDraft.length}-photo draft</button> : null}
+      {captureDraft ? <button type="button" onClick={() => { setPhotoDraftKind("capture"); setShowPhotoDraft(true); }} className="rounded-xl bg-white px-4 py-3 text-sm font-semibold text-slate-950">Resume captured photo</button> : null}
+    </div>
+  ) : null;
 
   return (
-    <main className="relative min-h-dvh overflow-hidden bg-[var(--ds-bg)] text-white">
+    <main className="relative flex min-h-dvh flex-col overflow-hidden bg-[var(--ds-bg)] text-white">
       {cameraState !== "blocked" ? (
         <Webcam
           key={cameraRequestId}
@@ -1364,6 +1372,7 @@ export default function Scanner() {
           muted
           playsInline
           className="absolute inset-0 h-full w-full object-cover"
+          forceScreenshotSourceSize
           mirrored={false}
           screenshotFormat="image/jpeg"
           screenshotQuality={0.92}
@@ -1375,11 +1384,11 @@ export default function Scanner() {
       <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_bottom,rgba(4,7,14,0.72),rgba(4,7,14,0)_28%,rgba(4,7,14,0)_55%,rgba(4,7,14,0.78))]" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[46dvh] bg-[radial-gradient(ellipse_at_50%_80%,rgba(94,147,166,0.12),rgba(4,7,14,0)_42%),linear-gradient(to_top,rgba(4,7,14,0.90),rgba(4,7,14,0))]" />
 
-      <header className="fixed left-0 right-0 top-0 z-20 flex items-center justify-between px-4 pb-3 pt-[max(16px,env(safe-area-inset-top))]">
+      <header inert={Boolean(scanReview || showPhotoDraft || showVehicleEditor)} className={`${cameraState === "blocked" ? "relative" : "fixed left-0 right-0 top-0"} z-20 flex items-center justify-between gap-1 px-3 pb-3 pt-[max(16px,env(safe-area-inset-top))]`}>
         <Link
           to="/history"
           aria-label="Open saved scan history"
-          className="grid size-10 place-items-center rounded-full text-white"
+          className="grid size-11 shrink-0 place-items-center rounded-full text-white"
           style={{
             background: "rgba(7,16,30,0.58)",
             border: "1px solid rgba(255,255,255,0.14)",
@@ -1418,22 +1427,22 @@ export default function Scanner() {
         </div>
       </section> : null}
 
-      {routeCaptureError && !showPhotoDraft ? <p role="alert" className="fixed left-4 right-4 top-20 z-30 rounded-xl bg-slate-950/90 p-3 text-sm">{routeCaptureError}</p> : null}
-      {activeComparisonTarget && !showPhotoDraft && !scanReview ? <div className="fixed left-4 right-4 top-20 z-30 max-h-[40vh] space-y-3 overflow-y-auto rounded-xl bg-slate-950/95 p-3 text-sm">
+      {routeCaptureError && !showPhotoDraft ? <p role="alert" className={`${captureNoticePosition} z-30 rounded-xl bg-slate-950/90 p-3 text-sm`}>{routeCaptureError}</p> : null}
+      {activeComparisonTarget && !showPhotoDraft && !scanReview ? <div className={`${captureNoticePosition} z-30 max-h-[40vh] space-y-3 overflow-y-auto rounded-xl bg-slate-950/95 p-3 text-sm`}>
         {activeComparisonTarget.version === 2 ? <RequestedEvidenceCaptureGuide guide={activeComparisonTarget.requestedEvidence} /> : null}
         <ComparisonCaptureReference target={activeComparisonTarget} />
       </div> : null}
-      {routeCaptureTarget && !routeComparisonTarget && !showPhotoDraft ? <div className="fixed left-4 right-4 top-20 z-30 rounded-xl bg-slate-950/90 p-3 text-sm">
+      {routeCaptureTarget && !routeComparisonTarget && !showPhotoDraft ? <div className={`${captureNoticePosition} z-30 rounded-xl bg-slate-950/90 p-3 text-sm`}>
         <p>Photograph one component, then add its other angles before analysis.</p>
-        <Link to={`/result/${encodeURIComponent(routeCaptureTarget.mapId)}`} className="mt-1 inline-block underline">Return to component map</Link>
+        <Link to={`/result/${encodeURIComponent(routeCaptureTarget.mapId)}`} className="mt-1 inline-flex min-h-11 items-center underline">Return to component map</Link>
       </div> : null}
 
       {activeShopJob && !routeComparisonTarget ? (
         <Link
           to={`/shop/jobs/${encodeURIComponent(activeShopJob.id)}`}
-          className="fixed left-4 right-4 top-[calc(max(16px,env(safe-area-inset-top))+56px)] z-20 rounded-[8px] border border-white/14 bg-slate-950/68 px-3 py-2 text-white shadow-[0_14px_34px_rgba(0,0,0,0.24)] backdrop-blur-md"
+          className={`${cameraState === "blocked" ? "relative mx-4" : "fixed left-4 right-4 top-[calc(max(16px,env(safe-area-inset-top))+56px)]"} z-20 rounded-[8px] border border-white/14 bg-slate-950/68 px-3 py-2 text-white shadow-[0_14px_34px_rgba(0,0,0,0.24)] backdrop-blur-md`}
         >
-          <p className="truncate text-xs font-extrabold uppercase tracking-[0.14em] text-[var(--ds-accent)]">Shop job</p>
+          <p className="truncate text-xs font-extrabold uppercase tracking-[0.14em] text-[var(--ds-fg-2)]">Shop job</p>
           <p className="mt-1 truncate text-sm font-black">{activeShopJob.title}</p>
           <p className="mt-0.5 truncate text-xs font-semibold text-white/72">
             {activeShopJob.year} {activeShopJob.make} {activeShopJob.model} / {activeShopJob.technicianName}
@@ -1441,6 +1450,7 @@ export default function Scanner() {
         </Link>
       ) : null}
 
+      {!scanReview && draftActions ? <div className={cameraState === "blocked" ? "relative z-10" : "fixed bottom-24 inset-x-0 z-[65]"}>{draftActions}</div> : null}
       {cameraState === "loading" && !scanReview ? <CameraLoading /> : null}
       {cameraState === "blocked" && !scanReview ? (
         <CameraBlocked
@@ -1457,7 +1467,8 @@ export default function Scanner() {
 
       {cameraState !== "blocked" ? (
         <>
-          {cameraState === "ready" && !scanReview && !cropBoxEnabled ? <ScannerHUD isAnalyzing={isAnalyzing} /> : null}
+          {cameraState === "ready" && !scanReview && !cropBoxEnabled && !activeShopJob && !routeCaptureTarget && !activeComparisonTarget && !routeCaptureError
+            ? <ScannerHUD isAnalyzing={isAnalyzing} /> : null}
           {cameraState === "ready" && !scanReview && cropBoxEnabled ? (
             <CropBox webcamRef={webcamRef} isAnalyzing={isAnalyzing} onCapture={(target) => void handleIdentify(target)} />
           ) : null}
@@ -1475,9 +1486,9 @@ export default function Scanner() {
         <section aria-label="Scan analysis workspace" data-testid="scan-analysis-workspace" className="fixed inset-0 z-40 flex min-h-0 flex-col overflow-y-auto bg-[var(--ds-bg)]">
           <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4 pb-3 pt-[max(16px,env(safe-area-inset-top))]">
             <BrandLockup size="sm" />
-            <Link to="/history" className="rounded-full border border-white/15 px-3 py-2 text-xs font-bold">Saved scans</Link>
+            <Link to="/history" className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-3 py-2 text-xs font-bold">Saved scans</Link>
           </header>
-          <PhotoEvidenceStrip photos={scanReview.scanState.photos} photoRelationship={scanReview.scanState.photoRelationship} pipelineVersion={scanReview.scanState.result ? scanReview.scanState.result.modelRun?.pipelineVersion : null} selectedId={selectedPhoto?.id} onSelect={(id) => { setSelectedPhotoId(id); handleFocusObject(null); }} />
+          <PhotoEvidenceStrip photos={scanReview.scanState.photos} selectedPart={scanReview.scanState.selectedPart} photoRelationship={scanReview.scanState.photoRelationship} pipelineVersion={scanReview.scanState.result ? scanReview.scanState.result.modelRun?.pipelineVersion : null} selectedId={selectedPhoto?.id} onSelect={(id) => { setSelectedPhotoId(id); handleFocusObject(null); }} />
           {scanReview && ((scanReview.lookup && scanSave?.lookupId === scanReview.lookup.id) || scanReview.scanState.storageWarning) ? (
             <aside data-testid="scan-save-status" role="status" className="relative mx-2 my-1 shrink-0 rounded-xl border border-white/20 bg-slate-950/90 px-3 py-2 text-xs text-white">
               {scanReview.scanState.storageWarning
@@ -1557,6 +1568,7 @@ export default function Scanner() {
                 handleFocusObject(null);
                 setPhotoReviewViewRequest((request) => request + 1);
               }} />
+              {draftActions}
             </div>
           </div>
         </section>
@@ -1578,7 +1590,6 @@ export default function Scanner() {
         }}
         type="file"
       />
-      {!showPhotoDraft && !isAnalyzing ? <div className="fixed bottom-24 left-3 z-[65] flex gap-2">{photoDraft ? <button type="button" onClick={() => { setPhotoDraftKind("upload"); setShowPhotoDraft(true); }} className="rounded-xl bg-white px-4 py-3 text-sm font-semibold text-slate-950">Resume {photoDraft.length}-photo draft</button> : null}{captureDraft ? <button type="button" onClick={() => { setPhotoDraftKind("capture"); setShowPhotoDraft(true); }} className="rounded-xl bg-white px-4 py-3 text-sm font-semibold text-slate-950">Resume captured photo</button> : null}</div> : null}
       {activePhotoDraft && showPhotoDraft ? <PhotoGroupReview photos={activePhotoDraft}
         photoRelationship={activeDraftEnvelope?.photoRelationship} onRelationshipChange={(relationship) => void updatePhotoDraft(activePhotoDraft, relationship)}
         vehicleContext={hasPhotoDraftContext(activeDraftEnvelope) ? activeDraftEnvelope.vehicleContext : undefined}
@@ -1762,7 +1773,7 @@ function CameraBlocked({
   const hasCameraChoices = devices.length > 1;
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col items-center overflow-y-auto bg-[var(--ds-bg)] px-6 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))] text-center">
+    <div className="relative z-10 flex flex-1 flex-col items-center bg-[var(--ds-bg)] px-6 pb-[max(16px,env(safe-area-inset-bottom))] pt-4 text-center">
       <div className="my-auto w-full max-w-sm shrink-0">
         <div className="mx-auto mb-5 grid size-14 place-items-center rounded-2xl border border-[var(--ds-border)] bg-white/5 text-white/70">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden>
@@ -1775,7 +1786,7 @@ function CameraBlocked({
         <p className="mt-3 text-sm leading-6 text-[#A1A1AA]">
           {denied || waiting ? "Allow camera access for this site, then try again." : "You can keep scanning with a photo from your device."}
         </p>
-        {message ? <p className="mt-3 text-xs text-white/48">{message}</p> : null}
+        {message && !denied ? <p className="mt-3 text-sm text-[var(--ds-fg-3)]">{message}</p> : null}
         {denied ? <p className="mt-3 text-sm leading-6 text-white/75">On iPhone or iPad, check camera access in the browser app settings and this site's permissions. Return here and tap Try camera again. One uploaded photo also works.</p> : null}
         {notice ? (
           <div
@@ -2085,8 +2096,16 @@ function ScanResultCard({
       {!collapsed ? (
       <div className="mt-4 space-y-3">
         {review.lookup ? <div className="grid grid-cols-2 gap-2">
-          <Link to={`/result/${review.lookup.id}`} state={withAccountRouteState({ ...review.scanState, savedLookup: review.lookup })} className="rounded-full border border-white/20 bg-white/5 px-3 py-3 text-center text-xs font-extrabold">Open AI view</Link>
-          {result ? <Link to={`/result/${review.lookup.id}/chat`} className="rounded-full border border-white/70 bg-[linear-gradient(180deg,#fff,#dce4eb)] px-3 py-3 text-center text-xs font-extrabold text-[#0b1520] shadow-[inset_0_1px_0_#fff,0_6px_18px_rgba(0,0,0,.18)]">Ask DeepSpec</Link> : <button type="button" onClick={onRetryMismatch} className="rounded-full bg-white px-3 py-3 text-center text-xs font-extrabold text-[#0b1520]">Retry analysis</button>}
+          <Link to={`/result/${review.lookup.id}`} state={withAccountRouteState({ ...review.scanState, savedLookup: review.lookup })} className="rounded-full border border-white/20 bg-white/5 px-3 py-3 text-center text-xs font-extrabold">
+            {!result && !needsSignIn && !["scan_limit_reached", "unsupported_photo_count", "response_blocked", "quality_rejected"].includes(review.scanState.errorCode ?? "") ? "Review and retry" : "Open AI view"}
+          </Link>
+          {result ? (
+            <Link to={`/result/${review.lookup.id}/chat`} className="rounded-full border border-white/70 bg-[linear-gradient(180deg,#fff,#dce4eb)] px-3 py-3 text-center text-xs font-extrabold text-[#0b1520] shadow-[inset_0_1px_0_#fff,0_6px_18px_rgba(0,0,0,.18)]">Ask DeepSpec</Link>
+          ) : review.scanState.errorCode === "scan_limit_reached" ? (
+            <Link to="/account" className="rounded-full bg-white px-3 py-3 text-center text-xs font-extrabold text-[#0b1520]">View account</Link>
+          ) : review.scanState.errorCode === "unsupported_photo_count" ? (
+            <button type="button" onClick={onClose} className="rounded-full bg-white px-3 py-3 text-xs font-extrabold text-[#0b1520]">Choose photos</button>
+          ) : null}
         </div> : null}
         {result ? <ScanSources sources={result.sourceLinks} researchTerm={`${result.partName} car part`} variant="scanner" /> : null}
         {review.correction ? (
@@ -2543,6 +2562,10 @@ function getSimpleScanErrorMessage(error: unknown) {
         return "The photo is saved. Request limits could not be verified. Try again in a minute.";
       case "scan_limit_reached":
         return "The photo is saved. No scan credits are available for this account.";
+      case "unsupported_photo_count":
+        return "Your photos are saved. Resume the draft and choose up to three photos.";
+      case "response_blocked":
+        return "The provider declined this request. Try a different photo.";
       case "entitlement_unavailable":
         return "The photo is saved. Scan credits could not be verified. Try again shortly.";
       case "missing_session":
@@ -2573,7 +2596,7 @@ function clampNumber(value: number, min: number, max: number) {
 
 function ScannerHUD({ isAnalyzing }: { isAnalyzing: boolean }) {
   return (
-    <div className="scanner-hud" style={{ top: "max(52px, calc(env(safe-area-inset-top) + 52px))", left: 16 }}>
+    <div className="scanner-hud" style={{ top: "calc(max(16px, env(safe-area-inset-top)) + 56px)", left: 16 }}>
       <span className="scanner-hud-dot" />
       {isAnalyzing ? "READING" : "READY"}
     </div>

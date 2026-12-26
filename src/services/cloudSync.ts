@@ -5,7 +5,7 @@ import { assertCloudSyncEnabled, CLOUD_SYNC_DISABLED_MESSAGE, isCloudSyncEnabled
 import { getLookup, readLookups, recordCloudRevision, recordCloudSaveAttempt } from "./storage";
 import type { FeedbackSubmission, Lookup, WaitlistSignup } from "../types";
 import { feedbackCloudMessage, getFeedbackIssue, normalizeFeedbackContext } from "./feedbackDetails";
-import { hasVisualEvidence, isEvidenceImage, isOwnedEvidencePath, normalizeVisualEvidence, type EvidenceBundle } from "./visualEvidence";
+import { hasVisualEvidence, isEvidenceImage, isOwnedEvidencePath, isOwnedOriginalPath, normalizeVisualEvidence, type EvidenceBundle } from "./visualEvidence";
 import { normalizePhotoReview } from "../lib/photoReview";
 import { normalizeConditionAssessment } from "../lib/conditionAssessment";
 
@@ -717,7 +717,8 @@ async function uploadEvidenceImage(supabase: SupabaseClient, userId: string, loo
       const prefix = `/storage/v1/object/sign/${SCAN_BUCKET}/`;
       if (config && url.origin === new URL(config.url).origin && url.pathname.startsWith(prefix)) path = decodeURIComponent(url.pathname.slice(prefix.length));
     } catch { /* Invalid or foreign image references are never persisted. */ }
-    if (!isOwnedEvidencePath(path, userId, lookupId)) throw new Error("Evidence not synced: a saved photo reference does not belong to this account and scan. Reopen the saved scan before retrying.");
+    const ownsPath = kind === "isolated" ? isOwnedEvidencePath : isOwnedOriginalPath;
+    if (!ownsPath(path, userId, lookupId)) throw new Error("Evidence not synced: a saved photo reference does not belong to this account and scan. Reopen the saved scan before retrying.");
     return { image_path: path } as { image_path: string; image_hash?: string | null; image_mime_type?: string; image_byte_length?: number };
   }
   const image = dataUrlToBlob(source);

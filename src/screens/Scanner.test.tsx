@@ -169,7 +169,9 @@ vi.mock("../hooks/useObjectTarget", () => ({
 }));
 
 vi.mock("react-webcam", () => ({
-  default: () => <div data-testid="webcam-preview" />,
+  default: ({ forceScreenshotSourceSize }: { forceScreenshotSourceSize?: boolean }) => (
+    <div data-testid="webcam-preview" data-use-camera-size={forceScreenshotSourceSize} />
+  ),
 }));
 
 vi.mock("../services/aiService", () => ({
@@ -415,7 +417,7 @@ describe("Scanner", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByTestId("webcam-preview")).toBeInTheDocument();
+    expect(screen.getByTestId("webcam-preview")).toHaveAttribute("data-use-camera-size", "true");
     expect(screen.getByRole("button", { name: "Scan now" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Scan now" }));
@@ -2610,6 +2612,7 @@ describe("Scanner", () => {
     // decode timeout before identify is called — too close to waitFor's 1000ms default.
     await waitFor(() => expect(identifyCapturedFrame).toHaveBeenCalledTimes(1), { timeout: 3000 });
     const reviewHeading = await screen.findByRole("heading", { level: 3, name: "Alternator" });
+    expect(screen.queryByRole("button", { name: "Resume 1-photo draft" })).not.toBeInTheDocument();
     const reviewCard = reviewHeading.closest("section");
     expect(reviewCard).toBeTruthy();
     expect(within(reviewCard as HTMLElement).queryByRole("button", { name: "Open details" })).not.toBeInTheDocument();
@@ -3000,6 +3003,8 @@ describe("Scanner", () => {
     ["not_configured", "server setup is incomplete"],
     ["rate_limit_unavailable", "Request limits could not be verified"],
     ["scan_limit_reached", "No scan credits are available"],
+    ["unsupported_photo_count", "choose up to three photos"],
+    ["response_blocked", "provider declined this request"],
     ["entitlement_unavailable", "Scan credits could not be verified"],
     ["session_unavailable", "Your session could not be verified right now"],
   ])("shows a specific saved-photo recovery for %s", async (code, expectedMessage) => {
@@ -3011,6 +3016,10 @@ describe("Scanner", () => {
 
     expect(await screen.findByText(new RegExp(expectedMessage))).toBeInTheDocument();
     expect(screen.queryByText("Raw server detail")).not.toBeInTheDocument();
+    if (["scan_limit_reached", "unsupported_photo_count", "response_blocked"].includes(code)) {
+      expect(screen.queryByRole("button", { name: "Retry analysis" })).not.toBeInTheDocument();
+    }
+    if (code === "scan_limit_reached") expect(screen.getByRole("link", { name: "View account" })).toHaveAttribute("href", "/account");
   });
 
   it("keeps a safe request reference with a failed scan and does not ask for more photos", async () => {

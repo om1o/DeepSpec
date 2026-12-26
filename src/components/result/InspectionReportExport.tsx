@@ -16,7 +16,7 @@ export function InspectionReportExport({ lookupId, disabled = false, jobContext 
   let signature = "", invalidContext = false;
   try { signature = jobContext ? jobInspectionContextSignature(jobContext) : ""; } catch { invalidContext = true; }
   if (!isAccountScopeCurrent(scope)) return <section aria-label="Inspection report export"><p role="status">Account changed. Reopen this inspection before exporting.</p></section>;
-  return <section className="mt-3 rounded-2xl border border-[var(--ds-border)] p-4" aria-label="Inspection report export">
+  return <section className="mt-3 min-w-0 rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-page)] p-4 text-[var(--ds-fg-1)] [overflow-wrap:anywhere]" aria-label="Inspection report export">
     <button type="button" className="min-h-11 w-full text-left text-sm font-bold" aria-expanded={open} onClick={() => setOpen(!open)}>Inspection report with photos</button>
     {open ? invalidContext ? <p role="alert">The job selection could not be verified. Reopen the job before exporting.</p>
       : <ReportPreparation key={JSON.stringify([lookupId, signature, disabled])} lookupId={lookupId} disabled={disabled} jobContext={jobContext} scope={scope} /> : null}
@@ -105,7 +105,7 @@ function ReportPreparation({ lookupId, disabled = false, jobContext, scope }: Ex
   return <div className="mt-3 space-y-3 text-sm text-[var(--ds-fg-2)]" aria-busy={working}>
       <p>Export this saved scan, its component map, linked photo groups, dated comparisons, diagnostic reports and saved human measurement, repair and follow-up history. Only saved changes are included.</p>
       <p className="text-xs text-[var(--ds-fg-3)]">The file includes photos, component notes, corrections and inspection findings. Photos may show identifiers or retain image metadata. Anyone you give the file to can open it.</p>
-      <fieldset className="space-y-2" disabled={working}>
+      <fieldset className="min-w-0 space-y-2" disabled={working}>
         <legend className="mb-2 font-semibold">Optional details</legend>
         <label className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={options.includeVin} onChange={(event) => setOptions({ ...options, includeVin: event.target.checked })} />Include saved VIN</label>
         <label className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={options.includePrivateNotes} onChange={(event) => setOptions({ ...options, includePrivateNotes: event.target.checked })} />Include private scan and vehicle notes</label>

@@ -5,6 +5,7 @@ declare
   owner_id uuid := gen_random_uuid();
   other_id uuid := gen_random_uuid();
   scan_id text := 'qa-dataset-' || gen_random_uuid()::text;
+  scan_revision bigint;
   dataset_id text := 'qa-' || gen_random_uuid()::text;
   run_id uuid;
   other_run_id uuid;
@@ -18,7 +19,8 @@ begin
   insert into public.scan_lookups(user_id,local_id,created_at,captured_at,result_json,
     correction,image_path,image_hash,image_mime_type,image_byte_length)
   values(owner_id,scan_id,now(),now(),'{"partName":"Alternator","modelRun":{"runId":"qa-attempt"}}','Compressor',
-    owner_id::text || '/qa.png',repeat('a',64),'image/png',42);
+    owner_id::text || '/qa.png',repeat('a',64),'image/png',42)
+    returning revision into strict scan_revision;
   insert into public.scan_model_runs(user_id,scan_local_id,run_key,provider,model,prompt_version,pipeline_version)
     values(owner_id,scan_id,'qa-attempt','test','fixture','prompt-v1','pipeline-v1') returning id into run_id;
   insert into public.scan_model_runs(user_id,scan_local_id,run_key)
@@ -106,16 +108,20 @@ begin
   update public.scan_model_runs set model='fixture' where id=run_id;
   select eligible into allowed from public.dataset_export_queue where id=member_id;
   if allowed is distinct from true then raise exception 'Restored fixture not eligible'; end if;
-  update public.scan_lookups set correction='Changed correction' where user_id=owner_id;
+  update public.scan_lookups set correction='Changed correction', revision=scan_revision+1
+    where user_id=owner_id and local_id=scan_id and revision=scan_revision
+    returning revision into strict scan_revision;
   select eligible into allowed from public.dataset_export_queue where id=member_id;
   if allowed is distinct from false then raise exception 'Changed correction eligible'; end if;
   -- Fresh approved hashes isolate run identity/error/legacy gates, rather than
   -- accidentally passing these checks because a source hash is already stale.
   foreach rejected_case in array array['older', 'failed', 'legacy'] loop
     update public.scan_lookups
-      set result_json = jsonb_build_object('partName','Alternator','modelRun',jsonb_build_object('runId',
+      set revision=scan_revision+1,
+        result_json = jsonb_build_object('partName','Alternator','modelRun',jsonb_build_object('runId',
         case when rejected_case='legacy' then 'legacy:qa-old' else 'qa-current-' || rejected_case end))
-      where user_id=owner_id and local_id=scan_id;
+      where user_id=owner_id and local_id=scan_id and revision=scan_revision
+      returning revision into strict scan_revision;
     insert into public.scan_model_runs(user_id,scan_local_id,run_key,error_code)
       values(owner_id,scan_id,
         case when rejected_case='older' then 'qa-previous-success'

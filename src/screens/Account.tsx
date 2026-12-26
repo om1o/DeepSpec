@@ -99,10 +99,10 @@ export default function Account() {
         <header className="ds-app-header">
           <BrandLockup size="sm" />
           <nav className="flex items-center gap-4" aria-label="Account navigation">
-            <Link to="/scan" className="text-sm font-semibold text-[var(--slate-100)]">
+            <Link to="/scan" className="inline-flex min-h-11 min-w-11 items-center justify-center text-sm font-semibold text-[var(--slate-100)]">
               Scan
             </Link>
-            <Link to="/pricing" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-900">
+            <Link to="/pricing" className="inline-flex min-h-11 items-center rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-900">
               Pricing
             </Link>
           </nav>
@@ -126,14 +126,23 @@ export default function Account() {
             {" "}
             {verification.status === "checking" ? "Checking account access..." : getVerificationMessage(verification, entitlement.status)}
           </p>
-          <button
-            className="mt-5 h-11 rounded-full bg-slate-950 px-4 text-sm font-bold text-white disabled:opacity-50"
-            disabled={verification.status === "checking"}
-            onClick={() => void openBillingPortal()}
-            type="button"
-          >
-            Manage billing
-          </button>
+          {entitlement.status === "verification_required" ? (
+            <div className="mt-4 text-sm leading-6 text-slate-700">
+              <p>Guest scans stay in this browser session. Export any scans you want to keep before signing out.</p>
+              <Link to="/history" className="mt-3 inline-flex min-h-11 items-center rounded-full bg-slate-950 px-4 font-bold text-white">
+                Open saved scans
+              </Link>
+            </div>
+          ) : (
+            <button
+              className="mt-5 h-11 rounded-full bg-slate-950 px-4 text-sm font-bold text-white disabled:opacity-50"
+              disabled={verification.status === "checking"}
+              onClick={() => void openBillingPortal()}
+              type="button"
+            >
+              Manage billing
+            </button>
+          )}
           {portalStatus ? (
             <p className="mt-3 text-sm font-semibold text-slate-600">{portalStatus}</p>
           ) : null}
@@ -185,7 +194,7 @@ function formatMetric(value: number | null) {
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-[8px] border border-slate-100 bg-slate-50 p-3">
-      <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-slate-400">{label}</p>
+      <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-slate-600">{label}</p>
       <p className="mt-1 text-lg font-black text-slate-950">{value}</p>
     </div>
   );

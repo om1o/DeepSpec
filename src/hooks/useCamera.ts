@@ -198,6 +198,10 @@ function hasCameraCapture() {
 }
 
 function getCameraErrorMessage(message: string) {
+  if (/getUserMedia.*not (implemented|supported)/i.test(message)) {
+    return "Camera capture is unavailable in this browser. You can upload a photo instead.";
+  }
+
   if (/notallowederror|permission denied/i.test(message)) {
     return "Permission denied or restricted by this browser. Allow Camera in this website’s browser settings, open this page directly in Safari or Chrome, then try again. You can also upload a photo.";
   }

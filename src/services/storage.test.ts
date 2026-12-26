@@ -22,6 +22,7 @@ import {
 } from "./storage";
 import type { ScanAnalysisState } from "../types";
 import { emptyPartInspection } from "../lib/partInspection";
+import { inspectionDraftKey } from "./inspectionDraft";
 import { confirmVehicleContextField } from "../lib/vehicleContext";
 import { PROFESSIONAL_SAFETY_ACTION } from "../lib/safetyGuidance";
 
@@ -644,6 +645,44 @@ describe("storage", () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  it("deletes only the original owner's chat and draft if a listener switches accounts", () => {
+    const id = "same-scan";
+    for (const owner of ["other", "current"]) {
+      setActiveAccount(owner);
+      expect(createLookup(scanState, id).ok).toBe(true);
+      expect(appendChatMessages(id, [createChatMessage("user", owner)]).ok).toBe(true);
+      localStorage.setItem(inspectionDraftKey(id), owner);
+    }
+    const chatKey = accountStorageKey(`deep-spec:chat:${id}`);
+    const draftKey = inspectionDraftKey(id);
+    const unsubscribe = subscribeToLookupChanges(() => setActiveAccount("other"));
+    try {
+      expect(deleteLookup(id).ok).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+    expect(localStorage.getItem(chatKey)).toBeNull();
+    expect(localStorage.getItem(draftKey)).toBeNull();
+    expect(localStorage.getItem(accountStorageKey(`deep-spec:chat:${id}`))).toContain("other");
+    expect(localStorage.getItem(inspectionDraftKey(id))).toBe("other");
+  });
+
+  it("reports left-over chat when storage rejects removal but still clears the inspection draft", () => {
+    const { id } = createLookup(scanState).value;
+    appendChatMessages(id, [createChatMessage("user", "Question")]);
+    localStorage.setItem(inspectionDraftKey(id), "draft");
+    const remove = Storage.prototype.removeItem;
+    const chatKey = accountStorageKey(`deep-spec:chat:${id}`);
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, key) {
+      if (key === chatKey) throw new DOMException("Storage blocked", "SecurityError");
+      remove.call(this, key);
+    });
+    expect(deleteLookup(id)).toMatchObject({ ok: false, value: true, message: expect.stringContaining("chat") });
+    expect(getLookup(id)).toBeNull();
+    expect(localStorage.getItem(chatKey)).not.toBeNull();
+    expect(localStorage.getItem(inspectionDraftKey(id))).toBeNull();
   });
 
   it.each(["false", "true"])("preserves the 50-scan limit without discarding evidence with obsolete guest flag %s", (flag) => {

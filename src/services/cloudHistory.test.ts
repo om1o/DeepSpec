@@ -138,6 +138,28 @@ describe("readCloudLookupForReport", () => {
     else expect(result.value.result).not.toHaveProperty("photoReview");
   });
 
+  it.each(["jpg", "png", "webp"])("restores an original saved before scan folders were introduced: %s", async (extension) => {
+    const path = `user-1/scan-1.${extension}`;
+    const assessment = conditionAssessment("photo-1");
+    mocks.select.mockReturnValue({ data: [{ ...shopRow, image_path: path, notes: "Earlier inspection",
+      result_json: { partName: "Panel", conditionAssessment: assessment } }], error: null });
+    mocks.signedUrls.mockResolvedValue({ data: [{ path, signedUrl: signed(path) }], error: null });
+    const { readCloudLookupForReport } = await import("./cloudHistory");
+    const result = await readCloudLookupForReport("scan-1");
+    expect(result).toMatchObject({ ok: true, unavailableImages: [], value: {
+      notes: "Earlier inspection", frame: { imageBase64: signed(path) }, result: { conditionAssessment: assessment },
+    } });
+  });
+
+  it.each(["user-1/scan-2.jpg", "other/scan-1.jpg", "user-1/scan-1.jpg.bak", "user-1/scan-2/original.png"])("rejects a mismatched cover before signing it in history or detail: %s", async (path) => {
+    mocks.select.mockReturnValue({ data: [{ ...shopRow, image_path: path }], error: null });
+    mocks.signedUrls.mockResolvedValue({ data: [{ path, signedUrl: signed(path) }], error: null });
+    const { readCloudLookup, readCloudLookups } = await import("./cloudHistory");
+    expect((await readCloudLookups()).ok).toBe(false);
+    expect((await readCloudLookup("scan-1")).ok).toBe(false);
+    expect(mocks.signedUrls).not.toHaveBeenCalled();
+  });
+
   it.each(["owner", "scan", "bundle"])("rejects foreign %s paths before requesting any signed asset", async (kind) => {
     const row = reportRow();
     if (kind === "owner") row.image_path = "other/scan-1/original.png";

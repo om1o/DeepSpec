@@ -1,6 +1,8 @@
 import { createIdentifyResponse } from "./identify.shared";
 
 const env = { GEMINI_API_KEY: "test-only-key" };
+const groq = { GROQ_API_KEY: "test-only-key", DEEPSPEC_ENABLE_GROQ_IDENTIFY_FALLBACK: "true" };
+const hf = { HF_TOKEN: "test-only-key", DEEPSPEC_ENABLE_HF_IDENTIFY_FALLBACK: "true" };
 const photos = ["overview", "close_up", "marking"].map((label, index) => ({
   id: `photo-${index + 1}`, label, imageBase64: "data:image/png;base64,aGVsbG8=",
 }));
@@ -22,6 +24,37 @@ describe("identification provider response health", () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it.each([["Groq", groq], ["HF", hf]] as const)("rejects a truncated %s inspection even with parseable fields", async (_label, provider) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(json({
+      choices: [{ finish_reason: "length", message: { content: JSON.stringify(result) } }],
+    }));
+    await expect(createIdentifyResponse(request, provider)).resolves.toMatchObject({
+      status: 502, body: { error: { code: "incomplete_response" } },
+    });
+    expect(console.info).not.toHaveBeenCalled();
+  });
+
+  it.each([["Groq", groq], ["HF", hf]] as const)("stops at a %s content filter before any later model can run", async (_label, provider) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({
+      choices: [{ finish_reason: "content_filter", message: { content: null } }],
+    }));
+    await expect(createIdentifyResponse(request, {
+      ...provider, DEEPSPEC_ENABLE_OLLAMA_IDENTIFY_FALLBACK: "true",
+    })).resolves.toMatchObject({ status: 422, body: { error: { code: "response_blocked" } } });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not wait for a rate-limit response body before recovering with the full photo group", async () => {
+    const rejected = json({}, 429);
+    const read = vi.spyOn(rejected, "json");
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(rejected).mockResolvedValueOnce(answer());
+    await expect(createIdentifyResponse(request, { ...groq, ...env, DEEPSPEC_BACKUP_RATE_LIMIT_RETRIES: "0" }))
+      .resolves.toMatchObject({ status: 200, body: { modelRun: { provider: "gemini" } } });
+    expect(read).not.toHaveBeenCalled();
+    const parts = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)).contents[0].parts;
+    expect(parts.filter((part: { inline_data?: unknown }) => part.inline_data)).toHaveLength(photos.length);
+  });
 
   it.each(["MAX_TOKENS", "CONTINUATION", "OTHER", "FINISH_REASON_UNSPECIFIED"])("rejects parseable JSON from unfinished output (%s)", async (finishReason) => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => answer(finishReason));

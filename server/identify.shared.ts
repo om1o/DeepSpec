@@ -125,13 +125,16 @@ const OLLAMA_IDENTIFY_PROMPT = [
 export function validateIdentifyRequest(body: unknown, env?: Record<string, string | undefined>): IdentifyResponse | null {
   const parsed = parseIdentifyRequest(body);
   if ("error" in parsed) return parsed.error;
-  const configured = !env || (isHfIdentifyForced(env)
-    ? Boolean(getHfToken(env))
-    : Boolean(env.GEMINI_API_KEY) || isHfIdentifyFallbackConfigured(env) || isGroqIdentifyFallbackConfigured(env) || isOllamaIdentifyFallbackEnabled(env));
-  if (!configured) {
-    return errorResponse(500, "not_configured", IDENTIFY_NOT_CONFIGURED_MESSAGE);
+  if (!env) return null;
+  if (isHfIdentifyForced(env)) {
+    if (getHfToken(env)) return null;
+  } else if (env.GEMINI_API_KEY?.trim() || isHfIdentifyFallbackConfigured(env) || isOllamaIdentifyFallbackEnabled(env)) {
+    return null;
+  } else if (isGroqIdentifyFallbackConfigured(env)) {
+    // Free scans are charged at reservation. Reject groups no provider can handle first.
+    return groqPhotoCountError(getGroqIdentifyModel(env), parsed.photos.length);
   }
-  return null;
+  return errorResponse(500, "not_configured", IDENTIFY_NOT_CONFIGURED_MESSAGE);
 }
 
 export async function createIdentifyResponse(body: unknown, env: Record<string, string | undefined>): Promise<IdentifyResponse> {
@@ -158,7 +161,7 @@ async function identifyResponse(body: unknown, env: Record<string, string | unde
   const hasHfFallback = isHfIdentifyFallbackConfigured(env);
   const hasGroqFallback = isGroqIdentifyFallbackConfigured(env);
   const hasOllamaFallback = isOllamaIdentifyFallbackEnabled(env);
-  const apiKey = env.GEMINI_API_KEY;
+  const apiKey = env.GEMINI_API_KEY?.trim();
 
   let lastRetryableError: IdentifyResponse | null = null;
   let lastInvalidResponse: IdentifyResponse | null = null;
@@ -179,7 +182,7 @@ async function identifyResponse(body: unknown, env: Record<string, string | unde
       createGroqIdentifyResponse(parsed, ocr, sourceContext, env, "primary", chainSignal),
     );
     if (chainSignal.aborted) return identifyTimeoutResponse();
-    if (response.status === 200) {
+    if (response.status === 200 || getIdentifyErrorCode(response) === "response_blocked") {
       return response;
     }
     recordRouteFailure(response);
@@ -192,7 +195,7 @@ async function identifyResponse(body: unknown, env: Record<string, string | unde
         createHfIdentifyResponse(parsed, ocr, sourceContext, env, reason, chainSignal),
       );
       if (chainSignal.aborted) return identifyTimeoutResponse();
-      if (response.status === 200) {
+      if (response.status === 200 || getIdentifyErrorCode(response) === "response_blocked") {
         return response;
       }
       recordRouteFailure(response);
@@ -253,7 +256,7 @@ async function identifyResponse(body: unknown, env: Record<string, string | unde
       createGroqIdentifyResponse(parsed, ocr, sourceContext, env, reason, chainSignal),
     );
     if (chainSignal.aborted) return identifyTimeoutResponse();
-    if (response.status === 200) {
+    if (response.status === 200 || getIdentifyErrorCode(response) === "response_blocked") {
       return response;
     }
     recordRouteFailure(response);
@@ -265,7 +268,7 @@ async function identifyResponse(body: unknown, env: Record<string, string | unde
       createHfIdentifyResponse(parsed, ocr, sourceContext, env, reason, chainSignal),
     );
     if (chainSignal.aborted) return identifyTimeoutResponse();
-    if (response.status === 200) {
+    if (response.status === 200 || getIdentifyErrorCode(response) === "response_blocked") {
       return response;
     }
     recordRouteFailure(response);
@@ -738,10 +741,10 @@ async function createBackendIdentifyResponse(
       `${label} endpoint must use HTTPS on a supported provider host.`,
     );
   }
-  // https://console.groq.com/docs/vision limits this model to three images.
   // Keep the entire group available to the next configured provider.
-  if (provider === "groq" && model === DEFAULT_GROQ_IDENTIFY_MODEL && parsed.photos.length > 3) {
-    return errorResponse(422, "unsupported_photo_count", "The configured Groq model supports at most 3 photos. Use another configured provider or submit up to 3 photos.");
+  if (provider === "groq") {
+    const unsupported = groqPhotoCountError(model, parsed.photos.length);
+    if (unsupported) return unsupported;
   }
 
   const startedAt = Date.now();
@@ -752,9 +755,6 @@ async function createBackendIdentifyResponse(
     logIdentifyAttempt(provider, model, startedAt, networkError, false);
     return networkError;
   }
-
-  const isJson = (response.headers.get("content-type") ?? "").includes("application/json");
-  const responseBody = isJson ? ((await response.json().catch(() => null)) as JsonObject | null) : null;
 
   if (response.status === 429) {
     const retryError = errorResponse(429, "rate_limited", `${label} is rate-limited right now. Try again in a few minutes.`);
@@ -768,6 +768,14 @@ async function createBackendIdentifyResponse(
     return providerError;
   }
 
+  const isJson = (response.headers.get("content-type") ?? "").includes("application/json");
+  const responseBody = isJson ? ((await response.json().catch(() => null)) as JsonObject | null) : null;
+  const choice = Array.isArray(responseBody?.choices) ? responseBody.choices[0] : null;
+  if (isRecord(choice) && choice.finish_reason !== undefined && choice.finish_reason !== "stop") {
+    const failure = choice.finish_reason === "content_filter" ? blockedIdentifyResponse() : incompleteIdentifyResponse();
+    logIdentifyAttempt(provider, model, startedAt, failure, false);
+    return failure;
+  }
   const text = extractOpenAiChatText(responseBody);
   const result = text ? parseIdentificationResult(text, parsed.photos.map((photo) => photo.id)) : null;
   if (!result) {
@@ -933,6 +941,13 @@ function getGroqToken(env: Record<string, string | undefined>) {
 
 function getGroqIdentifyModel(env: Record<string, string | undefined>) {
   return env.GROQ_IDENTIFY_MODEL?.trim() || DEFAULT_GROQ_IDENTIFY_MODEL;
+}
+
+// https://console.groq.com/docs/vision limits this model to three images.
+function groqPhotoCountError(model: string, count: number) {
+  return model === DEFAULT_GROQ_IDENTIFY_MODEL && count > 3
+    ? errorResponse(422, "unsupported_photo_count", "The configured Groq model supports at most 3 photos. Use another configured provider or submit up to 3 photos.")
+    : null;
 }
 
 function getGroqIdentifyEndpoint(env: Record<string, string | undefined>) {
@@ -1437,15 +1452,23 @@ function clampRatio(value: number) {
   return Math.max(0, Math.min(1, value));
 }
 
+function blockedIdentifyResponse() {
+  return errorResponse(422, "response_blocked", "The AI provider declined this analysis. Your photos remain available, but no inspection result was produced.");
+}
+
+function incompleteIdentifyResponse() {
+  return errorResponse(502, "incomplete_response", "The AI analysis was incomplete. Your photos remain available. Try a clearer view or analyze again.");
+}
+
 function getGeminiCompletionError(responseBody: JsonObject | null): IdentifyResponse | null {
   const candidate = Array.isArray(responseBody?.candidates) ? responseBody.candidates[0] : null;
   const feedback = responseBody?.promptFeedback;
   if ((isRecord(feedback) && typeof feedback.blockReason === "string" && feedback.blockReason !== "BLOCK_REASON_UNSPECIFIED")
     || (isRecord(candidate) && typeof candidate.finishReason === "string" && BLOCKED_GEMINI_FINISH_REASONS.has(candidate.finishReason))) {
-    return errorResponse(422, "response_blocked", "The AI provider declined this analysis. Your photos remain available, but no inspection result was produced.");
+    return blockedIdentifyResponse();
   }
   if (isRecord(candidate) && candidate.finishReason !== "STOP") {
-    return errorResponse(502, "incomplete_response", "The AI analysis was incomplete. Your photos remain available; try a clearer view or analyze again.");
+    return incompleteIdentifyResponse();
   }
   return null;
 }

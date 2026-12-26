@@ -199,7 +199,7 @@ describe("Chat", () => {
     expect(sendFollowUpMock).toHaveBeenCalledTimes(1);
     expect(syncLookupChatToCloudMock).not.toHaveBeenCalled();
     expect(readCloudLookupMock).not.toHaveBeenCalled();
-    expect(screen.getByText("Cloud sync is off. Saved conversations stay on this device.")).toBeInTheDocument();
+    expect(screen.getByText("Cloud sync is off. Chats stay on this device.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry cloud save" })).not.toBeInTheDocument();
     expect(screen.queryByText("Conversation needs cloud sync")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Ask a follow-up question")).toBeEnabled();

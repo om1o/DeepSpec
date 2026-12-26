@@ -1,6 +1,7 @@
 import { createChatResponse } from "./chat.shared";
 
 const env = { GEMINI_API_KEY: "test-only-key" };
+const groq = { GROQ_API_KEY: "test-only-key", NODE_ENV: "production" };
 const question = { userMessage: "What can these photos establish?" };
 const completeAnswer = "The photo shows surface corrosion; its depth is unknown.";
 const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -38,6 +39,49 @@ describe("chat provider response health", () => {
   it("accepts the full saved-message limit without clipping", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ candidates: [candidate("STOP", "x".repeat(6000))] }));
     await expect(createChatResponse(question, env)).resolves.toEqual({ status: 200, body: { message: "x".repeat(6000) } });
+  });
+
+  it("counts the saved-evidence disclosure toward the 6000-character storage limit", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({}, 429))
+      .mockResolvedValueOnce(jsonResponse({ choices: [{ finish_reason: "stop", message: { content: "x".repeat(6000) } }] }));
+    await expect(createChatResponse(question, groq)).resolves.toMatchObject({
+      status: 502, body: { error: { code: "incomplete_response" } },
+    });
+  });
+
+  it.each([
+    [new DOMException("Timed out", "TimeoutError"), 504, "timeout"],
+    [new TypeError("Stream disconnected"), 502, "network"],
+    [new SyntaxError("Malformed JSON"), 502, "invalid_response"],
+  ] as const)("classifies failed Groq chat response reads (%s)", async (error, status, code) => {
+    const response = jsonResponse({});
+    vi.spyOn(response, "json").mockRejectedValue(error);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(response);
+    await expect(createChatResponse(question, groq)).resolves.toMatchObject({ status, body: { error: { code } } });
+  });
+
+  it("keeps ordinary follow-up answers after an earlier selected-part number question", async () => {
+    const currentQuestion = "What does the alternator do?";
+    const message = "It charges the battery.";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ candidates: [candidate("STOP", message)] }));
+    await expect(createChatResponse({
+      userMessage: `Recent chat:\nuser: What is its part number?\nUser question: ${currentQuestion}`,
+      currentQuestion,
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+      selectedPart: { photoId: "photo-1", rectangle: { x: 0.1, y: 0.2, width: 0.4, height: 0.5 } },
+    }, env)).resolves.toEqual({ status: 200, body: { message } });
+  });
+
+  it.each(["What is the exact part number?", "What is its part #?", "Read the serial #."])("cannot read a selected marking from the text-only fallback (%s)", async (userMessage) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({}, 429));
+    const response = await createChatResponse({
+      userMessage,
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+      selectedPart: { photoId: "photo-1", rectangle: { x: 0.1, y: 0.2, width: 0.4, height: 0.5 } },
+    }, groq);
+    expect(response).toMatchObject({ status: 200, body: { message: expect.stringContaining("straight-on close-up") } });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
   it("returns only final answer parts", async () => {

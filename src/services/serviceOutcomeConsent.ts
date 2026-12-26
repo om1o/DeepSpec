@@ -6,6 +6,10 @@ export const SERVICE_OUTCOME_POLICY_VERSION = "2026-11-26-v1";
 export type ServiceOutcomeConsent = { enabled: boolean; revision: number | null; updatedAt: string | null };
 const columns = "user_id,scan_local_id,record_id,evaluation_consent,policy_version,revision,updated_at";
 
+function missingConsentTable(code?: string) {
+  return code === "PGRST205" || code === "42P01";
+}
+
 function checkScope(scope: AccountScope) {
   if (!isAccountScopeCurrent(scope)) throw new Error("Account changed. Reopen this scan before changing outcome consent.");
 }
@@ -28,7 +32,8 @@ export async function loadServiceOutcomeConsent(scanId: string, recordId: string
     .abortSignal(AbortSignal.timeout(15000)).maybeSingle()
     .then((response) => response, () => { checkScope(scope); throw new Error("Outcome consent could not be loaded. Check your connection and retry."); });
   checkScope(scope);
-  if (error) throw new Error("Outcome consent could not be loaded. Check your connection and database migration.");
+  if (missingConsentTable(error?.code)) throw new Error("Outcome consent is unavailable on this server. Reload its status later.");
+  if (error) throw new Error("Outcome consent could not be loaded. Check your connection and retry.");
   return data ? parseRow(data, scanId, recordId, scope) : { enabled: false, revision: null, updatedAt: null };
 }
 
@@ -46,7 +51,8 @@ export async function saveServiceOutcomeConsent(scanId: string, recordId: string
   checkScope(scope);
   if (error?.code === "23505" || (!error && !data)) throw new Error("Outcome consent changed elsewhere. Reload its status before changing it again.");
   if (error?.code === "23503" || error?.code === "23514") throw new Error("Sync this follow-up record to the cloud first, then reload its consent status.");
-  if (error || !data) throw new Error("Outcome consent change was not confirmed. Check the cloud connection and database migration.");
+  if (missingConsentTable(error?.code)) throw new Error("Outcome consent is unavailable on this server. No change was confirmed.");
+  if (error || !data) throw new Error("Outcome consent change was not confirmed. Check your connection.");
   const confirmed = parseRow(data, scanId, recordId, scope);
   if (confirmed.enabled !== enabled) throw new Error("Outcome consent change was not confirmed. Reload its status before continuing.");
   return confirmed;

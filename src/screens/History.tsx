@@ -209,7 +209,7 @@ export default function History() {
 
         {!cloudSyncEnabled ? <p role="status" className="mt-4 text-sm text-[var(--ds-fg-3)]">Cloud sync is off. Showing scans saved on this device.</p> : null}
         <details className="ds-quality-details">
-          <summary>Scan quality insights <span>{qualityMetrics.attempts} attempts</span></summary>
+          <summary>Scan quality insights <span>{attemptLabel(qualityMetrics.attempts)}</span></summary>
           <ScanQualityMetricsPanel metrics={qualityMetrics} />
         </details>
         {storageMessage ? <p role="status" className="mt-4 rounded-2xl bg-[var(--ds-elevated)] p-4 text-sm text-[var(--ds-fg-2)]">{storageMessage}</p> : null}
@@ -280,7 +280,7 @@ export default function History() {
             <label className="block">
               <span className="sr-only">{chatsOnly ? "Search chats" : "Search saved scans"}</span>
               <input
-                className="w-full rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-elevated)] px-3 py-2 text-sm font-semibold text-[var(--ds-fg-1)] outline-none placeholder:text-slate-400 focus:border-[var(--ds-accent)]"
+                className="min-h-11 w-full rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-elevated)] px-3 py-2 text-base font-semibold text-[var(--ds-fg-1)] outline-none placeholder:text-slate-400 focus:border-[var(--ds-accent)]"
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={chatsOnly ? "Search by part, question, or reply" : "Search saved scans"}
                 value={query}
@@ -310,15 +310,17 @@ export default function History() {
               </FilterSelect>
             </div>
             <div className="mt-3 flex items-center justify-between gap-3">
-              <label className="flex items-center gap-2 text-xs font-semibold">
+              <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
                 <input type="checkbox" checked={unresolvedOnly} onChange={(event) => setUnresolvedOnly(event.target.checked)} />
                 Unresolved identities only
               </label>
-              {hasActiveFilters ? <button type="button" onClick={clearFilters} className="shrink-0 rounded-full px-3 py-2 text-xs font-bold text-[#a7cbd4] underline">Clear filters</button> : null}
+              {hasActiveFilters ? <button type="button" onClick={clearFilters} className="min-h-11 shrink-0 rounded-full px-3 py-2 text-xs font-bold text-[#a7cbd4] underline">Clear filters</button> : null}
             </div>
             <div className="mt-3 flex items-center justify-between gap-3">
               <p className="text-xs font-bold text-[var(--ds-fg-3)]">
-                {filteredLookups.length}/{folderLookups.length} {chatsOnly ? "chats" : "saved scans"}
+                {folderLookups.length === 1 && filteredLookups.length === 1
+                  ? (chatsOnly ? "1 chat" : "1 saved scan")
+                  : `${filteredLookups.length}/${folderLookups.length} ${chatsOnly ? "chats" : "saved scans"}`}
               </p>
               <Button type="button" onClick={() => exportLookups(lookups)}>
                 Export JSON
@@ -418,7 +420,7 @@ function ScanQualityMetricsPanel({ metrics }: { metrics: ScanQualityMetrics }) {
           <h2 className="mt-1 text-xl font-extrabold tracking-tight">Quality coach metrics</h2>
         </div>
         <span className="rounded-full bg-[var(--ds-accent-soft)] px-3 py-1 text-xs font-black text-[#a7cbd4]">
-          {metrics.attempts} attempts
+          {attemptLabel(metrics.attempts)}
         </span>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-2">
@@ -460,6 +462,10 @@ function MetricTile({ label, value }: { label: string; value: string }) {
   );
 }
 
+function attemptLabel(count: number) {
+  return `${count} ${count === 1 ? "attempt" : "attempts"}`;
+}
+
 function FilterSelect({
   children,
   label,
@@ -476,7 +482,7 @@ function FilterSelect({
       <span className="sr-only">{label}</span>
       <select
         aria-label={label}
-        className="w-full rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-elevated)] px-3 py-2 text-sm font-bold text-[var(--ds-fg-2)] outline-none focus:border-[var(--ds-accent)]"
+        className="min-h-11 w-full rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-elevated)] px-3 py-2 text-base font-bold text-[var(--ds-fg-2)] outline-none focus:border-[var(--ds-accent)]"
         onChange={(event) => onChange(event.target.value)}
         value={value}
       >

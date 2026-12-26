@@ -203,7 +203,11 @@ describe("cloudSync", () => {
     expect(scanWrite).not.toHaveBeenCalled();
   });
 
-  it("saves a corrected cloud selection by reference without overwriting original image metadata", async () => {
+  it.each([
+    { originalPath: "user-1/lookup-1/original.jpg", grouped: true },
+    { originalPath: "user-1/lookup-1.jpg", grouped: false },
+    { originalPath: "user-1/lookup-1.jpg", grouped: true },
+  ])("saves a corrected cloud selection by reference without overwriting original image metadata: $originalPath grouped=$grouped", async ({ originalPath, grouped }) => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
     const upload = vi.fn();
@@ -214,10 +218,9 @@ describe("cloudSync", () => {
       storage: { from: () => ({ upload }) },
     });
     const lookup = makeLookup();
-    const originalPath = "user-1/lookup-1/original.jpg";
     lookup.cloudRevision = 1;
     lookup.frame.imageBase64 = `https://example.supabase.co/storage/v1/object/sign/scan-images/${originalPath}?token=expired`;
-    lookup.photos = [{ ...lookup.frame, id: "overview", label: "overview" }];
+    if (grouped) lookup.photos = [{ ...lookup.frame, id: "overview", label: "overview" }];
     lookup.focusBox = { x: 0.2, y: 0.1, width: 0.3, height: 0.4, confidence: 1 };
     lookup.focusMode = "crop";
     lookup.isolatedImageBase64 = "";
@@ -230,7 +233,11 @@ describe("cloudSync", () => {
     expect(row).not.toHaveProperty("image_hash");
     expect(row).not.toHaveProperty("image_byte_length");
     expect(row.isolated_image_path).toBeNull();
-    expect(row.evidence_bundle_json).toMatchObject({ isolatedImagePath: null, focusMode: "crop", photos: [{ imagePath: originalPath }], isolatedObjects: [{ imagePath: null, correctedAt: "today" }] });
+    expect(row.evidence_bundle_json).toMatchObject({ isolatedImagePath: null, focusMode: "crop", isolatedObjects: [{ imagePath: null, correctedAt: "today" }] });
+    if (grouped) expect(row.evidence_bundle_json.photos).toMatchObject([{ imagePath: originalPath }]);
+    else expect(row.evidence_bundle_json).not.toHaveProperty("photos");
+    const { parseEvidenceBundle } = await import("./visualEvidence");
+    expect(parseEvidenceBundle(row.evidence_bundle_json, "user-1", lookup.id)).toEqual(row.evidence_bundle_json);
     expect(JSON.stringify(row.evidence_bundle_json)).not.toContain("token=");
   });
 

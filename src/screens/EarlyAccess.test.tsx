@@ -80,6 +80,29 @@ describe("EarlyAccess", () => {
     expect(feedbackSync).toHaveBeenCalledWith(expect.objectContaining({ message: "I would pay for scan reports I can send to a mechanic." }));
   });
 
+  it("prevents a second signup during sync and keeps the local entry if delivery is interrupted", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
+    let finish!: () => void;
+    const pending = new Promise<cloudSync.CloudSyncResult>((_, reject) => {
+      finish = () => reject(new Error("Offline"));
+    });
+    const sync = vi.spyOn(cloudSync, "syncWaitlistSignupToCloud").mockReturnValue(pending);
+    renderEarlyAccess();
+    const button = screen.getByRole("button", { name: "Save waitlist entry" });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "qa@example.invalid" } });
+    fireEvent.change(screen.getByLabelText("What should Deep Spec solve?"), { target: { value: "Identify connectors." } });
+    fireEvent.submit(button.closest("form")!);
+    expect(button).toBeDisabled();
+    fireEvent.submit(button.closest("form")!);
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("status")).toHaveTextContent("Saved on this device. Syncing.");
+    await act(async () => { finish(); });
+    expect(button).toBeEnabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Cloud delivery could not be confirmed.");
+    expect(getEngagementData().waitlist).toHaveLength(1);
+  });
+
   it("keeps local Early Access data when cloud sync fails", async () => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");

@@ -15,6 +15,19 @@ begin
   insert into public.feedback_submissions(user_id, message, created_at)
     values (owner_id, 'Future historical feedback', now() + interval '10 years');
 
+  -- Test the table constraints separately. Browser writes encounter RLS first.
+  begin
+    insert into public.waitlist_signups(user_id, email, user_type, main_problem)
+      values (owner_id, 'oversize-' || owner_id::text || '@example.com', 'other', repeat('x', 801));
+    raise exception 'Oversize waitlist problem passed the table constraint';
+  exception when check_violation then null;
+  end;
+  begin
+    insert into public.feedback_submissions(user_id, category, message) values (owner_id, 'other', repeat('x', 801));
+    raise exception 'Oversize feedback passed the table constraint';
+  exception when check_violation then null;
+  end;
+
   if has_table_privilege('anon', 'public.waitlist_signups', 'insert')
     or has_table_privilege('anon', 'public.feedback_submissions', 'insert') then
     raise exception 'Anonymous role retains a public write grant';
@@ -80,15 +93,15 @@ begin
   );
 
   begin
-    insert into public.waitlist_signups(email, main_problem)
-      values ('oversize-' || owner_id::text || '@example.com', repeat('x', 801));
+    insert into public.waitlist_signups(email, user_type, main_problem)
+      values ('oversize-' || owner_id::text || '@example.com', 'other', repeat('x', 801));
     raise exception 'Oversize waitlist problem was accepted';
-  exception when check_violation then null;
+  exception when insufficient_privilege then null;
   end;
   begin
-    insert into public.feedback_submissions(message) values (repeat('x', 801));
+    insert into public.feedback_submissions(category, message) values ('other', repeat('x', 801));
     raise exception 'Oversize feedback was accepted';
-  exception when check_violation then null;
+  exception when insufficient_privilege then null;
   end;
 
   for submission_index in 2..3 loop
@@ -96,7 +109,7 @@ begin
       values (
         'qa-' || submission_index::text || '-' || owner_id::text || '@example.com',
         'other',
-        'Synthetic quota check'
+        repeat('x', 800)
       );
   end loop;
   begin
@@ -108,7 +121,7 @@ begin
 
   for submission_index in 2..20 loop
     insert into public.feedback_submissions(category, message)
-      values ('other', 'Synthetic quota check ' || submission_index::text);
+      values ('other', case when submission_index = 2 then repeat('x', 800) else 'Synthetic quota check ' || submission_index::text end);
   end loop;
   begin
     insert into public.feedback_submissions(category, message)

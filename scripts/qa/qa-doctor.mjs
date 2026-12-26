@@ -38,7 +38,8 @@ if (isMainModule(import.meta.url)) {
 }
 
 export async function runDoctor(options = {}) {
-  loadLocalEnv(".env.local", ".env");
+  // The daily runner deliberately clears real credentials and pins its loopback server.
+  if (!process.env.DEEP_SPEC_DAILY_BROWSER) loadLocalEnv(".env.local", ".env");
 
   const startedAt = new Date().toISOString();
   const checks = [];

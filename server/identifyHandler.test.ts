@@ -44,8 +44,8 @@ describe("identify HTTP credit gate", () => {
     expect(rpc).not.toHaveBeenCalled();
     expect(mocks.identify).not.toHaveBeenCalled();
   });
-  it("does not spend a free credit when no provider is configured", async () => {
-    vi.stubEnv("GEMINI_API_KEY", "");
+  it.each(["", "  "])("does not spend a free credit when no provider is configured (%j)", async (key) => {
+    vi.stubEnv("GEMINI_API_KEY", key);
     vi.stubEnv("DEEPSPEC_ENABLE_HF_IDENTIFY_FALLBACK", "false");
     vi.stubEnv("DEEPSPEC_ENABLE_GROQ_IDENTIFY_FALLBACK", "false");
     vi.stubEnv("DEEPSPEC_ENABLE_OLLAMA_IDENTIFY_FALLBACK", "false");
@@ -55,6 +55,21 @@ describe("identify HTTP credit gate", () => {
     expect(res.status).toHaveBeenCalledWith(500);
     expect(rpc).not.toHaveBeenCalled();
     expect(mocks.identify).not.toHaveBeenCalled();
+  });
+  it.each([[422, ""], [200, "test-key"]] as const)("checks four-photo support before reserving a scan (status %i)", async (status, geminiKey) => {
+    vi.stubEnv("GEMINI_API_KEY", geminiKey);
+    vi.stubEnv("DEEPSPEC_ENABLE_HF_IDENTIFY_FALLBACK", "false");
+    vi.stubEnv("DEEPSPEC_ENABLE_OLLAMA_IDENTIFY_FALLBACK", "false");
+    vi.stubEnv("DEEPSPEC_ENABLE_GROQ_IDENTIFY_FALLBACK", "true");
+    vi.stubEnv("GROQ_API_KEY", "test-key");
+    vi.stubEnv("GROQ_IDENTIFY_MODEL", "");
+    const photos = ["overview", "close_up", "marking", "mounting"].map((label) => ({ ...body, label, id: label }));
+    const rpc = client({ ok: true, reservation_id: null });
+    const res = response();
+    await handler({ method: "POST", body: { photos }, headers: { authorization: "Bearer token" } }, res);
+    expect(res.status).toHaveBeenCalledWith(status);
+    expect(rpc).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+    expect(mocks.identify).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
   });
   it("preserves the forced Hugging Face path without requiring the fallback flag", async () => {
     vi.stubEnv("GEMINI_API_KEY", "");

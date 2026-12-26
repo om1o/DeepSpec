@@ -6,6 +6,7 @@ import type { InspectionReportIssue, InspectionReportSnapshot } from "../types/i
 import { getAuthClient } from "./auth";
 import { isCloudSyncEnabled } from "./cloudSyncPolicy";
 import { readCloudLookupForReport, type ReportUnavailableImage } from "./cloudHistory";
+import { isOwnedOriginalPath } from "./visualEvidence";
 import { readComponentMap } from "./componentMapStore";
 import { getLookup, readLookups } from "./storage";
 import { mergeServiceRecords, normalizeServiceRecords } from "../lib/serviceRecord";
@@ -541,8 +542,8 @@ function ownedSignedUrl(value: string, lookupId: string, owner: string, origin: 
     if (!origin || url.protocol !== "https:" || url.origin !== origin || url.username || url.password || url.hash
       || !url.pathname.startsWith(prefix) || !url.searchParams.get("token")) return null;
     const segments = url.pathname.slice(prefix.length).split("/").map(decodeURIComponent);
-    if (segments.length < 3 || segments[0] !== owner || segments[1] !== lookupId
-      || segments.some((part) => !part || part === "." || part === ".." || /[\\/%]/.test(part))) return null;
+    if (segments.some((part) => /[\\/%]/.test(part))
+      || !isOwnedOriginalPath(segments.join("/"), owner, lookupId)) return null;
     return url;
   } catch { return null; }
 }

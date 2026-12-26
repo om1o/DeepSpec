@@ -370,7 +370,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
   } : getAIErrorDetails(errorCode) : null;
   const showSafetyWarning = Boolean(lookup.result && withSafeGuidance(lookup.result).isSafetyCritical);
   const lastUnansweredUserMessage = getLastUnansweredUserMessage(lookup);
-  const canRetryLastQuestion = Boolean(error && errorCode !== "feature_disabled" && errorCode !== "rate_limited" && errorCode !== "response_blocked" && !pendingExchange && (pendingQuestion || lastUnansweredUserMessage) && canChat && !isSending);
+  const canRetryLastQuestion = Boolean(error && !["feature_disabled", "rate_limited", "response_blocked", "too_many_photos"].includes(errorCode ?? "") && !pendingExchange && (pendingQuestion || lastUnansweredUserMessage) && canChat && !isSending);
   const visibleMessages = [...lookup.chatHistory, ...(pendingExchange ?? []).filter((message) => !lookup.chatHistory.some((saved) => saved.id === message.id))];
 
   const partName = lookup.result?.partName ?? "";
@@ -386,7 +386,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
       <div className="ds-chat-shell">
         <header className="ds-chat-header">
           <div>
-            <BrandLockup />
+            <BrandLockup variant="mark" />
             <div className="ds-chat-heading">
               <p className="ds-eyebrow">{lookup.result?.partName ?? "Saved scan"}</p>
               <h1 className="text-2xl font-bold tracking-tight">Ask DeepSpec</h1>
@@ -402,7 +402,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
           <ScanEvidencePanel lookup={lookup} onDraftQuestion={draftEvidenceQuestion} />
 
           <section className="ds-chat-conversation" aria-label="Full scan conversation">
-            {!cloudSyncEnabled ? <p role="status" className="text-sm text-[var(--ds-fg-3)]">Cloud sync is off. Saved conversations stay on this device.</p> : null}
+            {!cloudSyncEnabled ? <p role="status" className="shrink-0 border-b border-[var(--ds-border)] px-3 py-2 text-xs leading-5 text-[var(--ds-fg-3)]">Cloud sync is off. Chats stay on this device.</p> : null}
             {showSafetyWarning ? (
               <section className="ds-chat-safety rounded-2xl border border-[var(--ds-warn-line)] bg-[var(--ds-warn-soft)] p-3">
                 <p className="text-sm font-extrabold text-[var(--ds-warn-ink)]">Safety check needed</p>

@@ -6,7 +6,7 @@ The GitHub-hosted workflow starts at 6:00 a.m. America/New_York every day. It st
 
 1. Review and merge the workflow through the normal GitHub process. GitHub starts its schedule only after the file reaches the default branch.
 2. In **Actions → Daily DeepSpec Cloud**, run the workflow with optional work off during the Eastern work window. Check the lint/test/build step, the 320, 390, and 430 px browser reports, and the handoff. Review the first scheduled run the same way. Use **Disable workflow** to pause future runs.
-3. Start with the default QA-only mode. It runs browser auth, identification, and chat against synthetic responses. It verifies the API method guards locally and captures screenshots, traces, and status counts. Physical phones are tracked separately.
+3. Start with the default QA-only mode. It runs three guest walkthroughs on Chromium at 320, 390 and 430 px with reduced motion. Each checks nine steps including camera denial, upload, analysis, saved history, photo recovery, chat, early access and five API method guards. It saves screenshots, traces and status counts. Physical phones are tracked separately.
 
 ## Optional staging and Codex work
 
@@ -34,4 +34,25 @@ npm run check
 node scripts/qa/daily-cloud.mjs browser synthetic
 ```
 
-The last command prints the report paths under `artifacts/qa/`. Use the handoff and the run artifacts to distinguish synthetic checks from the staging database and provider results.
+The last command prints the report directory under `artifacts/qa/`. The QA doctor can report missing live settings as blocked in this isolated run. Any browser failure or failed preflight outside those missing settings still fails the check. Use the handoff and run artifacts to distinguish browser checks from the staging database and provider results.
+
+## Full walkthrough suite
+
+Run this separately when checking a release. It takes longer than the daily phone check.
+
+```sh
+npx playwright install chromium firefox webkit
+npm run qa:walkthroughs
+```
+
+The suite runs **920 independent browser contexts**. Fifteen journeys across 10 viewport sizes, two motion preferences and three engines account for 900. Twenty more Chromium cases test camera recovery on every viewport with both motion settings. The profiles cover small phones, landscape, tablets and desktop. Firefox uses viewport and touch emulation. No profile establishes physical-device performance.
+
+- Guest and account scans cover history, search, export, draft recovery, zoom, saved feedback, follow-up chat and refresh.
+- Shop staff start a job, attach a scan, save notes and mark it ready for review. They check the text summary and choose an inspection for the offline HTML report. The HTML must contain its original photo and exclude the test customer name, plate and private job notes.
+- Other cases check sign-out, invalid links, local waitlist storage, free account status, exhausted credits, retrying a throttled scan without duplication and a rate-limited chat.
+
+Both suites run the built frontend on a temporary loopback server and execute the application API handlers. The daily preflight uses this server and ignores local environment files. Camera permission is denied deliberately. The camera recovery cases then inject a 1280 × 960 video stream and verify the resolution of the reopened original. Supabase auth, database responses and model responses use fixtures, cloud sync is off and external browser requests are blocked. These checks cannot establish live sync, model accuracy, real camera quality or payment processing.
+
+The separately enabled staging provider check uses the same local session and submits only the repository's engine photo. The server permits one identification request to the configured Gemini endpoint and rejects retries, extra photos and redirects. The staging database check runs separately with two real test accounts.
+
+Each run records `walkthroughs.jsonl` as cases finish, `walkthroughs.json` on completion and `status.json` with the preflight and outcomes. The full suite captures screenshots on failure and traces the 390 px reduced-motion guest and shop journeys on each engine, plus the Chromium camera journey at that size. Choose a new `QA_ARTIFACT_DIR` for each run to keep the evidence separate.
