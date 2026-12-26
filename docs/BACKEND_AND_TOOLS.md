@@ -93,6 +93,7 @@ For an existing project, start with [the inventory query](../supabase/diagnostic
 
 | Command | Effect | Entry point and purpose |
 | --- | --- | --- |
+| `Historical constraints` | Reference | [Compare migration histories](../docs/PHASE_8_SUPABASE_VALIDATION.md) for the older `expand_founding_tester_roles` and `add_unsure_scan_rating` changes. |
 | `npm run supabase:print-migration` | Prints SQL | [All migrations](../scripts/print-supabase-migration.mjs) in filename order. Never replay the whole output on an existing database. |
 | `npm run supabase:print-auth-diagnostics` | Prints SQL | [Auth diagnostics](../scripts/print-supabase-auth-diagnostics.mjs) for setup and schema investigations. Inspect the output before use. |
 | `npm run verify:auth` | Network and sign-in | [Auth checks](../scripts/verify-auth-flows.mjs) require anonymous sign-in off. Configured credentials can start sessions and `--send-code` or `DEEPSPEC_AUTH_SEND_CODE=true` can send email. |

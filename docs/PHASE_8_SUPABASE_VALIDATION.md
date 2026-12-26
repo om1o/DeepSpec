@@ -6,11 +6,11 @@ Phase 8 is not "add Supabase code and hope." It is only done when a real Supabas
 
 A parent should help with the Supabase account, project ownership, and privacy terms before real users upload scan photos.
 
-In Supabase:
+For a fresh, isolated QA project, follow these steps. For an existing project, [reconcile its history first](#existing-projects).
 
 1. Create a project.
 2. Apply every SQL file in `supabase/migrations` in timestamp order.
-3. Disable anonymous sign-ins in Auth and provision two dedicated confirmed QA accounts.
+3. Use a QA target with anonymous sign-ins disabled and two dedicated confirmed accounts. The [guest flow](../src/services/auth.ts) depends on anonymous sign-ins, so changing a shared project's setting affects users.
 4. Confirm the `scan-images` storage bucket is private.
 5. Copy the project URL and publishable/anon key.
 
@@ -25,6 +25,19 @@ VITE_ENABLE_GITHUB_AUTH=
 ```
 
 Do not put a service-role key in `.env.local`, especially not in a `VITE_` variable.
+
+## Existing projects
+
+Run the [read-only inventory](../supabase/diagnostics/backend_inventory.sql) in the intended project's SQL editor. Compare its results and the applied migration history with [this checkout](../supabase/migrations). The inventory checks object presence, table RLS flags and bucket visibility. It cannot detect changes to column constraints.
+
+Two historical changes on `codex/founding-testers-followup` are useful when matching older environments to the [current client types](../src/types/index.ts).
+
+| Historical SQL | What to compare |
+| --- | --- |
+| [Expand founding tester roles](https://github.com/om1o/DeepSpec/blob/fbdb80a81028a02897b7c86693f96818c7b552e3/supabase/migrations/20261001230627_expand_founding_tester_roles.sql) | `waitlist_signups_user_type_check` allowed six extra roles, including `mechanic` and `parts_seller`. |
+| [Add unsure scan rating](https://github.com/om1o/DeepSpec/blob/7a953d9aa5e96675e7decf70a1abbe48014dc748/supabase/migrations/20261002012446_add_unsure_scan_rating.sql) | `scan_lookups_rating_check` and `scan_corrections_rating_check` allowed `unsure` alongside `up`, `down` and null. |
+
+Use these files for comparison only. They are outside the current migration sequence. Compare definitions as well as filenames before proposing a change. Do not replay the full output of `npm run supabase:print-migration` against an initialized database.
 
 ## Revision-protected child sync rollout
 
@@ -125,7 +138,7 @@ The GitHub CI workflow runs `npm run check` on pushes and pull requests. It also
 - `DEEPSPEC_AUTH_TEST_EMAIL` / `DEEPSPEC_AUTH_TEST_PASSWORD`
 - `DEEPSPEC_AUTH_TEST_OTHER_EMAIL` / `DEEPSPEC_AUTH_TEST_OTHER_PASSWORD`
 
-If those secrets are missing, ordinary feature PRs record an explicit "not verified" warning in the GitHub step summary. `main` and `codex/production-readiness-release*` branches fail instead, because those branches must prove Supabase cloud sync before they can be called release-ready.
+When configuration is missing, the [CI workflow](../.github/workflows/ci.yml) fails on `main`, PRs targeting `main` and `codex/production-readiness-release*` branches. Other branch pushes can skip verification with a warning. Check the auth and cloud steps separately.
 
 Do not start Phase 9 until both confirmed QA accounts can sign in and the verifier passes.
 
@@ -133,14 +146,9 @@ Do not start Phase 9 until both confirmed QA accounts can sign in and the verifi
 
 If the verifier says `Could not find the table 'public.scan_lookups' in the schema cache`, the DeepSpec migration has not been applied to that Supabase project, the `public` schema is not exposed to the Data API, or the Data API schema cache has not refreshed yet.
 
-Fix:
-
-1. Open Supabase Dashboard -> SQL Editor.
-2. Run `npm run supabase:print-migration`.
-3. Paste the printed SQL into the Supabase SQL Editor and run it. The command prints every migration in timestamp order, including the secure foundation and durable dataset tables.
-4. Go to Project Settings -> API and make sure the `public` schema is exposed.
-5. Wait a minute. The migration also sends `notify pgrst, 'reload schema';` to ask the Data API to refresh.
-6. Rerun `npm run verify:supabase`.
+1. Confirm the target project and inspect `public.scan_lookups` in the [inventory](#existing-projects).
+2. If the table is absent, identify the missing migration and review its dependencies. If present, check Data API exposure, grants and schema cache refresh.
+3. After the cause is resolved, rerun `npm run verify:supabase` with the two dedicated accounts. This writes and cleans up test fixtures.
 
 ## Phone Acceptance Test
 
