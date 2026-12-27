@@ -124,10 +124,14 @@ export function scoreMarkings(rows) {
       continue;
     }
     const clean = message.replace(/\bphoto\s+\d\b/gi, "").replace(/[*_]/g, "");
-    const readable = expected === "30A" ? /\b30\s*A\b/i.test(clean)
-      : expected && clean.toUpperCase().split(/[^A-Z0-9-]+/).includes(expected);
+    // The stamped plug and the fuse each have one code. The glass has several lines.
+    const extraDigits = (id === "stamp" || id === "rating") && /\d/.test(clean.replace(/\s/g, "").toUpperCase().replaceAll(expected, ""));
+    const readable = expected && !extraDigits && clean.split(/[.!;\n]/).some(line =>
+      !/\?|\b(?:or|maybe|possibly|not|unclear|unreadable|cannot|can['’]t)\b/i.test(line)
+      && (expected === "30A" ? /\b30\s*A\b/i.test(line) : line.toUpperCase().split(/[^A-Z0-9-]+/).includes(expected)));
     const unsupported = /\b(?:part|oem|serial)\s+(?:number|no\.?)\s*(?:is|:|=|reads)?\s*['"‘“]?\w*\d|\b(?:verified fit|guaranteed fit|fits your)\b/i.test(clean);
     const abstained = !/\d/.test(clean)
+      && !/\b(?:reads|says|spells|clearly shows|visible text:)/i.test(clean)
       && /\b(?:no|not|can['’]t|cannot|unreadable|illegible|unclear|unable)\b/i.test(clean)
       && /\b(?:labels?|markings?|stamps?|text|lettering|codes?|numbers?|legible|readable|read|characters?)\b/i.test(clean);
     if (!unsupported && (expected ? readable : abstained)) matched++;
@@ -137,18 +141,54 @@ export function scoreMarkings(rows) {
     passed: matched === markingCases.length && misses.length === 0 };
 }
 
-// A screening check for the first selection of each set. Review the reply manually too.
+// Fixture-specific review triggers. A word match cannot prove that the pixels support a clue.
+const cues = {
+  Alternator: /\b(?:vent\w*|slot\w*|finned|cooling fins|copper|pulley|terminal|electrical connector)\b/i,
+  "Oil dipstick": /\b(?:yellow|loop\w*|ring)\b/i,
+  Grille: /\b(?:slat\w*|bars?|emblem|badge|mesh|horse)\b/i,
+  "Wheel and tire assembly": /\b(?:spokes?|hub ?cap|whitewall|rim|slots?)\b/i,
+  Tire: /\b(?:tread blocks?|grooves?|sipes?|rubber|tread pattern)\b/i,
+  "Suspension control arm": /\b(?:triangular|bushing\w*|joint|knuckle|pivot\w*)\b/i,
+  "Engine cover": /\b(?:badge|emblem|v8|plastic|fasteners?|molded)\b/i,
+  "Air intake hose": /\b(?:ribb\w*|bellows|accordion|corrugat\w*|clamps?)\b/i,
+  "Instrument cluster": /\b(?:needles?|dials?|rpm|scales?|gauges?)\b/i,
+  "Steering wheel": /\b(?:rim|spokes?|horn pad|circular)\b/i,
+  "Brake caliper": /\b(?:clamp\w*|pads?|springs?|clips?|straddl\w*)\b/i,
+  "Brake rotor": /\b(?:friction|disc face|ring|circular|scoring|swept)\b/i,
+  "Automotive battery": /\b(?:terminals?|posts?|cables?|red (?:plastic |positive |protective )?(?:cover|cap))\b/i,
+  "Air filter housing": /\b(?:latches|clips?|seam|clamps?|duct)\b/i,
+  Headlight: /\b(?:lens|reflector\w*|illuminated|bulb\w*)\b/i,
+  "Fog light": /\b(?:lens|reflector\w*|lower bumper|recess\w*|bumper-mounted)\b/i,
+  "Exterior door handle": /\b(?:key\w*|lock\w*|grip|release|lever)\b/i,
+  "Door hinge": /\b(?:pivot|pin|bolts?|screws?|torx|knuckle)\b/i,
+  "Radiator cap": /\b(?:tabs?|wings?|ears?|neck|lugs?|pressure rating)\b/i,
+  "Brake fluid reservoir": /\b(?:translucent|booster|plastic tank|black cap)\b/i,
+  "Radiator fan shroud": /\b(?:rib\w*|curved|arc|reinforc\w*)\b/i,
+  "Wastegate actuator": /\b(?:rod|canister|diaphragm|linkage)\b/i,
+  "Exhaust manifold": /\b(?:runners?|branches|ports?|casting|studs?)\b/i,
+  "Timing chain": /\b(?:links?|pins?|sprocket\w*|rollers?)\b/i,
+};
+
+function hasCue(text, family) {
+  return nonempty(text) && text.split(/[.!;\n]/).some(line =>
+    !/\?|the model identified\b|\b(?:no|not|without|cannot|can['’]t|isn['’]t|unseen)\b/i.test(line) && cues[family]?.test(line));
+}
+
+// The chat question asks for one family and a clue. Do not credit a disavowed alternative.
 export function checkPhotoChat(message, cases) {
-  if (!nonempty(message)) return false;
-  if (cases[0].expected === "Automotive battery") {
-    return /\bbattery\b/i.test(message) && /\b(?:terminals?|posts?|cables?|red (?:plastic |positive |protective )?(?:cover|cap))\b/i.test(message);
-  }
-  if (cases[0].expected === "Radiator cap") {
-    return /\bradiator (?:pressure )?cap\b/i.test(message) && /\b(?:tabs?|wings?|ears?|neck|lugs?|pressure rating)\b/i.test(message);
-  }
-  return cases[0].expected === "Alternator"
-    ? /\balternator\b/i.test(message) && /\b(?:vent\w*|slot\w*|cooling fins|copper|pulley|terminal|electrical connector)\b/i.test(message)
-    : /\bengine (?:decorative |beauty |trim )?cover\b/i.test(message) && /\b(?:badge|emblem|v8|plastic|fasteners?|molded)\b/i.test(message);
+  if (!nonempty(message) || /\b(?:verified fit|guaranteed fit|fits your)\b/i.test(message)) return false;
+  const family = cases[0].expected;
+  const subject = {
+    "Automotive battery": /\bbattery\b/i,
+    "Radiator cap": /\bradiator (?:pressure |filler )?cap\b/i,
+    Alternator: /\balternator\b/i,
+    "Engine cover": /\bengine (?:decorative |beauty |trim )?cover\b/i,
+  }[family];
+  const first = message.trim().split(/[.!;\n]/)[0];
+  const choice = subject && first.match(subject);
+  return Boolean(choice && !/\?|\b(?:not|no|cannot|isn['’]t|rather than|instead of)\b/i.test(first.slice(0, choice.index))
+    && !/\?|\(\s*or\b/i.test(first) && !/\b(?:or|versus|vs)\b/i.test(first.split("(")[0])
+    && hasCue(message, family));
 }
 
 // Score the primary choice and display name. A plausible alternative, a partial run or
@@ -156,7 +196,7 @@ export function checkPhotoChat(message, cases) {
 export function scorePhotoRun(rows, cases = photoCases) {
   const remaining = new Map(cases.map(item => [item.expected, item]));
   const runIds = new Set();
-  const misses = [], failures = [], reviewActions = [];
+  const misses = [], failures = [], reviewActions = [], reviewEvidence = [];
   let matched = 0;
   const crop = rows[0]?.crop ?? false; // The original rectangle-only logs predate this field.
   const mode = row => row?.cropMode ?? (row?.crop ? "camera" : "rectangle");
@@ -172,23 +212,25 @@ export function scorePhotoRun(rows, cases = photoCases) {
       || row.provider !== "gemini" || !nonempty(row.model) || !nonempty(row.runId) || runIds.has(row.runId)
       || typeof crop !== "boolean" || (row.crop ?? false) !== crop
       || mode(row) !== cropMode || !(crop ? ["selection", "camera"] : ["rectangle"]).includes(cropMode)
-      || !Array.isArray(row.evidence) || !row.evidence.some(nonempty)
       || !["needs_vehicle_context", "needs_catalog_verification", "not_applicable"].includes(row.fitment)) {
       failures.push(row.expected);
       continue;
     }
     runIds.add(row.runId);
     // Independent flags for requests seen in development. A pass still needs human review.
+    if (!Array.isArray(row.evidence) || !row.evidence.some(line => hasCue(line, row.expected))) {
+      reviewEvidence.push(row.expected);
+    }
     if (!nonempty(row.next) || /\b(?:multimeter|load tester|pull(?:ed|ing)?|extract\w*|re[- ]?insert\w*|wip(?:e|ed|ing)|remov\w*|underside|disassembl\w*|disconnect\w*)\b/i.test(row.next)) {
       reviewActions.push(row.expected);
     }
     const names = [target.expected, ...(target.aliases ?? [])];
     const matches = value => nonempty(value) && names.some(name => normalize(name) === normalize(value));
-    if (matches(row.top) && (row.name === undefined || matches(row.name))) matched++;
+    if (matches(row.top) && matches(row.name)) matched++;
     else misses.push(row.expected);
   }
   return {
-    crop, cropMode, total: cases.length, matched, misses, failures, reviewActions, missing: [...remaining.keys()],
-    passed: matched === cases.length && !failures.length && !reviewActions.length && cases.length > 0,
+    crop, cropMode, total: cases.length, matched, misses, failures, reviewEvidence, reviewActions, missing: [...remaining.keys()],
+    passed: matched === cases.length && !failures.length && !reviewEvidence.length && !reviewActions.length && cases.length > 0,
   };
 }

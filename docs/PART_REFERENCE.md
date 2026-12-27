@@ -115,6 +115,8 @@ For a direct reading in ordinary chat, the server now sends only the declared cr
 
 Before that change the marking check returned four of six expected results. Two subsequent live runs each returned the three expected readings (`CR9EK`, `30A`, `43R-000981`) and declined to assign a number in all three blank areas. The check covers those target strings only, not every character on the glass. These are repeated development cases. One later contrast run stopped on two 503 responses. The next one returned the battery family before chat received a 503. Neither run completed.
 
+The repeated engine-room run returned six matching names, but the radiator cap's only evidence repeated the answer. Offline replay now flags that case under `reviewEvidence`. It checks all logged evidence lines for a fixture-specific clue and separately checks both the displayed and primary name. Legacy logs without a title cannot establish both. Missing clues, unsupported next actions, ambiguous chat replies and incomplete attempts fail the screen. A matching keyword can still describe the wrong object. Compare the clue to the selected pixels before treating it as evidence.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

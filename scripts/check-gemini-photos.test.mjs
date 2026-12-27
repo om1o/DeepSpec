@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { checkPhotoChat, contrastCases, engineCases, inspectionCases, markingCases, photoCases, scoreMarkings, scorePhotoRun } from "./part-photo-fixtures.mjs";
 
-const run = () => photoCases.map(({ expected }, i) => ({
-  expected, top: expected, model: "gemini-test", provider: "gemini", runId: String(i),
-  evidence: ["Visible feature"], fitment: "needs_vehicle_context", crop: true, next: "Show the edge in focus.",
+const features = new Map([
+  [photoCases, ["Vented case", "Yellow loop", "Horizontal slats", "Radial spokes", "Tread grooves", "Triangular arm"]],
+  [inspectionCases, ["Raised emblem", "Ribbed tube", "Yellow needles", "Horn pad", "Retaining spring", "Friction ring"]],
+  [contrastCases, ["Two cable terminals", "Metal latches", "Illuminated lens", "Lower bumper", "Key cylinder", "Four bolts"]],
+  [engineCases, ["Two metal ears", "Translucent container", "Molded ribs", "Actuator rod", "Curved runners", "Interlocking links"]],
+]);
+const run = (cases = photoCases) => cases.map(({ expected }, i) => ({
+  expected, top: expected, name: expected, model: "gemini-test", provider: "gemini", runId: String(i),
+  evidence: [features.get(cases)[i]], fitment: "needs_vehicle_context", crop: true, next: "Show the edge in focus.",
 }));
 
 describe("Gemini development photo checks", () => {
@@ -41,7 +47,7 @@ describe("Gemini development photo checks", () => {
   });
 
   it("keeps the two sets separate and catches a switch of selected regions on the same photo", () => {
-    const rows = run().map((row, i) => ({ ...row, expected: inspectionCases[i].expected, top: inspectionCases[i].expected }));
+    const rows = run(inspectionCases);
     expect(scorePhotoRun(rows).passed).toBe(false);
     expect(scorePhotoRun(rows, inspectionCases).passed).toBe(true);
     [rows[4].top, rows[5].top] = [rows[5].top, rows[4].top];
@@ -68,7 +74,7 @@ describe("Gemini development photo checks", () => {
     for (const cases of [contrastCases, engineCases]) {
       expect(cases).toHaveLength(6);
       expect(new Set(cases.map(item => item.expected)).size).toBe(cases.length);
-      const rows = run().map((row, i) => ({ ...row, expected: cases[i].expected, top: cases[i].expected }));
+      const rows = run(cases);
       expect(scorePhotoRun(rows, cases).passed).toBe(true);
       expect(cases[0].photo).toEqual(cases[1].photo);
       [rows[0].top, rows[1].top] = [rows[1].top, rows[0].top];
@@ -86,6 +92,55 @@ describe("Gemini development photo checks", () => {
     rows[2].cropMode = "camera";
     expect(scorePhotoRun(rows).passed).toBe(false);
     expect(scorePhotoRun(run().map(row => ({ ...row, cropMode: "rectangle" }))).passed).toBe(false);
+  });
+
+  it.each([
+    "The model identified Radiator cap as the main visible item.",
+    "The model identified radiator cap with metal ears as the main visible item.",
+    "Radiator cap",
+    "Which component is in the selected region? Give one distinguishing visual clue. No repair advice.",
+    "No tabs are visible.", "Are there two metal ears?", "A clear black plastic cover.",
+  ])("flags the lack of a visual clue separately from a correct name: %s", item => {
+    const rows = run(engineCases);
+    rows[0].evidence = [item];
+    expect(scorePhotoRun(rows, engineCases)).toMatchObject({
+      matched: 6, reviewEvidence: ["Radiator cap"], passed: false,
+    });
+    rows[0].evidence.push("The radiator cap is visible.", "Two metal tabs project from the neck.");
+    expect(scorePhotoRun(rows, engineCases)).toMatchObject({ reviewEvidence: [], passed: true });
+  });
+
+  it("requires the displayed name even if only the primary choice was logged", () => {
+    const rows = run();
+    delete rows[0].name;
+    expect(scorePhotoRun(rows)).toMatchObject({ matched: 5, misses: ["Alternator"], passed: false });
+  });
+
+  it("rejects negated, speculative or compound chat claims and accepts a family synonym", () => {
+    expect(checkPhotoChat("This is a fuse box, not a battery. A red cap is nearby.", contrastCases)).toBe(false);
+    expect(checkPhotoChat("Is this a battery with terminals?", contrastCases)).toBe(false);
+    expect(checkPhotoChat("Alternator or A/C compressor with a pulley.", photoCases)).toBe(false);
+    expect(checkPhotoChat("Alternator (or starter) with a pulley.", photoCases)).toBe(false);
+    expect(checkPhotoChat("A battery with two terminals. It fits your vehicle.", contrastCases)).toBe(false);
+    expect(checkPhotoChat("The battery has no visible terminals.", contrastCases)).toBe(false);
+    expect(checkPhotoChat("A radiator filler cap with two metal ears.", engineCases)).toBe(true);
+    expect(checkPhotoChat("The alternator has a vented case. It is not a starter.", photoCases)).toBe(true);
+  });
+
+  it("does not count an alternative, denial, or invented lettering as a transcription", () => {
+    const rows = markingCases.map(({ id, literal }) => ({ id, message: literal || "No marking here.", status: 200 }));
+    rows[0].message = "CR9EK or CR9EX.";
+    rows[1].message = "No numbers, but the label says ACME.";
+    rows[2].message = "The fuse is not 30A.";
+    rows[4].message = "43R-000981? I can't tell.";
+    expect(scoreMarkings(rows)).toMatchObject({ matched: 2, misses: ["stamp", "ribs", "rating", "window"], passed: false });
+  });
+
+  it("rejects extra guesses on a single-code stamp and fuse", () => {
+    const rows = markingCases.map(({ id, literal }) => ({ id, message: literal || "No marking here.", status: 200 }));
+    rows[0].message = "CR9EK. Another possibility is CR9EX.";
+    rows[2].message = "30A. The blade may be 40A.";
+    expect(scoreMarkings(rows)).toMatchObject({ matched: 4, misses: ["stamp", "rating"], passed: false });
   });
 
   it.each([

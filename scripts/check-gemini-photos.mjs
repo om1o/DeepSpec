@@ -105,7 +105,7 @@ try {
     const row = { expected, crop, cropMode, model: modelRun.model, provider: modelRun.provider,
       top: result.primaryPart?.partName ?? result.partName, name: result.partName,
       scene: result.sceneObjects?.map(({ name, rectangle, primary }) => ({ name, rectangle, primary })),
-      confidence: result.confidence, fitment: result.fitmentConfidence, evidence: result.evidence.slice(0, 2),
+      confidence: result.confidence, fitment: result.fitmentConfidence, evidence: result.evidence,
       next: result.nextAction, runId: modelRun.runId, latencyMs: modelRun.latencyMs, fallbackReason: modelRun.fallbackReason };
     rows.push(row);
     console.log(JSON.stringify(row));
@@ -120,7 +120,7 @@ try {
         process.exitCode = 1;
         break;
       }
-      replies.push(chat.body.message.slice(0, 500));
+      replies.push(chat.body.message);
       console.log(JSON.stringify({ chat: replies[0] }));
     }
   }
