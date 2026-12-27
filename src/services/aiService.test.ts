@@ -1,6 +1,7 @@
 import { getAIErrorDetails, identifyCapturedFrame, isAIRequestCanceled, runAI, sendFollowUp, sendFollowUpDetails } from "./aiService";
 import { identifyOnDevice } from "./onDeviceIdentify";
 import { setActiveAccount } from "../lib/accountScope";
+import * as focusCrop from "../lib/focusCrop";
 import { compressImageDataUrl } from "../lib/utils";
 import { confirmVehicleContextField } from "../lib/vehicleContext";
 import { IDENTIFY_PIPELINE_VERSION } from "./systemPrompts";
@@ -92,6 +93,8 @@ describe("aiService", () => {
     const photos: ScanPhoto[] = ["source", "derived"].map((id) => ({ id, label: id === "source" ? "overview" : "close_up",
       imageBase64: `data:image/png;base64,${btoa(id)}`, capturedAt: "2026-11-15T00:00:00.000Z" }));
     const selectedPart = { photoId: "source", rectangle: { x: 0.2, y: 0.6, width: 0.3, height: 0.25 }, cropPhotoId: "derived" };
+    const fresh = "data:image/jpeg;base64,ZXhhY3Q=";
+    const crop = vi.spyOn(focusCrop, "createFocusedScanCrop").mockResolvedValue(fresh);
     const requests: Record<string, unknown>[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (path, init) => {
       requests.push(JSON.parse(String(init?.body)));
@@ -104,9 +107,21 @@ describe("aiService", () => {
       await sendFollowUpDetails(lookup, question, { research });
     }
     expect(requests).toHaveLength(3);
-    for (const request of requests) {
+    for (const request of requests.slice(0, research ? 3 : 2)) {
       expect(request.selectedPart).toEqual(selectedPart);
       expect(request.photos).toEqual(photos.map(({ id, label, imageBase64 }) => ({ id, label, imageBase64 })));
+    }
+    if (research) {
+      expect(crop).not.toHaveBeenCalled();
+    } else {
+      expect(crop).toHaveBeenCalledExactlyOnceWith(photos[0].imageBase64, selectedPart.rectangle, "selection");
+      const pair = requests[2].photos as ScanPhoto[];
+      expect(pair).toEqual([
+        { id: "source", label: "overview", imageBase64: photos[0].imageBase64 },
+        { id: expect.any(String), label: "close_up", imageBase64: fresh },
+      ]);
+      expect(pair[1].id).not.toBe("derived");
+      expect(requests[2].selectedPart).toEqual({ ...selectedPart, cropPhotoId: pair[1].id });
     }
     expect(requests[1].userMessage).toContain("User question: What part is this?");
     expect(requests[2].userMessage).toContain("User question: Can you tell its part number?");

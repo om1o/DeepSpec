@@ -30,7 +30,7 @@ function sceneFixture() {
   const identify = vi.spyOn(aiService, "identifyCapturedFrame").mockResolvedValue(fixtureResult);
   const crop = vi.spyOn(focusCrop, "createFocusedScanCrop").mockResolvedValue("data:image/jpeg;base64,Y3JvcA==");
   const open = (current = () => true) => analyzeScenePart({ frame }, object, current, "parent");
-  return { open, object, identify, crop };
+  return { open, object, identify, crop, frame };
 }
 
 it("does not replay an edited child as the answer for the original area or silently use another scan", async () => {
@@ -111,6 +111,7 @@ it("locally carries the fixture selection through a saved/reopened scan and both
   const result = await identifyCapturedFrame(frame, undefined, undefined, { photos, selectedPart });
   const saved = createLookup({ frame, photos, selectedPart, result });
   expect(saved.ok).toBe(true);
+  const crop = vi.spyOn(focusCrop, "createFocusedScanCrop").mockResolvedValue("data:image/jpeg;base64,ZGV0YWls");
   for (const question of ["What part is this?", "Can you tell its part number?"]) {
     const reopened = getLookup(saved.value.id)!;
     expect(reopened.selectedPart).toEqual(selectedPart);
@@ -118,7 +119,7 @@ it("locally carries the fixture selection through a saved/reopened scan and both
     expect(appendChatMessages(reopened.id, [createChatMessage("user", question), createChatMessage("assistant", answer.message)]).ok).toBe(true);
   }
   expect(providerRequests).toHaveLength(3);
-  for (const request of providerRequests) {
+  for (const request of providerRequests.slice(0, 2)) {
     const parts = request.contents[0].parts;
     expect(parts.map((part) => part.text ?? "").join("\n")).toContain(`Selected part reference: ${JSON.stringify(selectedPart)}`);
     const image = parts.find((part) => part.inline_data || part.inlineData)!;
@@ -126,8 +127,55 @@ it("locally carries the fixture selection through a saved/reopened scan and both
     expect(createHash("sha256").update(submitted).digest("hex")).toBe(createHash("sha256").update(bytes).digest("hex"));
   }
   expect(providerRequests[1].contents[0].parts[0].text).toContain("User question: What part is this?");
-  expect(providerRequests[2].contents[0].parts[0].text).toContain("User question: Can you tell its part number?");
+  expect(crop).toHaveBeenCalledExactlyOnceWith(frame.imageBase64, selectedPart.rectangle, "selection");
+  const literal = providerRequests[2].contents[0].parts;
+  expect(literal[0].text).toContain("Can you tell its part number?");
+  expect(literal.filter(part => part.inline_data ?? part.inlineData).map(part => (part.inline_data ?? part.inlineData)!.data)).toEqual(["ZGV0YWls"]);
+  expect(JSON.stringify(literal)).not.toMatch(/vented housing|alternator|What part is this/i);
   expect(getLookup(saved.value.id)?.chatHistory).toHaveLength(4);
+});
+
+it.each(["four", "old detail", "camera", "single"])("prepares a fresh selection for a marking question with %s and excludes the saved guess", async mode => {
+  vi.stubEnv("VITE_SUPABASE_URL", "");
+  const { frame, crop } = sceneFixture();
+  const original = { ...frame, id: "selected-detail", label: "overview" as const };
+  const detail = { ...original, id: "earlier", label: "close_up" as const, imageBase64: "data:image/jpeg;base64,b2xk" };
+  const photos = mode === "four" ? [original, ...[1, 2, 3].map(i => ({ ...detail, id: "view-" + i }))]
+    : mode === "single" ? undefined : [original, detail];
+  const rectangle = { x: .61, y: .2, width: .12, height: .17 };
+  const selectedPart = { photoId: photos ? original.id : "photo-1", rectangle,
+    ...(mode === "old detail" ? { previousCropPhotoId: detail.id, correctedAt: "2026-11-17T00:00:00Z" } : {}),
+    ...(mode === "camera" ? { cropPhotoId: detail.id } : {}),
+  };
+  const saved = createLookup({ frame, photos, selectedPart, result: { ...fixtureResult, isSafetyCritical: true } });
+  expect(saved.ok).toBe(true);
+  const lookup = { ...saved.value, chatHistory: [createChatMessage("assistant", "Earlier reading OLD-123")] };
+  const before = JSON.stringify(lookup);
+  const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ message: "No text is readable." }));
+  const question = "Read the selected marking.";
+  await sendFollowUpDetails(lookup, question);
+  expect(crop).toHaveBeenCalledExactlyOnceWith(frame.imageBase64, rectangle, "selection");
+  expect(request).toHaveBeenCalledTimes(1);
+  const body = JSON.parse(String(request.mock.calls[0][1]?.body));
+  expect(body).toMatchObject({
+    currentQuestion: question, savedIdentityScope: "none", savedSafetyCritical: true, photoRelationship: "unknown",
+    selectedPart: { photoId: selectedPart.photoId, rectangle, cropPhotoId: body.photos[1].id },
+  });
+  expect(body.photos).toHaveLength(2);
+  expect(body.photos[0].id).not.toBe(body.photos[1].id);
+  expect(body.photos.map((photo: { imageBase64: string }) => photo.imageBase64)).toEqual([frame.imageBase64, "data:image/jpeg;base64,Y3JvcA=="]);
+  expect(JSON.stringify(body)).not.toMatch(/alternator|OLD-123|previousCropPhotoId|correctedAt|earlier|vehicleContext|conditionAssessment|photoReview|research/i);
+  expect(JSON.stringify(lookup)).toEqual(before);
+});
+
+it("stops before sending a marking question when the selected area cannot be prepared", async () => {
+  const { frame, crop } = sceneFixture();
+  crop.mockResolvedValue(null);
+  const selectedPart = { photoId: "photo-1", rectangle: { x: .12, y: .26, width: .32, height: .09 } };
+  const saved = createLookup({ frame, selectedPart, result: fixtureResult });
+  const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ message: "Unexpected" }));
+  await expect(sendFollowUpDetails(saved.value, "What text is visible?")).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(/close-up/i) });
+  expect(request).not.toHaveBeenCalled();
 });
 
 it("keeps the earlier crop and answer locally but excludes them from corrected scans and follow-ups", async () => {

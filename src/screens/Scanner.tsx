@@ -1,5 +1,6 @@
 import { BrandLockup } from "../components/BrandLockup";
 import { createAnalysisAttemptId } from "../lib/analysisAttempt";
+import { MARKING_QUESTION, canReadMarking, markingTarget } from "../lib/markingQuestion";
 import { applyShopFitmentContext } from "../lib/shopFitmentContext";
 import { getAccountScope, isAccountScopeCurrent, isCurrentAccountRouteState, withAccountRouteState } from "../lib/accountScope";
 import { normalizeComponentCaptureTarget } from "../lib/componentMap";
@@ -1324,6 +1325,14 @@ export default function Scanner() {
   const displayedObjects = updatedArea ? objects?.map(object => object.primary ? updatedArea : object) : objects;
   const orderedObjects = orderSceneObjects(displayedObjects ?? []);
   const focusedObject = focusedObjectIndex !== null ? orderedObjects[focusedObjectIndex] : undefined;
+  const markingLink = target && scanReview?.lookup && canReadMarking(scanReview.scanState.result) && !isAnalyzing
+    && (isOverviewPhoto || selectedPhoto?.id === target.cropPhotoId) && (!focusedObject || focusedObject.primary) ? (
+    <Link to={"/result/" + scanReview.lookup.id + "/chat?q=" + encodeURIComponent(MARKING_QUESTION)}
+      state={withAccountRouteState({ markingTarget: markingTarget(scanReview.scanState) })}
+      className="mb-3 flex min-h-11 items-center justify-center rounded-xl border border-cyan-200/30 bg-cyan-200/5 px-3 text-sm font-bold text-cyan-100">
+      Read marking
+    </Link>
+  ) : null;
   const primaryObjectLabel = scanReview?.scanState.result
     ? getSimpleResultSummary(scanReview.scanState.result).title
     : "the scan";
@@ -1580,6 +1589,7 @@ export default function Scanner() {
               {updatedArea && !focusedObject ? <ResultScenePartCard updated actionRef={updatedAction}
                 key={JSON.stringify([scanReview.lookup?.id, scanReview.scanState.frame.capturedAt, updatedArea.focusBox])}
                 object={updatedArea} scan={scanReview.scanState} parentId={scanReview.lookup?.id} disabled={isAnalyzing} /> : null}
+              {updatedArea || focusedObject ? markingLink : null}
               {updatedArea && !focusedObject ? <h2 className="px-4 pt-4 font-bold">Earlier answer</h2> : null}
               {focusedObject ? <FocusedObjectCard
                 object={focusedObject}
@@ -1591,6 +1601,7 @@ export default function Scanner() {
                 onRetry={retryFocusedObject}
                 onAsk={openFocusedObjectChat}
               /> : <ScanResultCard
+                markingLink={updatedArea ? null : markingLink}
                 isExpanded={false}
                 isMismatch={false}
                 onClose={closeScanReview}
@@ -1968,6 +1979,7 @@ function ScanResultCard({
   onClose,
   onRetryMismatch,
   onUndoCorrection,
+  markingLink,
   prefs,
   review,
   scanCardStatusMessage,
@@ -1981,6 +1993,7 @@ function ScanResultCard({
   onClose: () => void;
   onRetryMismatch: () => void;
   onUndoCorrection: () => void;
+  markingLink: React.ReactNode;
   prefs: ScanCardPreferences;
   review: ScanReviewState;
   scanCardStatusMessage: string | null;
@@ -2085,6 +2098,7 @@ function ScanResultCard({
           <p className="mt-1 break-words text-sm leading-5">{selectionStep}</p>
         </section> : null}
         {selected && result ? <IssueLine result={result} variant="scanner" selected /> : null}
+        {markingLink}
         {retakeCoach ? <div className="mb-3 rounded-xl bg-white/10 px-3 py-2.5">
           <h2 className="text-sm font-bold">{retakeCoach.title}</h2>
           <p className="mt-1 text-xs text-white/75">{retakeCoach.action}</p>

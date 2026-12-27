@@ -1,0 +1,30 @@
+import type { IdentificationResult, ScanAnalysisState } from "../types/index.js";
+import { withSafeGuidance } from "./safetyGuidance.js";
+
+export const MARKING_QUESTION = "Read the selected marking.";
+
+// Safety-critical conversations return fixed guidance without running vision.
+export function canReadMarking(result?: IdentificationResult | null) {
+  return Boolean(result && !withSafeGuidance(result).isSafetyCritical);
+}
+
+// Bind the draft to the same original and edit without putting a photo or signed URL in history.
+export function markingTarget(scan: ScanAnalysisState) {
+  const target = scan.selectedPart;
+  if (!target) return null;
+  const { x, y, width, height } = target.rectangle;
+  return JSON.stringify([scan.photos?.[0]?.capturedAt ?? scan.frame.capturedAt, target.photoId, x, y, width, height, target.correctedAt]);
+}
+
+const identifierName = /\b(?:part(?!\s*#\s*\d{1,2}\b)|serial|model|oem|casting|catalog)\s*(?:#|(?:number|no|code|id|identifier)\b)|\b[ps]\/n\b/i;
+
+export function mentionsExactIdentifier(message: string) {
+  return identifierName.test(message) || /\bexact\s+(?:part|serial|model|oem|casting|catalog)\b/i.test(message);
+}
+
+export function asksForMarking(question: string) {
+  if (/\b(?:fault code|trouble code|mean|means|meaning)\b|\b(?:where|how)\b.{0,30}\b(?:find|locate|look)\b/i.test(question)) return false;
+  return identifierName.test(question)
+    || /\b(?:read|transcribe|decipher|make out|what|which)\b.{0,75}\b(?:markings?|stamps?|printed text|text|lettering|digits?|characters?|ratings?|numbers?|codes?)\b/i.test(question)
+    || /\b(?:read|transcribe|decipher|make out)\b.{0,40}\b(?:label|sticker|tag)\b|\b(?:label|tag|sticker)\s+(?:say|read|show)/i.test(question);
+}

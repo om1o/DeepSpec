@@ -1,3 +1,6 @@
+import { mentionsExactIdentifier } from "../src/lib/markingQuestion.js";
+export { asksForMarking, mentionsExactIdentifier } from "../src/lib/markingQuestion.js";
+
 // An identifier-like string is never proof of compatibility or of a catalog match.
 const code = /\b(?:\d{1,2}[ .]\d{2}\s*[A-Za-z]{1,2}[- ]\d{2}|\d{3}\/\d{2}\s*Z?R\d{2}|(?:[A-Za-z]+[-/])?[A-Za-z]*\d[A-Za-z0-9-]{2,})\b/gi;
 const unit = /^\d{1,4}-?(?:v|volts?|a|amps?|ah|w|watts?|kw|mm|cm|psi|rpm|speed)$/i;
@@ -24,19 +27,6 @@ export function claimsReading(text: string) {
 export function withoutMarkingCodes(name: string) {
   const family = name.replace(serviceSpec, "").replace(code, value => isIdentifier(value) ? "" : value);
   return family === name ? name : family.replace(/\(\s*\)/g, "").replace(/^[\s/:,-]+|[\s/:,-]+$/g, "").replace(/\s+/g, " ");
-}
-
-const identifierName = /\b(?:part(?!\s*#\s*\d{1,2}\b)|serial|model|oem|casting|catalog)\s*(?:#|(?:number|no|code|id|identifier)\b)|\b[ps]\/n\b/i;
-
-export function mentionsExactIdentifier(message: string) {
-  return identifierName.test(message) || /\bexact\s+(?:part|serial|model|oem|casting|catalog)\b/i.test(message);
-}
-
-export function asksForMarking(question: string) {
-  if (/\b(?:fault code|trouble code|mean|means|meaning)\b|\b(?:where|how)\b.{0,30}\b(?:find|locate|look)\b/i.test(question)) return false;
-  return identifierName.test(question)
-    || /\b(?:read|transcribe|decipher|make out|what|which)\b.{0,75}\b(?:markings?|stamps?|printed text|text|lettering|digits?|characters?|ratings?|numbers?|codes?)\b/i.test(question)
-    || /\b(?:read|transcribe|decipher|make out)\b.{0,40}\b(?:label|sticker|tag)\b|\b(?:label|tag|sticker)\s+(?:say|read|show)/i.test(question);
 }
 
 /** Keep a literal transcription separate from any claim of an orderable number. */

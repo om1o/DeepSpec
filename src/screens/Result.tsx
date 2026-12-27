@@ -1,4 +1,5 @@
 import { createAnalysisAttemptId } from "../lib/analysisAttempt";
+import { MARKING_QUESTION, canReadMarking, markingTarget } from "../lib/markingQuestion";
 import { prepareRetryFrame } from "../lib/retryFrame";
 import { applyShopFitmentContext, fitmentStatusLabel, getFitmentStatus } from "../lib/shopFitmentContext";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -35,7 +36,7 @@ import { IssueLine, ResultDetailSections, SceneCategoryList } from "../component
 import { getSimpleResultSummary } from "../lib/simpleResultSummary";
 import { withLatestInspection } from "../lib/partInspection";
 import { mergeCloudLookup } from "../lib/lookupMerge";
-import { getAccountScope, isAccountScopeCurrent, isCurrentAccountRouteState } from "../lib/accountScope";
+import { getAccountScope, isAccountScopeCurrent, isCurrentAccountRouteState, withAccountRouteState } from "../lib/accountScope";
 import { deriveIssue, getAnswerBody, getSceneChips } from "../lib/resultFacts";
 import { readLatestCapturedFrame, readLatestScanState, saveLatestScanState } from "../lib/utils";
 import { buildScanReport, downloadTextFile, getScanReportFilename } from "../services/report";
@@ -340,7 +341,8 @@ function ResultView({ id }: { id: string | undefined }) {
     }
 
     const query = question ? `?q=${encodeURIComponent(question)}` : "";
-    navigate(`/result/${saved.id}/chat${query}`);
+    const state = question === MARKING_QUESTION && scanState ? withAccountRouteState({ markingTarget: markingTarget(scanState) }) : undefined;
+    navigate(`/result/${saved.id}/chat${query}`, { state });
   }
 
   function handleLookupUpdate(result: ReturnType<typeof updateLookup>, failureKind: "feedback" | "result" = "feedback") {
@@ -461,6 +463,13 @@ function ResultView({ id }: { id: string | undefined }) {
           {saveError ? <StorageWarning message={saveError} /> : null}
           {selectionStatus ? <p role="status" className="rounded-xl border p-3 text-sm">{selectionStatus}{selectionRetry ? <button type="button" className="ml-2 underline" onClick={() => void syncSelection(selectionRetry)}>Retry cloud selection save</button> : null}</p> : null}
           {shopJob ? <ShopJobBanner job={shopJob} /> : null}
+          {scanState?.selectedPart && canSaveForChat && canReadMarking(scanState.result) && !hasPendingRetryResult && !retryInProgress
+            && (isOverviewPhoto || selectedPhoto?.id === scanState.selectedPart.cropPhotoId) && (!focusedObject || focusedObject.primary) ? (
+            <button type="button" onClick={() => handleSaveAndAsk(MARKING_QUESTION)}
+              className="min-h-11 w-full rounded-xl border border-[var(--ds-border)] bg-[var(--ds-surface)] px-3 text-sm font-bold">
+              Read marking
+            </button>
+          ) : null}
           {updatedArea && scanState && !focusedObject ? <ResultScenePartCard updated actionRef={updatedAction}
             key={JSON.stringify([lookup?.id, frame?.capturedAt, updatedArea.focusBox])}
             object={updatedArea} scan={scanState} parentId={lookup?.id} disabled={retryInProgress || hasPendingRetryResult} /> : null}

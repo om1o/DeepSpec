@@ -1,12 +1,14 @@
-import { accountStorageKey, getAccountScope, isAccountScopeCurrent } from "../lib/accountScope";
+import { accountStorageKey, getAccountScope, isAccountScopeCurrent, isCurrentAccountRouteState } from "../lib/accountScope";
 import { mergeCloudLookup } from "../lib/lookupMerge";
 import { answerPredatesSelection, currentSelectionChat } from "../lib/selectedPart";
+import { MARKING_QUESTION, asksForMarking, markingTarget } from "../lib/markingQuestion";
 import { PROFESSIONAL_SAFETY_ACTION, safeChatContent, withSafeGuidance } from "../lib/safetyGuidance";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { BrandLockup } from "../components/BrandLockup";
 import { ChatMessageContent } from "../components/chat/ChatMessageContent";
 import { ScanEvidencePanel } from "../components/chat/ScanEvidencePanel";
+import { SelectedPartPicture } from "../components/result/SelectedPartPicture";
 import { ScanSources } from "../components/result/ScanSources";
 import Button from "../components/ui/Button";
 import { AIServiceError, getAIErrorDetails, getAIErrorMessage, sendFollowUp, sendFollowUpDetails } from "../services/aiService";
@@ -31,8 +33,16 @@ function ChatConversation({ id }: { id: string | undefined }) {
   const cloudSyncEnabled = isCloudSyncEnabled();
   const accountScopeRef = useRef(getAccountScope());
   const isMountedRef = useRef(true);
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { state } = useLocation();
+  const readingMarking = searchParams.get("q") === MARKING_QUESTION;
   const [initialLookup] = useState(() => id ? getLookup(id) : null);
+  const [openedTarget, setOpenedTarget] = useState(() => {
+    if (readingMarking && state?.markingTarget !== undefined) {
+      return isCurrentAccountRouteState(state) && typeof state.markingTarget === "string" ? state.markingTarget : "";
+    }
+    return initialLookup ? markingTarget(initialLookup) : undefined;
+  });
   const [lookup, setLookup] = useState<Lookup | null>(initialLookup);
   const cloudEvidenceRef = useRef<{ lookup: Lookup; refreshedAt: number } | null>(null);
   const initialCloudHistoryUnavailable = Boolean(id && (!initialLookup || hasCloudPhotos(initialLookup)) && !cloudSyncEnabled);
@@ -127,6 +137,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
       }
       const refreshed = mergeChatPhotoReferences(saved.value, result.value);
       cloudEvidenceRef.current = { lookup: result.value, refreshedAt: Date.now() };
+      setOpenedTarget(previous => previous === undefined ? markingTarget(refreshed) : previous);
       setLookup(refreshed);
       setLookupLoadState("ready");
     }).catch((loadError: unknown) => {
@@ -145,6 +156,19 @@ function ChatConversation({ id }: { id: string | undefined }) {
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     messagesEndRef.current?.scrollIntoView?.({ behavior: reducedMotion ? "auto" : "smooth", block: "end" });
   }, [lookup?.chatHistory.length, isSending]);
+
+  useEffect(() => {
+    if (lookupLoadState === "ready" && readingMarking) {
+      questionRef.current?.focus();
+    }
+  }, [lookupLoadState, readingMarking]);
+
+  function clearDraftLink() {
+    if (!searchParams.has("q")) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("q");
+    setSearchParams(next, { replace: true, preventScrollReset: true });
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -177,6 +201,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
   }
 
   async function sendQuestion(trimmedQuestion: string, shouldSaveUserMessage: boolean, options?: ResearchOptions) {
+    if (readingMarking && (!asksForMarking(trimmedQuestion) || options?.research)) return;
     if (!isCurrentConversation() || !lookup || !lookup.result || isSending || isCloudSyncing || isChatDisabled || pendingExchange) {
       return;
     }
@@ -284,6 +309,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
     setError(null);
     setErrorCode(null);
     setQuestion("");
+    clearDraftLink();
     pendingOptionsRef.current = null;
     void syncConversation(savedConversation.value);
   }
@@ -365,15 +391,25 @@ function ChatConversation({ id }: { id: string | undefined }) {
     );
   }
 
+  const showSafetyWarning = Boolean(lookup.result && withSafeGuidance(lookup.result).isSafetyCritical);
+  const changedArea = openedTarget !== undefined && openedTarget !== markingTarget(lookup);
+  if (changedArea || (readingMarking && (!lookup.selectedPart || showSafetyWarning))) {
+    return <main className="grid min-h-dvh place-items-center bg-[var(--ds-page)] px-5 text-[var(--ds-fg-1)]">
+      <section role="alert" className="max-w-sm rounded-2xl border border-[var(--ds-border)] p-6">
+        <p>{showSafetyWarning ? PROFESSIONAL_SAFETY_ACTION : AREA_CHANGED}</p>
+        <Link className="mt-3 inline-flex min-h-11 items-center font-bold underline" to={`/result/${lookup.id}`}>Reopen scan</Link>
+      </section>
+    </main>;
+  }
   const canChat = Boolean(lookup.result);
+  const outsideMarking = readingMarking && Boolean(question.trim()) && !asksForMarking(question.trim());
   const errorDetails = error ? errorCode === "cloud_sync" ? {
     category: "storage" as const,
     description: "The conversation is saved on this device. Retry cloud save to make it available on your other signed-in devices.",
     retryLabel: "Retry cloud save",
     title: "Conversation needs cloud sync",
   } : getAIErrorDetails(errorCode) : null;
-  const showSafetyWarning = Boolean(lookup.result && withSafeGuidance(lookup.result).isSafetyCritical);
-  const lastUnansweredUserMessage = getLastUnansweredUserMessage(lookup);
+  const lastUnansweredUserMessage = readingMarking ? null : getLastUnansweredUserMessage(lookup);
   const canRetryLastQuestion = Boolean(error && !["feature_disabled", "rate_limited", "response_blocked", "too_many_photos"].includes(errorCode ?? "") && !pendingExchange && (pendingQuestion || lastUnansweredUserMessage) && canChat && !isSending);
   const visibleMessages = [...lookup.chatHistory, ...(pendingExchange ?? []).filter((message) => !lookup.chatHistory.some((saved) => saved.id === message.id))];
 
@@ -404,7 +440,13 @@ function ChatConversation({ id }: { id: string | undefined }) {
         </header>
 
         <div className="ds-chat-columns">
-          <ScanEvidencePanel lookup={lookup} onDraftQuestion={draftEvidenceQuestion} />
+          {readingMarking && lookup.selectedPart ? (
+            <aside className="ds-evidence-panel ds-marking-panel" aria-label="Area to read">
+              <SelectedPartPicture preview source={lookup.photos?.[0]?.imageBase64 ?? lookup.frame.imageBase64}
+                object={{ name: "Marking", category: "unknown", primary: true, focusMode: "crop", isolatedImageBase64: "",
+                  focusBox: { ...lookup.selectedPart.rectangle, confidence: 0 } }} />
+            </aside>
+          ) : <ScanEvidencePanel lookup={lookup} onDraftQuestion={draftEvidenceQuestion} />}
 
           <section className="ds-chat-conversation" aria-label="Full scan conversation">
             {!cloudSyncEnabled ? <p role="status" className="shrink-0 border-b border-[var(--ds-border)] px-3 py-2 text-xs leading-5 text-[var(--ds-fg-3)]">Cloud sync is off. Chats stay on this device.</p> : null}
@@ -438,6 +480,13 @@ function ChatConversation({ id }: { id: string | undefined }) {
                     ) : null}
                   </article>
                 ))
+              ) : readingMarking ? (
+                <div className="ds-chat-empty">
+                  <div>
+                    <p className="text-base font-bold">Check this crop</p>
+                    <p className="mt-2 text-sm leading-6 text-[var(--ds-fg-3)]">The model reads only this area. Send when ready.</p>
+                  </div>
+                </div>
               ) : (
                 <div className="ds-chat-empty">
                   <div>
@@ -489,13 +538,15 @@ function ChatConversation({ id }: { id: string | undefined }) {
                   value={question}
                 />
               </label>
+              {outsideMarking ? <p role="status" className="mt-1 text-sm">Ask for visible text or a rating. For other questions, use full chat.</p> : null}
               <div className="ds-chat-compose-actions">
-                <label className="ds-chat-research-toggle">
+                {readingMarking ? <button type="button" className="mr-auto min-h-11 text-sm font-bold underline"
+                  onClick={clearDraftLink} disabled={inputDisabled}>Use full chat</button> : <label className="ds-chat-research-toggle">
                   <input type="checkbox" checked={research} onChange={(event) => setResearch(event.target.checked)} disabled={isSending} />
                   Research web and video sources
-                </label>
+                </label>}
                 <span className="ds-chat-counter">{question.length}/500</span>
-                <Button disabled={inputDisabled || !question.trim()} type="submit">Send</Button>
+                <Button disabled={inputDisabled || !question.trim() || outsideMarking} type="submit">Send</Button>
               </div>
               {research ? (
                 <div>

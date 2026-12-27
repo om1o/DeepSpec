@@ -144,6 +144,16 @@ The original-first answer named a sprocket in the timing chain selection. The ba
 
 Changing only the thinking setting or adding another framing instruction still yielded a gear or sprocket. Sending just the crop identified the chain but lost the grille to its emblem. The comparison supports keeping both views. Repeated development photos, provider errors and overlapping views make these small counts unsuitable as an accuracy estimate.
 
+With v5 in the application, Gemini returned answers for all 24 development selections across the four six-case groups. Both displayed names matched the preset family list in 23 cases. The fog light answer was “front fog lamp assembly”, outside that list. The clue check also flagged the headlamp and door handle evidence. The headlamp next step requested an operational check instead of a photo. Keep those gaps in the results. The median recorded model time was 6.33 seconds. All 24 required vehicle context. One control arm request ran separately after the local eight-request limit interrupted its group.
+
+### Read a marking from a saved selection
+
+From a selected scan or its saved result, choose **Read marking**. Check the crop, edit the question if needed and press **Send**. Choose **Use full chat** for broader questions. Moving the box in another tab blocks the draft and old save retries. Reopen the result to start with the new area. Scans restricted to professional guidance do not offer transcription.
+
+The app rebuilds the exact crop from the first original for each reading. The server receives that pair and forwards only the detail and the current question to the vision model. A failed crop stops the request. Vehicle data, the previous answer, other photos and chat history stay out of the reading. A code on the part does not establish fitment.
+
+On December 27, a local browser check used a simulated initial identification and a real Gemini follow-up. Four Chromium and two WebKit cases at widths of 320, 390 and 430 pixels passed. The test compared the selected rectangle and crop bytes before sending. It checked the visible answer and reopened the conversation without a second request. Gemini returned `30A`, `CR9EK` and `43R-000981` and declined to read text in the other three selections. The glass response added an interpretation. Only the requested literals and abstentions were scored. These are repeated development examples, with no physical phone or hosted service involved.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

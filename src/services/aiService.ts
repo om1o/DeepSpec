@@ -3,6 +3,8 @@ import { identifyOnDevice, isOnDeviceFallbackEnabled } from "./onDeviceIdentify"
 import { getAuthClient } from "./auth";
 import { getAccountScope, isAccountScopeCurrent, type AccountScope } from "../lib/accountScope";
 import { prepareRetryFrame } from "../lib/retryFrame";
+import { createFocusedScanCrop } from "../lib/focusCrop";
+import { asksForMarking } from "../lib/markingQuestion";
 import { compressImageDataUrl } from "../lib/utils";
 import { validatePhotoGroup } from "./photoDraft";
 import { normalizeConditionAssessment } from "../lib/conditionAssessment";
@@ -487,6 +489,25 @@ export async function sendFollowUpDetails(lookup: Lookup, question: string, opti
 
   const scope = getAccountScope();
   if (!isAccountScopeCurrent(scope)) throw new AIServiceError("invalid_input", "Reopen this scan before asking a question.");
+  if (lookup.selectedPart && selectedPart && !options.research && asksForMarking(trimmedQuestion)) {
+    // Rebuild the exact selection for this question. Camera crops may be padded, absent or from an earlier box.
+    const original = lookup.photos?.[0] ?? { ...lookup.frame, id: selectedPart.photoId, label: "overview" as const };
+    const frame = await prepareRetryFrame(original);
+    const detail = await createFocusedScanCrop(frame.imageBase64, selectedPart.rectangle, "selection");
+    if (!detail) throw new AIServiceError("invalid_input", "The selected area could not be read. Try a clear close-up of the marking.");
+    const cropPhotoId = crypto.randomUUID();
+    const photos = await preparePhotoGroupForRequest([
+      { ...original, ...frame },
+      { id: cropPhotoId, label: "close_up", imageBase64: detail, capturedAt: original.capturedAt },
+    ]);
+    const result = await postAI<ChatApiSuccess>("/api/chat", {
+      userMessage: "Selected marking.\nUser question: " + trimmedQuestion,
+      currentQuestion: trimmedQuestion, savedSafetyCritical, savedIdentityScope: "none",
+      photos, photoRelationship: "unknown", selectedPart: { ...selectedPart, cropPhotoId },
+    }, { timeoutMs: DEFAULT_CHAT_CLIENT_TIMEOUT_MS, scope });
+    if (typeof result.message !== "string" || !result.message.trim()) throw new AIServiceError("invalid_response", "Deep Spec received an unreadable chat response.");
+    return { message: result.message.trim() };
+  }
   // Keep vehicle facts separate from the bounded question/history text, and
   // exclude customer, registration and technician metadata at the transport edge.
   const vehicleContext = providerVehicleContext(lookup.vehicleContext);

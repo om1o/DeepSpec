@@ -52,6 +52,9 @@
   scrollbar-gutter: stable;
 }
 
+.ds-marking-panel figure { display: flex; flex: 1; flex-direction: column; min-height: 0; margin: 0; }
+.ds-marking-panel figure > div { flex: 1; min-height: 0; }
+
 .ds-evidence-heading {
   display: flex;
   flex: none;
@@ -227,6 +230,8 @@
 
 @media (max-width: 900px) and (max-height: 700px) {
   .ds-chat-columns { grid-template-rows: minmax(142px, 26dvh) minmax(340px, 1fr); }
+  .ds-chat-columns:has(> .ds-marking-panel) { grid-template-rows: minmax(120px, 23dvh) minmax(340px, 1fr); }
+  .ds-marking-panel + .ds-chat-conversation .ds-chat-empty { padding-block: 8px; }
   .ds-evidence-panel { max-height: none; }
   .ds-evidence-heading { padding-block: 6px; }
   .ds-chat-log { padding-block: 10px; }

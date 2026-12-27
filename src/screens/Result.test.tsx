@@ -406,6 +406,46 @@ describe("Result", () => {
     expect(screen.getByTestId("result-details")).toHaveTextContent(local.result!.nextAction);
   });
 
+  it("opens an unsent marking question from the selected photo only", async () => {
+    const local = makeLookup({
+      photos: [{ ...frame, id: "overview", label: "overview" }, { ...frame, id: "other", label: "other", imageBase64: "data:image/jpeg;base64,b3RoZXI=" }],
+      selectedPart: { photoId: "overview", rectangle: { x: .2, y: .3, width: .25, height: .35 } },
+    });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    renderResult(null, "/result/" + local.id);
+    expect(await screen.findByRole("button", { name: "Read marking" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: /^2\. Other/ }));
+    expect(screen.queryByRole("button", { name: "Read marking" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "1. Overview" }));
+    await userEvent.click(screen.getByRole("button", { name: "Read marking" }));
+    expect(await screen.findByLabelText("Ask a follow-up question")).toHaveValue("Read the selected marking.");
+    expect(getLookup(local.id)?.chatHistory).toEqual([]);
+  });
+
+  it("does not offer an unavailable marking read when chat is limited to safety guidance", () => {
+    const local = makeLookup({
+      selectedPart: { photoId: "photo-1", rectangle: { x: .2, y: .3, width: .25, height: .35 } },
+      result: { ...successfulScan.result!, scanCategory: "brakes", isSafetyCritical: false },
+    });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    renderResult(null, "/result/" + local.id);
+    expect(screen.getByTestId("result-details")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Read marking" })).toBeNull();
+  });
+
+  it("does not carry a marking draft onto an area changed before opening chat", async () => {
+    const key = accountStorageKey(LOOKUPS_STORAGE_KEY);
+    const rectangle = { x: .12, y: .28, width: .32, height: .27 };
+    const local = makeLookup({ selectedPart: { photoId: "photo-1", rectangle } });
+    localStorage.setItem(key, JSON.stringify([local]));
+    renderResult(null, "/result/" + local.id);
+    const open = await screen.findByRole("button", { name: "Read marking" });
+    localStorage.setItem(key, JSON.stringify([{ ...local, selectedPart: { photoId: "photo-1", rectangle: { ...rectangle, x: .51 } } }]));
+    await userEvent.click(open);
+    expect(await screen.findByText(/selected area changed/i)).toBeVisible();
+    expect(screen.queryByLabelText("Ask a follow-up question")).toBeNull();
+  });
+
   it("reopens the source photo of a saved selection and distinguishes a derived crop from another angle", async () => {
     const detailImage = "data:image/jpeg;base64,ZGV0YWls";
     const local = makeLookup({

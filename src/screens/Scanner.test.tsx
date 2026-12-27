@@ -1598,6 +1598,8 @@ describe("Scanner", () => {
     const saved = getLookups()[0];
     expect(saved.selectedPart).toEqual(options.selectedPart);
     expect(saved.photos).toEqual(options.photos);
+    const marking = screen.getByRole("link", { name: "Read marking" });
+    expect(marking).toHaveAttribute("href", "/result/" + saved.id + "/chat?q=" + encodeURIComponent("Read the selected marking."));
     expect(draftStore.get("test-user:upload")).toEqual(photos);
     if (count === 1) {
       const answer = screen.getByTestId("scan-overview-card");
@@ -1621,6 +1623,9 @@ describe("Scanner", () => {
       expect(screen.getByRole("button", { name: "Scan updated area" })).toBeEnabled();
       expect(screen.getByText(/Moving the box does not update the saved answer/)).toBeVisible();
       expect(getLookups()[0].selectedPart).toMatchObject({ previousCropPhotoId: options.selectedPart!.cropPhotoId, rectangle: { x: 0.44 } });
+      expect(screen.getByRole("link", { name: "Read marking" })).toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "2. Earlier crop" }));
+      expect(screen.queryByRole("link", { name: "Read marking" })).toBeNull();
       expect(getLookups()[0].photos).toEqual(options.photos);
       expect(identifyCapturedFrame).toHaveBeenCalledTimes(1);
     } else if (count === 2) {
@@ -1651,6 +1656,7 @@ describe("Scanner", () => {
     expect(answer.getByTestId("visible-issue-line")).toHaveTextContent("wheel hub and rotor hat");
     expect(answer.getAllByText(/wheel hub and rotor hat/)).toHaveLength(1);
     expect(answer.getByText(safety)).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Read marking" })).toBeNull();
     expect(getLookups()[0].result?.visibleObservations).toEqual([issue]);
   });
 

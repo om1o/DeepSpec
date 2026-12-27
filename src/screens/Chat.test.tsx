@@ -910,6 +910,86 @@ describe("Chat", () => {
     expect(screen.getByLabelText("Ask a follow-up question")).toHaveValue("How serious is this?");
   });
 
+  it("prevents a marking draft from promising transcription on a safety-critical scan", () => {
+    const critical = { ...lookup, selectedPart: { photoId: "photo-1", rectangle: { x: .2, y: .3, width: .25, height: .35 } },
+      result: { ...lookup.result!, isSafetyCritical: true } };
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([critical]));
+    renderChat("/result/" + lookup.id + "/chat?q=Read%20the%20selected%20marking.");
+    expect(screen.getByText(PROFESSIONAL_SAFETY_ACTION)).toBeVisible();
+    expect(screen.queryByText("Check this crop")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(sendFollowUpMock).not.toHaveBeenCalled();
+  });
+
+  it("focuses the editable marking draft and waits for Send before reading the selection", async () => {
+    const current = { ...lookup, selectedPart: { photoId: "photo-1", rectangle: { x: .13, y: .23, width: .35, height: .22 } } };
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([current]));
+    const draft = "Read the selected marking.";
+    renderChat("/result/" + lookup.id + "/chat?q=" + encodeURIComponent(draft));
+    const input = screen.getByLabelText("Ask a follow-up question");
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue(draft);
+    expect(screen.queryByRole("checkbox", { name: /Research web/ })).toBeNull();
+    expect(screen.getByText(/Selected photo crop/)).toBeVisible();
+    expect(screen.getByText("Check this crop")).toBeVisible();
+    expect(sendFollowUpMock).not.toHaveBeenCalled();
+    await userEvent.clear(input);
+    await userEvent.type(input, "What rating is visible?");
+    expect(sendFollowUpMock).not.toHaveBeenCalled();
+    sendFollowUpMock.mockResolvedValueOnce("No text is readable.");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("No text is readable.")).toBeVisible();
+    expect(sendFollowUpMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ selectedPart: current.selectedPart }), "What rating is visible?");
+    expect(await screen.findByRole("checkbox", { name: /Research web/ })).not.toBeChecked();
+  });
+
+  it("does not switch a marking draft to a full scan without a deliberate action", async () => {
+    const selectedPart = { photoId: "photo-1", rectangle: { x: .24, y: .1, width: .32, height: .2 } };
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([{ ...lookup, selectedPart }]));
+    renderChat("/result/" + lookup.id + "/chat?q=Read%20the%20selected%20marking.");
+    const input = screen.getByLabelText("Ask a follow-up question");
+    await userEvent.type(input, " What does it mean?");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(screen.queryByRole("checkbox", { name: /Research web/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Use full chat" }));
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: /Research web/ })).not.toBeChecked();
+    expect(input).toHaveValue("Read the selected marking. What does it mean?");
+    expect(sendFollowUpMock).not.toHaveBeenCalled();
+    expect(sendFollowUpDetailsMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["draft", "unsaved answer"])("cannot retarget a marking %s after another tab moves the selection", async stage => {
+    const key = accountStorageKey(LOOKUPS_STORAGE_KEY);
+    const selectedPart = { photoId: "photo-1", rectangle: { x: .24, y: .1, width: .32, height: .2 } };
+    const original = { ...lookup, selectedPart };
+    localStorage.setItem(key, JSON.stringify([original]));
+    renderChat("/result/" + lookup.id + "/chat?q=Read%20the%20selected%20marking.");
+    if (stage === "unsaved answer") {
+      sendFollowUpMock.mockResolvedValueOnce("Reply for area A.");
+      const originalWrite = Storage.prototype.setItem;
+      const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, name, value) {
+        if (name === key) throw new DOMException("Full", "QuotaExceededError");
+        originalWrite.call(this, name, value);
+      });
+      try {
+        await userEvent.click(screen.getByRole("button", { name: "Send" }));
+        expect(await screen.findByRole("button", { name: "Retry saving answer" })).toBeVisible();
+      } finally { write.mockRestore(); }
+    }
+    const moved = { ...selectedPart, rectangle: { ...selectedPart.rectangle, x: .58 } };
+    localStorage.setItem(key, JSON.stringify([{ ...lookup, selectedPart: moved }]));
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key })); });
+    expect(screen.getByText(/selected area changed/i)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Reopen scan" })).toHaveAttribute("href", "/result/" + lookup.id);
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry saving answer" })).toBeNull();
+    expect(screen.queryByText("Reply for area A.")).toBeNull();
+    expect(getLookup(lookup.id)?.chatHistory).toEqual(lookup.chatHistory);
+    expect(sendFollowUpMock).toHaveBeenCalledTimes(stage === "draft" ? 0 : 1);
+    expect(sendFollowUpDetailsMock).not.toHaveBeenCalled();
+  });
+
   it("explains provider rate limits without treating them as bad scan answers", async () => {
     sendFollowUpMock.mockRejectedValue(new AIServiceError("rate_limited", "Too many AI chat requests right now. Try again in a few minutes."));
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([lookup]));
