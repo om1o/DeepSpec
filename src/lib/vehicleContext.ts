@@ -134,18 +134,24 @@ export function isVehicleFieldConfirmed(context: VehicleContext | undefined, fie
   return Boolean(normalizeVehicleContext(context)?.confirmedFields?.[field]);
 }
 
-/** Only deliberate vehicle facts leave the client; job/customer notes are private. */
-export function providerVehicleContext(value: unknown): VehicleContext | undefined {
+/** Keep the entered facts for historical records, excluding private job fields. */
+export function vehicleSnapshotContext(value: unknown): VehicleContext | undefined {
   const context = normalizeVehicleContext(value);
   if (!context) return undefined;
   const safe: VehicleContext = {};
-  const vin = canonicalFieldValue(context, "vin");
-  if (vin) safe.vin = vin;
-  for (const field of ["year", "make", "model", "engine", "buildDetails", "mileage"] as const) if (context[field]) safe[field] = context[field];
+  for (const field of ["vin", "year", "make", "model", "engine", "buildDetails", "mileage"] as const) if (context[field]) safe[field] = context[field];
   if (context.mileageUnit) safe.mileageUnit = context.mileageUnit;
   if (context.modifications) safe.modifications = context.modifications;
   if (context.confirmedFields) safe.confirmedFields = context.confirmedFields;
   if (context.symptom) safe.symptom = context.symptom;
+  return Object.keys(safe).length ? safe : undefined;
+}
+
+/** Malformed VINs remain available for correction but stay out of model input. */
+export function providerVehicleContext(value: unknown): VehicleContext | undefined {
+  const safe = vehicleSnapshotContext(value);
+  if (!safe) return undefined;
+  if (safe.vin && !canonicalFieldValue(safe, "vin")) delete safe.vin;
   return Object.keys(safe).length ? safe : undefined;
 }
 

@@ -2,7 +2,7 @@ import { getAccountScope, isAccountScopeCurrent, type AccountScope } from "../li
 import { normalizeConditionAssessment } from "../lib/conditionAssessment";
 import { normalizeObservationAreaBinding } from "../lib/observationArea";
 import { photoRelationshipOrUnknown } from "../lib/photoRelationship";
-import { providerVehicleContext } from "../lib/vehicleContext";
+import { vehicleSnapshotContext } from "../lib/vehicleContext";
 import type { Lookup } from "../types";
 import type { ObservationAreaBinding } from "../types/observationArea";
 import { comparisonPhotos, comparisonSideForLookup, resolveComparisonSide } from "./comparisonEvidence";
@@ -28,7 +28,7 @@ function sourceSnapshot(lookup: Lookup | null, scope: AccountScope): string {
   return canonical({ id: lookup.id, createdAt: lookup.createdAt, result: lookup.result ?? null, analysisAttemptId: lookup.analysisAttemptId ?? null,
     photos: photos.map((photo) => ({ id: photo.id, label: photo.label, capturedAt: photo.capturedAt,
       image: originalImageReference(photo.imageBase64, lookup.id, scope) ?? photo.imageBase64 })),
-    photoRelationship: photoRelationshipOrUnknown(lookup.photoRelationship), vehicleContext: providerVehicleContext(lookup.vehicleContext) ?? null });
+    photoRelationship: photoRelationshipOrUnknown(lookup.photoRelationship), vehicleContext: vehicleSnapshotContext(lookup.vehicleContext) ?? null });
 }
 function assertSource(lookupId: string, source: string, scope: AccountScope, signal?: AbortSignal) {
   requireScope(scope, signal);

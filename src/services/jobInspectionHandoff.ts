@@ -1,5 +1,5 @@
 import { getAccountScope, isAccountScopeCurrent, type AccountScope } from "../lib/accountScope";
-import { normalizeVehicleContext, providerVehicleContext } from "../lib/vehicleContext";
+import { normalizeVehicleContext, vehicleSnapshotContext } from "../lib/vehicleContext";
 import type { InspectionReportSnapshot } from "../types/inspectionReport";
 import type { JobInspectionContext, JobInspectionReportScope } from "../types/jobInspectionHandoff";
 import { readShopJob } from "./shop";
@@ -47,7 +47,7 @@ export function jobInspectionContextSignature(context: JobInspectionContext): st
     createdByUserId: job.createdByUserId, title: job.title, status: job.status, reviewStatus: job.reviewStatus,
     vehicleContext: normalizeVehicleContext(job) ?? null, scanIds: unique(job.scanIds) },
     scans: [...context.scans].sort((a, b) => a.id.localeCompare(b.id)).map((scan) => ({ id: scan.id, jobId: scan.jobId ?? null,
-      createdAt: scan.createdAt, vehicleContext: providerVehicleContext(scan.vehicleContext) ?? null,
+      createdAt: scan.createdAt, vehicleContext: vehicleSnapshotContext(scan.vehicleContext) ?? null,
       originals: scan.photos === undefined
         ? { legacyFrame: true, capturedAt: scan.frame.capturedAt, present: Boolean(scan.frame.imageBase64) }
         : scan.photos.map((photo) => ({ id: photo.id, label: photo.label, capturedAt: photo.capturedAt, present: Boolean(photo.imageBase64) })) })),

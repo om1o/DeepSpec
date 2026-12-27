@@ -1,6 +1,6 @@
 import { getAccountScope, type AccountScope } from "../lib/accountScope";
 import { comparisonSideMatches, normalizeComparisonSide, normalizeComparisonTimestamp } from "../lib/inspectionComparison";
-import { providerVehicleContext } from "../lib/vehicleContext";
+import { vehicleSnapshotContext } from "../lib/vehicleContext";
 import { photoRelationshipOrUnknown } from "../lib/photoRelationship";
 import type { Lookup, ScanPhoto } from "../types";
 import type { ComparisonSide } from "../types/inspectionComparison";
@@ -29,7 +29,7 @@ function metadata(lookup: Lookup, photo: ScanPhoto) {
   const sharesVehicleContext = comparisonPhotos(lookup)[0]?.id === photo.id
     || photoRelationshipOrUnknown(lookup.photoRelationship) === "same_part_or_area";
   return { lookupId: lookup.id, photoId: photo.id, photoLabel: photo.label, photoAddedAt, scanSavedAt,
-    vehicleContext: sharesVehicleContext ? providerVehicleContext(lookup.vehicleContext) ?? null : null,
+    vehicleContext: sharesVehicleContext ? vehicleSnapshotContext(lookup.vehicleContext) ?? null : null,
     ...(lookup.analysisAttemptId === undefined ? {} : { analysisAttemptId: lookup.analysisAttemptId }) };
 }
 function signature(lookup: Lookup | null, photoId: string, scope: AccountScope): string {

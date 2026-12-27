@@ -1,5 +1,5 @@
 import { accountStorageKey, isAccountScopeCurrent, type AccountScope } from "../lib/accountScope";
-import { providerVehicleContext } from "../lib/vehicleContext";
+import { vehicleSnapshotContext } from "../lib/vehicleContext";
 import { MAX_SERVICE_RECORD_BYTES, normalizeServiceRecord } from "../lib/serviceRecord";
 import { normalizeRequestedMeasurementReceipt } from "../lib/requestedMeasurement";
 import type { Lookup, VehicleContext } from "../types";
@@ -66,7 +66,7 @@ export async function serviceRecordContextForLookup(lookup: Lookup): Promise<Ser
     return { id: photo.id, label: photo.label, capturedAt: photo.capturedAt,
       fingerprint: Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("") };
   }));
-  return { lookupId: lookup.id, ...(lookup.analysisAttemptId && validOpaque(lookup.analysisAttemptId, attemptId) ? { analysisAttemptId: lookup.analysisAttemptId } : {}), vehicleContext: providerVehicleContext(lookup.vehicleContext) ?? null, photos };
+  return { lookupId: lookup.id, ...(lookup.analysisAttemptId && validOpaque(lookup.analysisAttemptId, attemptId) ? { analysisAttemptId: lookup.analysisAttemptId } : {}), vehicleContext: vehicleSnapshotContext(lookup.vehicleContext) ?? null, photos };
 }
 export const serviceRecordContextsMatch = (left: ServiceRecordContext, right: ServiceRecordContext) => JSON.stringify(left) === JSON.stringify(right);
 
@@ -131,7 +131,7 @@ function parseDraft(raw: string): ServiceRecordDraft | null {
       || !Array.isArray(c.photos) || c.photos.length > 4
       || c.photos.some((p) => !p || typeof p.id !== "string" || !validOpaque(p.id, photoId) || typeof p.label !== "string" || p.label.length > 80 || typeof p.capturedAt !== "string" || p.capturedAt.length > 80 || typeof p.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(p.fingerprint))
       || new Set(c.photos.map((p) => p.id)).size !== c.photos.length
-      || !(c.vehicleContext === null || (c.vehicleContext && typeof c.vehicleContext === "object" && !Array.isArray(c.vehicleContext) && JSON.stringify(providerVehicleContext(c.vehicleContext)) === JSON.stringify(c.vehicleContext)))
+      || !(c.vehicleContext === null || (c.vehicleContext && typeof c.vehicleContext === "object" && !Array.isArray(c.vehicleContext) && JSON.stringify(vehicleSnapshotContext(c.vehicleContext)) === JSON.stringify(c.vehicleContext)))
       || (value.supersedesId !== undefined && (!uuid.test(value.supersedesId) || typeof value.baseRecord !== "string"
         || value.baseRecord.length > MAX_SERVICE_RECORD_BYTES || new TextEncoder().encode(value.baseRecord).byteLength > MAX_SERVICE_RECORD_BYTES))) return null;
     const original = originalRecord(value);

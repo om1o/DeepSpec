@@ -90,6 +90,15 @@ describe("immutable dated comparisons", () => {
     expect(comparisonSideMatches(original.earlier, { ...original.earlier, photoAddedAt: "2026-11-05T00:00:00.000Z", scanSavedAt: "2026-11-05T00:00:00.000Z" })).toBe(true);
     expect(comparisonSideMatches(original.earlier, { ...original.earlier, photoAddedAt: "2026-11-05T00:00:00.001Z" })).toBe(false);
   });
+  it("preserves a historical VIN entry without restoring an invalid confirmation or shop notes", () => {
+    const vin = "1HGCM82633A004352X";
+    const checked = normalizeComparisonSide({ ...side("earlier"), vehicleContext: {
+      vin, notes: "private", customerName: "private",
+      confirmedFields: { vin: { value: vin, confirmedAt: "2026-11-05T00:00:00Z" } },
+    } });
+    expect(checked?.vehicleContext).toEqual({ vin });
+  });
+
   it("preserves exact human text, canonicalizes IDs and excludes private vehicle fields", () => {
     const input = { ...record(), id: "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA", subject: "  Bracket  ", earlier: { ...side("earlier"), sha256: "B".repeat(64), vehicleContext: { make: "Toyota", buildDetails: "LE, FWD", mileage: "12345", mileageUnit: "km", customer: "PRIVATE", notes: "PRIVATE", plate: "PRIVATE", confirmedFields: { make: { value: "Different", confirmedAt: "2026-11-05T00:00:00Z" } } } } };
     const checked = normalizeInspectionComparison(input)!;

@@ -1,6 +1,6 @@
 import { SCAN_PHOTO_LABELS, type VehicleContext } from "../types";
 import type { ComparisonCaptureTarget, ComparisonSide, InspectionComparison, RequestedEvidenceGuide } from "../types/inspectionComparison";
-import { providerVehicleContext } from "./vehicleContext";
+import { vehicleSnapshotContext } from "./vehicleContext";
 
 export const MAX_INSPECTION_COMPARISONS = 100;
 export const MAX_INSPECTION_COMPARISON_BYTES = 256 * 1024;
@@ -40,7 +40,7 @@ function vehicle(value: unknown): VehicleContext | null | undefined {
     if (value.modifications.status !== "modified" && value.modifications.details !== undefined && value.modifications.details !== "") return undefined;
   }
   if (value.confirmedFields !== undefined && !object(value.confirmedFields)) return undefined;
-  const safe = providerVehicleContext(value);
+  const safe = vehicleSnapshotContext(value);
   if (safe?.confirmedFields) for (const confirmation of Object.values(safe.confirmedFields)) {
     const canonicalTime = normalizeComparisonTimestamp(confirmation.confirmedAt);
     if (!canonicalTime) return undefined;

@@ -1,6 +1,6 @@
 import { getAccountScope, isAccountScopeCurrent, type AccountScope } from "../lib/accountScope";
 import { normalizeComparisonCaptureTarget, normalizeComparisonTimestamp, normalizeInspectionComparison } from "../lib/inspectionComparison";
-import { providerVehicleContext } from "../lib/vehicleContext";
+import { vehicleSnapshotContext } from "../lib/vehicleContext";
 import type { Lookup } from "../types";
 import type { ComparisonCaptureTarget, InspectionComparison } from "../types/inspectionComparison";
 import { comparisonPhotos, comparisonSideForLookup, resolveComparisonSide } from "./comparisonEvidence";
@@ -27,7 +27,7 @@ function captureIdentity(lookup: Lookup) {
   const photo = comparisonPhotos(lookup)[0];
   return JSON.stringify({ id: lookup.id, createdAt: lookup.createdAt, jobId: lookup.jobId ?? null, orgId: lookup.orgId ?? null, photo: photo && {
     id: photo.id, label: photo.label, capturedAt: photo.capturedAt, imageBase64: photo.imageBase64 },
-    vehicleContext: providerVehicleContext(lookup.vehicleContext) ?? null, analysisAttemptId: lookup.analysisAttemptId });
+    vehicleContext: vehicleSnapshotContext(lookup.vehicleContext) ?? null, analysisAttemptId: lookup.analysisAttemptId });
 }
 
 function comparisonMatchesExpected(record: InspectionComparison, expected: InspectionComparison): boolean {

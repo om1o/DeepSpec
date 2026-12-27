@@ -2,7 +2,7 @@ import { getAccountScope, isAccountScopeCurrent, type AccountScope } from "../li
 import { buildConditionHandoff } from "../lib/conditionHandoff";
 import { normalizeRequestedMeasurementGuide, normalizeRequestedMeasurementReceipt } from "../lib/requestedMeasurement";
 import { photoRelationshipOrUnknown } from "../lib/photoRelationship";
-import { providerVehicleContext } from "../lib/vehicleContext";
+import { vehicleSnapshotContext } from "../lib/vehicleContext";
 import type { Lookup } from "../types";
 import type { RequestedMeasurementGuide, RequestedMeasurementReceipt } from "../types/requestedMeasurement";
 import { comparisonSideForLookup, resolveComparisonSide } from "./comparisonEvidence";
@@ -49,7 +49,7 @@ function sourceSnapshot(lookup: Lookup, scope: AccountScope): string {
   return canonical({ id: lookup.id, createdAt: lookup.createdAt, result: lookup.result ?? null, analysisAttemptId: lookup.analysisAttemptId ?? null,
     photos: photos.map((photo) => ({ id: photo.id, label: photo.label, capturedAt: photo.capturedAt,
       image: originalImageReference(photo.imageBase64, lookup.id, scope) ?? photo.imageBase64 })),
-    photoRelationship: photoRelationshipOrUnknown(lookup.photoRelationship), vehicleContext: providerVehicleContext(lookup.vehicleContext) ?? null });
+    photoRelationship: photoRelationshipOrUnknown(lookup.photoRelationship), vehicleContext: vehicleSnapshotContext(lookup.vehicleContext) ?? null });
 }
 function readSaved(lookupId: string): Lookup {
   const saved = getLookup(lookupId);

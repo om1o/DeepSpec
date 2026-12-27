@@ -2,7 +2,7 @@ import { getAccountScope, isAccountScopeCurrent, type AccountScope } from "../li
 import { buildConditionHandoff } from "../lib/conditionHandoff";
 import { normalizeComparisonCaptureTarget, normalizeRequestedEvidenceGuide } from "../lib/inspectionComparison";
 import { photoRelationshipOrUnknown } from "../lib/photoRelationship";
-import { providerVehicleContext } from "../lib/vehicleContext";
+import { vehicleSnapshotContext } from "../lib/vehicleContext";
 import type { Lookup } from "../types";
 import type { ComparisonCaptureTarget, RequestedEvidenceGuide } from "../types/inspectionComparison";
 import { comparisonPhotos, comparisonSideForLookup, resolveComparisonSide } from "./comparisonEvidence";
@@ -48,7 +48,7 @@ function sourceSnapshot(lookup: Lookup, scope: AccountScope): string {
   return canonical({ id: lookup.id, createdAt: lookup.createdAt, jobId: lookup.jobId ?? null, orgId: lookup.orgId ?? null, analysis: analysisSnapshot(lookup),
     photos: photos.map((photo) => ({ id: photo.id, label: photo.label, capturedAt: photo.capturedAt,
       image: originalImageReference(photo.imageBase64, lookup.id, scope) ?? photo.imageBase64 })),
-    photoRelationship: photoRelationshipOrUnknown(lookup.photoRelationship), vehicleContext: providerVehicleContext(lookup.vehicleContext) ?? null });
+    photoRelationship: photoRelationshipOrUnknown(lookup.photoRelationship), vehicleContext: vehicleSnapshotContext(lookup.vehicleContext) ?? null });
 }
 
 function readSaved(lookupId: string): Lookup {
