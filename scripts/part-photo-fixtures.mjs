@@ -47,14 +47,24 @@ export const developmentPhotoHashes = new Set([
 const normalize = name => name.toLowerCase().replace(/[\s-]+/g, " ").trim();
 const nonempty = value => typeof value === "string" && value.trim().length > 0;
 
+// A screening check for the first selection of each set. Review the reply manually too.
+export function checkPhotoChat(message, cases) {
+  if (!nonempty(message)) return false;
+  return cases[0].expected === "Alternator"
+    ? /\balternator\b/i.test(message) && /\b(?:vent\w*|slot\w*|cooling fins|copper|pulley|terminal|electrical connector)\b/i.test(message)
+    : /\bengine (?:decorative |beauty |trim )?cover\b/i.test(message) && /\b(?:badge|emblem|v8|plastic|fasteners?|molded)\b/i.test(message);
+}
+
 // Score the primary display name only. A plausible alternative, a partial run or
 // an unsupported fitment claim must not turn a development check green.
 export function scorePhotoRun(rows, cases = photoCases) {
   const remaining = new Map(cases.map(item => [item.expected, item]));
   const runIds = new Set();
-  const misses = [], failures = [];
+  const misses = [], failures = [], reviewActions = [];
   let matched = 0;
   const crop = rows[0]?.crop ?? false; // The original rectangle-only logs predate this field.
+  const mode = row => row?.cropMode ?? (row?.crop ? "camera" : "rectangle");
+  const cropMode = mode(rows[0]);
   for (const row of rows) {
     const target = remaining.get(row.expected);
     if (!target) {
@@ -65,18 +75,23 @@ export function scorePhotoRun(rows, cases = photoCases) {
     if (row.error || (row.status !== undefined && row.status !== 200)
       || row.provider !== "gemini" || !nonempty(row.model) || !nonempty(row.runId) || runIds.has(row.runId)
       || typeof crop !== "boolean" || (row.crop ?? false) !== crop
+      || mode(row) !== cropMode || !(crop ? ["selection", "camera"] : ["rectangle"]).includes(cropMode)
       || !Array.isArray(row.evidence) || !row.evidence.some(nonempty)
       || !["needs_vehicle_context", "needs_catalog_verification", "not_applicable"].includes(row.fitment)) {
       failures.push(row.expected);
       continue;
     }
     runIds.add(row.runId);
+    // Independent flags for requests seen in development. A pass still needs human review.
+    if (!nonempty(row.next) || /\b(?:multimeter|load tester|pull(?:ed|ing)?|extract\w*|re[- ]?insert\w*|wip(?:e|ed|ing)|remov\w*|underside|disassembl\w*|disconnect\w*)\b/i.test(row.next)) {
+      reviewActions.push(row.expected);
+    }
     const names = [target.expected, ...(target.aliases ?? [])];
     if (nonempty(row.top) && names.some(name => normalize(name) === normalize(row.top))) matched++;
     else misses.push(row.expected);
   }
   return {
-    crop, total: cases.length, matched, misses, failures, missing: [...remaining.keys()],
-    passed: matched === cases.length && failures.length === 0 && cases.length > 0,
+    crop, cropMode, total: cases.length, matched, misses, failures, reviewActions, missing: [...remaining.keys()],
+    passed: matched === cases.length && !failures.length && !reviewActions.length && cases.length > 0,
   };
 }

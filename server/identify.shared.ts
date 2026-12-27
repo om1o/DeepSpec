@@ -2221,22 +2221,26 @@ function normalizeIdentificationResult(
   });
 }
 
-// A condition request can override nextAction downstream. Check both, along with the retake list.
+// Known subjects use a passive guide even when a model hides a procedure in
+// a request for a photo. A condition request can override nextAction downstream.
 function guardSelectedActions(result: IdentificationResult): IdentificationResult {
   const assessment = result.conditionAssessment;
   const next = assessment?.nextEvidence;
   if (next?.kind === "professional_inspection") return result;
-  const handsOn = /\b(?:multimeter|load tester|engine (?:is )?running|start the engine|pull(?:ed|ing)? (?:slightly )?(?:out|the dipstick|dipstick)|reinsert(?:ed)?|disconnect|remove|unplug|probe)\b/i;
-  if (![result.nextAction, ...(result.requiredNextEvidence ?? []), next?.request, next?.purpose].some(value => value && handsOn.test(value))) {
-    return result;
-  }
-  const request = referenceFor(result.partName)?.photo ?? "Show the selected part and its surroundings without moving any components.";
+  const guide = referenceFor(result.primaryPart?.partName ?? result.partName);
+  const actions = [result.nextAction, ...(result.requiredNextEvidence ?? []), next?.request, next?.purpose];
+  const handsOn = /\b(?:multimeter|load tester|engine (?:is )?running|start the engine|pull\w*|extract\w*|re[- ]?insert\w*|wip(?:e|ed|ing)|loosen\w*|disconnect\w*|remov(?:e|ed|ing|al)|disassembl\w*|unplug\w*|probe|underside)\b/i;
+  const unsafe = actions.some(value => value && handsOn.test(value));
+  if (!guide && !unsafe) return result;
+  const marking = !unsafe && (next?.kind === "marking" || /\b(?:label|sticker|stamp|part number)\b/i.test(next?.request ?? result.nextAction));
+  const request = marking ? "Show the selected part’s visible label straight on, with the text in focus."
+    : guide?.photo ?? "Show the selected part and its surroundings without moving any components.";
   return {
     ...result,
     nextAction: request,
     requiredNextEvidence: [request],
     ...(assessment && next ? { conditionAssessment: {
-      ...assessment, nextEvidence: { kind: "photo" as const, request, purpose: "Check the visible features of the selected part." },
+      ...assessment, nextEvidence: { kind: marking ? "marking" as const : "photo" as const, request, purpose: "Check the visible features of the selected part." },
     } } : {}),
   };
 }

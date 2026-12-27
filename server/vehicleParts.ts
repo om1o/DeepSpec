@@ -1,5 +1,5 @@
 export const vehicleParts = [
-  { name: "Suspension control arm", aliases: ["wishbone", "A-arm"], cues: ["broad forked arm", "rubber pivot bushings", "wheel end joint"], photo: "Frame the arm from its inner pivots to the wheel joint." },
+  { name: "Suspension control arm", aliases: ["control arm", "wishbone", "A-arm"], cues: ["broad forked arm", "rubber pivot bushings", "wheel end joint"], photo: "Frame the arm from its inner pivots to the wheel joint." },
   { name: "Control arm bushing", aliases: ["control arm bush", "wishbone bushing"], cues: ["rubber ring", "central metal sleeve", "arm pivot eye"], photo: "Show the sleeve and the arm surrounding it." },
   { name: "Suspension ball joint", aliases: ["ball joint"], cues: ["rubber dust boot", "tapered stud", "control arm socket"], photo: "Show where the joint connects the control arm to the knuckle." },
   { name: "Steering knuckle", aliases: ["wheel carrier", "hub carrier"], cues: ["large hub bore", "suspension mounting ears", "steering arm"], photo: "Frame the hub opening and the surrounding mounting points." },

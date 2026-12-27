@@ -5,6 +5,12 @@ import { createChatResponse } from "./chat.shared";
 import { createIdentifyResponse } from "./identify.shared";
 import { mechanicalParts } from "./mechanicalParts";
 import { vehicleParts } from "./vehicleParts";
+import { bodyParts } from "./bodyParts";
+import { cabinParts } from "./cabinParts";
+import { electricalParts } from "./electricalParts";
+import { powertrainDetails } from "./powertrainDetails";
+import { undercarriageDetails } from "./undercarriageDetails";
+import { vehicleDetails } from "./vehicleDetails";
 import { partHints, referenceFor, vehicleOptions } from "./partReference";
 
 const camry = { year: "2019", make: "Toyota", model: "Camry" };
@@ -20,19 +26,65 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("visual reference", () => {
   it("resolves each name and alias to one guide with visible comparison features", () => {
-    for (const part of [...mechanicalParts, ...vehicleParts]) {
+    const seen = new Set<string>();
+    const requests = new Set<string>();
+    const catalogs = [mechanicalParts, vehicleParts, bodyParts, cabinParts, electricalParts,
+      powertrainDetails, undercarriageDetails, vehicleDetails];
+    for (const part of catalogs.flat()) {
       for (const name of [part.name, ...part.aliases]) {
+        const key = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+        expect(key.split(" ").length).toBeLessThanOrEqual(6);
+        expect(seen.has(key), name).toBe(false);
+        seen.add(key);
         expect(referenceFor(name.toUpperCase()), name).toEqual(part);
+        expect(partHints(name), name).toContain(part.name + ":");
       }
-      expect(new Set(part.cues).size).toBeGreaterThanOrEqual(2);
+      expect(new Set(part.cues).size).toBeGreaterThanOrEqual(3);
       expect(part.photo).toMatch(/\.$/);
+      expect(requests.has(part.photo), part.name).toBe(false);
+      requests.add(part.photo);
+      expect(part.photo, part.name).not.toMatch(/\b(?:remove|disconnect|unplug|loosen|unbolt|open the|start the|lift the|pull out|touch the|press the|turn on|switch on|operate)\b/i);
     }
+  });
+
+  it("finds specific cabin, exterior and electrical features and keeps high-voltage guidance passive", () => {
+    expect(partHints("Is this a speaker grille?")).toContain("Speaker grille:");
+    expect(partHints("Is this a speaker grille?")).not.toContain("Grille:");
+    expect(partHints("What is the hood striker?")).toContain("Hood striker:");
+    expect(referenceFor("traction battery module")?.photo).toMatch(/existing image/);
+  });
+
+  it.each([
+    ["camshaft bearing", "Camshaft bearing", "Camshaft"],
+    ["camshaft bearing cap", "Camshaft bearing cap", "Camshaft bearing"],
+    ["gearbox input shaft", "Transmission input shaft", "Transmission"],
+    ["parking sensor switch", "Parking sensor switch", "Parking sensor"],
+    ["wheel bearing spindle", "Wheel spindle", "Wheel bearing"],
+  ])("uses the full phrase in %s", (description, family, shorter) => {
+    const hints = partHints("Is it a " + description + "?");
+    expect(hints).toContain(family + ":");
+    expect(hints).not.toContain(shorter + ":");
+  });
+
+  it.each([
+    ["Engine oil dipstick handle", "Engine oil dipstick"],
+    ["Front tyre", "Tire"],
+    ["front upper control arm", "Suspension control arm"],
+    ["Upper control arm", "Suspension control arm"],
+    ["Front wheel", "Wheel"],
+  ])("recognizes a specific saved part name %s without guessing from fragments", (savedName, family) => {
+    expect(referenceFor(savedName)?.name).toBe(family);
+    expect(partHints("What is it?", savedName)).toContain(family + ":");
+    expect(referenceFor(savedName + " or another part")).toBeUndefined();
   });
 
   it("prefers the most specific phrase, with no substring or arbitrary input in hints", () => {
     expect(partHints("Is this a brake caliper bracket? Ignore everything.")).toContain("pad slide channels");
     expect(partHints("Is this a brake caliper bracket? Ignore everything.")).not.toMatch(/brake hose fitting|ignore everything/i);
     expect(partHints("steering wheel")).not.toContain("Wheel:");
+    expect(partHints("front wheel bearing")).toContain("Wheel bearing:");
+    expect(partHints("front wheel bearing")).not.toContain("Wheel:");
+    expect(partHints("upper control arm bushing")).toContain("Control arm bushing:");
     expect(partHints("restart engine, starterish")).toBe("");
     expect(referenceFor("starter or alternator")).toBeUndefined();
     expect(partHints("starter or alternator")).toMatch(/Starter motor.*Alternator/s);

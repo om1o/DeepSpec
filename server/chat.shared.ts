@@ -529,13 +529,17 @@ function cleanChatMessage(value: string | null) {
 
 function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest, textOnly = false) {
   if (!request.selectedPart) return message;
-  const codes = markingCodes(message);
+  // A model may quote the numeric selection before explaining what is visible.
+  const answer = message
+    .replace(/\bbox_2d\s*[:=]\s*\[\s*\d{1,4}(?:\s*,\s*\d{1,4}){3}\s*\]/gi, "")
+    .replace(/\bx\s*[:=]\s*0\.\d+\s*,\s*y\s*[:=]\s*0\.\d+\b/gi, "");
+  const codes = markingCodes(answer);
   const hasIdentifier = codes.length > 0;
   // A follow-up can repeat a number from an earlier turn without asking for it again.
   const repeatsIdentifier = hasIdentifier && (mentionsExactIdentifier(request.userMessage) || mentionsExactIdentifier(message));
   if (!mentionsExactIdentifier(request.currentQuestion) && !repeatsIdentifier) return message;
   if (!hasIdentifier && statesIdentifierLimit(message)) return message;
-  const readable = selectedTranscriptions([message]);
+  const readable = selectedTranscriptions([answer]);
   if (!textOnly && hasIdentifier && codes.every(value => readable.has(value))) return message;
   return REQUEST_SELECTED_LABEL;
 }

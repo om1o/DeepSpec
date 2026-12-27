@@ -4,15 +4,29 @@ import { isVehicleFieldConfirmed } from "../src/lib/vehicleContext.js";
 import type { VehicleContext } from "../src/types/index.js";
 import { mechanicalParts } from "./mechanicalParts.js";
 import { vehicleParts } from "./vehicleParts.js";
+import { bodyParts } from "./bodyParts.js";
+import { cabinParts } from "./cabinParts.js";
+import { electricalParts } from "./electricalParts.js";
+import { powertrainDetails } from "./powertrainDetails.js";
+import { undercarriageDetails } from "./undercarriageDetails.js";
+import { vehicleDetails } from "./vehicleDetails.js";
 
 const words = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const guides = new Map<string, typeof mechanicalParts[number]>();
-for (const part of [...mechanicalParts, ...vehicleParts]) {
+const catalogs = [mechanicalParts, vehicleParts, bodyParts, cabinParts, electricalParts,
+  powertrainDetails, undercarriageDetails, vehicleDetails];
+for (const part of catalogs.flat()) {
   for (const name of [part.name, ...part.aliases]) guides.set(words(name), part);
 }
 
 export function referenceFor(name: string) {
-  return guides.get(words(name));
+  const key = words(name);
+  const exact = guides.get(key);
+  if (exact) return exact;
+  // Strip position only from complete, unambiguous wheel-area names. Adding
+  // "front wheel" as a phrase would swallow "wheel bearing" in a question.
+  const match = /^(?:(?:front|rear) )?(?:left |right )?(?:(?:upper|lower) )?(control arm|ball joint|tie rod end|wheel bearing|wheel|tire|tyre)$/.exec(key);
+  return match ? guides.get(match[1]) : undefined;
 }
 
 // Match complete phrases only. Never treat a user-suggested family as an observation.

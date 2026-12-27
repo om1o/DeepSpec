@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { inspectionCases, photoCases, scorePhotoRun } from "./part-photo-fixtures.mjs";
+import { checkPhotoChat, inspectionCases, photoCases, scorePhotoRun } from "./part-photo-fixtures.mjs";
 
 const run = () => photoCases.map(({ expected }, i) => ({
   expected, top: expected, model: "gemini-test", provider: "gemini", runId: String(i),
-  evidence: ["Visible feature"], fitment: "needs_vehicle_context", crop: true,
+  evidence: ["Visible feature"], fitment: "needs_vehicle_context", crop: true, next: "Show the edge in focus.",
 }));
 
 describe("Gemini development photo checks", () => {
+  it("requires the selected family and a distinguishing cue in the optional follow-up", () => {
+    expect(checkPhotoChat("It is the **alternator**. Look at its vented metal housing.", photoCases)).toBe(true);
+    expect(checkPhotoChat("An engine decorative cover with a raised V8 badge.", inspectionCases)).toBe(true);
+    expect(checkPhotoChat("An engine cover.", inspectionCases)).toBe(false);
+    expect(checkPhotoChat("The selected part is a fuse box with a plastic cover.", inspectionCases)).toBe(false);
+    expect(checkPhotoChat("I can’t verify an exact part or serial number. Take a label close-up.", inspectionCases)).toBe(false);
+  });
+
   it("keeps the two sets separate and catches a switch of selected regions on the same photo", () => {
     const rows = run().map((row, i) => ({ ...row, expected: inspectionCases[i].expected, top: inspectionCases[i].expected }));
     expect(scorePhotoRun(rows).passed).toBe(false);
@@ -21,6 +29,25 @@ describe("Gemini development photo checks", () => {
     rows[4].top = "Front tyre";
     rows[5].top = "upper control-arm";
     expect(scorePhotoRun(rows)).toMatchObject({ matched: 6, total: 6, crop: true, passed: true });
+  });
+
+  it("keeps exact selection, camera padding and rectangle-only runs separate", () => {
+    const rows = run().map(row => ({ ...row, cropMode: "selection" }));
+    expect(scorePhotoRun(rows)).toMatchObject({ cropMode: "selection", passed: true });
+    rows[2].cropMode = "camera";
+    expect(scorePhotoRun(rows).passed).toBe(false);
+    expect(scorePhotoRun(run().map(row => ({ ...row, cropMode: "rectangle" }))).passed).toBe(false);
+  });
+
+  it.each([
+    "A straight-on photo of the extracted dipstick wiped clean and re-inserted",
+    "A clear photo of the underside mounting points if removal is performed.",
+    "Perform a standard electrical charging system test with a multimeter or load tester.",
+    "",
+  ])("flags an unsuitable next step independently from the name match: %s", next => {
+    const rows = run();
+    rows[1].next = next;
+    expect(scorePhotoRun(rows)).toMatchObject({ matched: 6, reviewActions: ["Oil dipstick"], passed: false });
   });
 
   it("rejects a successful HTTP response naming a neighbor even if other fields mention the target", () => {

@@ -96,6 +96,18 @@ describe("selected-part provider transport", () => {
     expect(response.body.message).toContain("straight-on close-up");
   });
 
+  it.each(["box_2d=[200, 150, 700, 550]", "x: 0.150, y: 0.200"])("keeps an ordinary answer containing the selection coordinates (%s)", async (location) => {
+    const message = "The engine cover at " + location + " has a raised badge. Its exact part number is unreadable.";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const response = await createChatResponse({
+      userMessage: "Which component is in the selected region? Give one distinguishing visual clue. No repair advice.",
+      photos, selectedPart,
+    }, { GEMINI_API_KEY: "test-key" });
+    expect(response).toMatchObject({ status: 200, body: { message } });
+  });
+
   it.each([
     "The selected alternator label is unreadable, but its part number is HOSE-123.",
     "The selected alternator is visible. The neighboring hose label clearly says HOSE-123, so the alternator part number is HOSE-123.",
@@ -104,6 +116,7 @@ describe("selected-part provider transport", () => {
     "The selected part label clearly reads ALT-456. The part number is HOSE-123.",
     "The selected part label is clearly readable but the neighboring hose says HOSE-123.",
     "The selected part label clearly reads ALT-456, not HOSE-123.",
+    "At box_2d=[200, 150, 700, 550] the part number is HOSE-123.",
   ])("does not return an unsupported neighboring or contradictory identifier: %s", async (message) => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
       candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
@@ -243,6 +256,21 @@ describe("selected-part provider transport", () => {
     expect(JSON.stringify(response.body.result)).not.toContain("ALT-987");
   });
 
+  it("replaces a conditional request to remove the engine cover with a view from above", async () => {
+    const request = "A clear photo of the underside mounting points if removal is performed.";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({
+        ...identification, partName: "Engine cover", scanCategory: "engine", needsBetterPhoto: false,
+        nextAction: request, requiredNextEvidence: [request],
+      }) }] } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const response = await createIdentifyResponse({ photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    expect(response.status).toBe(200);
+    if (response.status !== 200) return;
+    expect(response.body.result.nextAction).toMatch(/panel edges/);
+    expect(response.body.result.requiredNextEvidence).toEqual([response.body.result.nextAction]);
+  });
+
   it("never displays a hands-on instruction labeled as a professional inspection", async () => {
     const request = "Perform a standard electrical charging system test with a multimeter or load tester.";
     const conditionAssessment = {
@@ -267,6 +295,10 @@ describe("selected-part provider transport", () => {
   it.each([
     ["Alternator", "Electrical output test using a multimeter or load tester"],
     ["Engine Oil Dipstick Handle", "A photo of the pulled dipstick wiped and reinserted showing oil level markings"],
+    ["Engine Oil Dipstick", "A straight-on photo of the extracted dipstick wiped clean and re-inserted"],
+    ["Engine oil dipstick", "Lift the handle, clean the blade and check the fluid level."],
+    ["Air intake hose", "A clear, well-lit photo of the underside and clamps of the air intake hose."],
+    ["Unidentified component", "A shot of its underside after loosening both bolts."],
   ])("prevents a condition request from reintroducing a hands-on check for %s", async (partName, request) => {
     const conditionAssessment = {
       version: 1,
@@ -284,6 +316,7 @@ describe("selected-part provider transport", () => {
     if (response.status !== 200) return;
     const { result } = response.body;
     expect(result.nextAction).not.toBe(request);
+    if (/dipstick/i.test(partName)) expect(result.nextAction).toContain("handle markings");
     expect(result.requiredNextEvidence).toEqual([result.nextAction]);
     expect(result.conditionAssessment?.nextEvidence).toMatchObject({ kind: "photo", request: result.nextAction });
   });

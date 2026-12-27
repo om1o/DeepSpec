@@ -4,18 +4,26 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { createServer } from "vite";
 import { buildEvalViteServerOptions } from "./eval-identify.mjs";
-import { inspectionCases, photoCases, scorePhotoRun } from "./part-photo-fixtures.mjs";
+import { checkPhotoChat, inspectionCases, photoCases, scorePhotoRun } from "./part-photo-fixtures.mjs";
 
 const { values: flags } = parseArgs({ options: {
   live: { type: "boolean" }, crop: { type: "boolean" }, "with-chat": { type: "boolean" }, replay: { type: "string" },
-  inspection: { type: "boolean" },
+  inspection: { type: "boolean" }, selection: { type: "boolean" },
 } });
-const { live = false, crop = false, replay } = flags;
+const { live = false, replay } = flags;
+if (flags.crop && flags.selection) throw new Error("Choose either --crop (camera padding) or --selection (exact).");
+const cropMode = flags.selection ? "selection" : flags.crop ? "camera" : "rectangle";
+const crop = cropMode !== "rectangle";
 const cases = flags.inspection ? inspectionCases : photoCases;
 const rows = [];
+const replies = [];
 
 function report() {
   const summary = scorePhotoRun(rows, cases);
+  if (flags["with-chat"] || replies.length) {
+    summary.chatPassed = replies.length === 1 && checkPhotoChat(replies[0], cases);
+    summary.passed &&= summary.chatPassed;
+  }
   console.log(JSON.stringify({ development: summary }));
   if (!summary.passed) process.exitCode = 1;
 }
@@ -26,9 +34,8 @@ if (replay !== undefined) {
     if (!line.startsWith("{")) continue;
     const row = JSON.parse(line);
     if (row.development) continue;
-    if (row.chat !== undefined) {
-      if (row.error || typeof row.chat !== "string" || !row.chat.trim()) process.exitCode = 1;
-    } else rows.push(row);
+    if (row.chat !== undefined) replies.push(row.chat);
+    else rows.push(row);
   }
   report();
   process.exit(process.exitCode ?? 0);
@@ -60,10 +67,10 @@ try {
       selectedPart: { photoId: "original", rectangle: { x, y, width, height } },
     };
     if (crop) {
-      const imageBase64 = await page.evaluate(async ({ url, image, target }) => {
+      const imageBase64 = await page.evaluate(async ({ url, image, target, mode }) => {
         const { createFocusedScanCrop } = await import(url);
-        return createFocusedScanCrop(image, target);
-      }, { url: cropModule, image: body.photos[0].imageBase64, target: body.selectedPart.rectangle });
+        return createFocusedScanCrop(image, target, mode);
+      }, { url: cropModule, image: body.photos[0].imageBase64, target: body.selectedPart.rectangle, mode: cropMode });
       if (!imageBase64) throw new Error("No usable scanner crop for " + file);
       body.photos.push({ id: "detail", label: "close_up", imageBase64 });
       body.selectedPart.cropPhotoId = "detail";
@@ -72,13 +79,13 @@ try {
     if (!live) continue;
     const response = await createIdentifyResponse(body, env);
     if (response.status !== 200) {
-      const failed = { expected, crop, status: response.status, error: response.body.error.code };
+      const failed = { expected, crop, cropMode, status: response.status, error: response.body.error.code };
       rows.push(failed);
       console.log(JSON.stringify(failed));
       break;
     }
     const { result, modelRun } = response.body;
-    const row = { expected, crop, model: modelRun.model, provider: modelRun.provider,
+    const row = { expected, crop, cropMode, model: modelRun.model, provider: modelRun.provider,
       top: result.primaryPart?.partName ?? result.partName, name: result.partName,
       confidence: result.confidence, fitment: result.fitmentConfidence, evidence: result.evidence.slice(0, 2),
       next: result.nextAction, runId: modelRun.runId, latencyMs: modelRun.latencyMs, fallbackReason: modelRun.fallbackReason };
@@ -95,7 +102,8 @@ try {
         process.exitCode = 1;
         break;
       }
-      console.log(JSON.stringify({ chat: chat.body.message.slice(0, 500) }));
+      replies.push(chat.body.message.slice(0, 500));
+      console.log(JSON.stringify({ chat: replies[0] }));
     }
   }
   if (live) report();
