@@ -3,6 +3,7 @@ import type { PhotoRelationship, PhotoReview, SelectedPartReference, SourceLink,
 import { formatVehicleContext, providerVehicleContext } from "../src/lib/vehicleContext.js";
 import { partHints, vehicleOptions } from "./partReference.js";
 import { MARKING_QUESTION } from "../src/lib/markingQuestion.js";
+import { geminiRetryAt, retryWaitMs } from "./geminiBusy.js";
 import { MARKING_LINES_SCHEMA, asksForMarking, claimsReading, formatMarkingAnswer, markingCodes, markingReaderAnswer, selectedTranscriptions } from "./selectedMarking.js";
 import { SAFETY_CHAT_ACTION, SAFETY_FITMENT_ACTION, UNVERIFIED_FITMENT_BOUNDARY } from "../src/lib/safetyGuidance.js";
 import { INDEPENDENT_PHOTO_COMPARISON_MESSAGE, normalizePhotoReview, photoReviewForRelationship } from "../src/lib/photoReview.js";
@@ -90,7 +91,19 @@ export async function createChatResponse(body: unknown, env: Record<string, stri
       logChatAttempt(model, startedAt, timeoutError, false);
       return timeoutError;
     }
-    const attempt = await fetchGeminiChat(model, parsed, apiKey, timeoutMs);
+    let attempt = await fetchGeminiChat(model, parsed, apiKey, timeoutMs);
+    if (parsed.selectedPart && !parsed.research && models.length === 1
+      && "response" in attempt && attempt.response.status === 503) {
+      const wait = retryWaitMs(geminiRetryAt(attempt.response), deadline);
+      if (wait !== null) {
+        await new Promise(resolve => setTimeout(resolve, wait));
+        const remaining = deadline - Date.now();
+        if (remaining >= 5000) {
+          logChatAttempt(model, startedAt, errorResponse(502, "provider_error", "Temporarily unavailable."), true, 503);
+          attempt = await fetchGeminiChat(model, parsed, apiKey, Math.min(20_000, remaining));
+        }
+      }
+    }
 
     if ("failure" in attempt) {
       const networkError = attempt.failure === "timeout"

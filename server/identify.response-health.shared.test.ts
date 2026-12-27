@@ -25,6 +25,22 @@ describe("identification provider response health", () => {
   });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+  it.each([3, 60])("respects the 503 delay of %i seconds before compact rescue on a selection", async seconds => {
+    vi.useFakeTimers();
+    const first = new Response(null, { status: 503, headers: { "Retry-After": String(seconds) } });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(first).mockResolvedValueOnce(answer());
+    const pending = createIdentifyResponse({ photos: photos.slice(0, 2), selectedPart: {
+      photoId: "photo-1", cropPhotoId: "photo-2", rectangle: { x: .1, y: .1, width: .5, height: .5 },
+    } }, env);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    const reply = await pending;
+    expect(fetchSpy).toHaveBeenCalledTimes(seconds === 3 ? 2 : 1);
+    if (seconds === 3) expect(reply).toMatchObject({ status: 200, body: { modelRun: { fallbackReason: "compact_rescue" } } });
+    else expect(reply).toMatchObject({ status: 503, body: { error: { code: "provider_error" } } });
+  });
+
   it.each([["Groq", groq], ["HF", hf]] as const)("rejects a truncated %s inspection even with parseable fields", async (_label, provider) => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(json({
       choices: [{ finish_reason: "length", message: { content: JSON.stringify(result) } }],

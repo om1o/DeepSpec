@@ -3,6 +3,14 @@ import { createChatResponse } from "./chat.shared";
 const env = { GEMINI_API_KEY: "test-only-key" };
 const groq = { GROQ_API_KEY: "test-only-key", NODE_ENV: "production" };
 const question = { userMessage: "What can these photos establish?" };
+const markingQuestion = {
+  userMessage: "Read the selected marking.",
+  photos: [
+    { id: "original", label: "overview", imageBase64: "data:image/png;base64,aGVsbG8=" },
+    { id: "crop", label: "close_up", imageBase64: "data:image/png;base64,Y3JvcA==" },
+  ],
+  selectedPart: { photoId: "original", cropPhotoId: "crop", rectangle: { x: .1, y: .1, width: .4, height: .3 } },
+};
 const completeAnswer = "The photo shows surface corrosion; its depth is unknown.";
 const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "Content-Type": "application/json" },
@@ -16,6 +24,56 @@ describe("chat provider response health", () => {
     vi.restoreAllMocks();
     vi.spyOn(console, "info").mockImplementation(() => undefined);
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("waits after a busy response and repeats only the same selected detail", async () => {
+    vi.useFakeTimers();
+    const first = new Response(null, { status: 503, headers: { "Retry-After": "3" } });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(jsonResponse({ candidates: [candidate("STOP", '["30A"]')] }));
+    const reply = createChatResponse(markingQuestion, env);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(reply).resolves.toMatchObject({ status: 200, body: { message: expect.stringContaining("30A") } });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const [firstBody, retryBody] = fetchSpy.mock.calls.map(([, init]) => String(init?.body));
+    expect(retryBody).toBe(firstBody);
+    expect(retryBody).toContain("Y3JvcA==");
+    expect(retryBody).not.toContain("aGVsbG8=");
+  });
+
+  it("makes at most one delayed attempt on a selected 503 without configured fallbacks", async () => {
+    vi.useFakeTimers();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse({}, 503));
+    const pending = createChatResponse(markingQuestion, env);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(pending).resolves.toMatchObject({ status: 502, body: { error: { code: "provider_error" } } });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([400, 401, 403, 429, 500, 502])("never repeats a selected request on HTTP %s without a fallback", async status => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({}, status));
+    await createChatResponse(markingQuestion, env);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["research", "late", "backoff", "alternate"])("adds no 503 request for %s", async mode => {
+    vi.useFakeTimers();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      if (mode === "late") vi.setSystemTime(Date.now() + 19_500);
+      const headers = new Headers();
+      if (mode === "backoff") headers.set("Retry-After", new Date(Date.now() + 60_000).toUTCString());
+      return new Response(null, { status: 503, headers });
+    });
+    const reply = createChatResponse({ ...markingQuestion, research: mode === "research" },
+      mode === "alternate" ? { ...env, GEMINI_CHAT_FALLBACK_MODELS: "second" } : env);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(reply).resolves.toMatchObject({ status: 502 });
+    expect(fetchSpy).toHaveBeenCalledTimes(mode === "alternate" ? 2 : 1);
   });
 
   it.each(["MAX_TOKENS", "CONTINUATION", "OTHER", "MALFORMED_RESPONSE", undefined])("rejects unfinished output (%s), including its sources", async (finishReason) => {

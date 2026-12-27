@@ -160,6 +160,10 @@ The first structured run passed six of six. In a local browser run with Gemini p
 
 After tightening the ownership instruction, five of six CLI cases matched and the handle request received HTTP 503. A separate browser repeat correctly declined to read text on that handle and read the glass code. The repeated fuse scan requested professional guidance, so it offered no reading. The first scan had allowed a reading. This variability is a limitation of the initial assessment.
 
+Selected photos now get a short, bounded pause on [Gemini HTTP 503](https://ai.google.dev/gemini-api/docs/troubleshooting). Identification waits before its existing compact retry. Selected chat without another configured model can repeat once outside research mode. The wait respects [Retry-After](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3), skips a delay over five seconds and leaves the original deadline in place. This adds no retry for quota, billing or authentication errors.
+
+The next six live marking requests all succeeded on their first attempts, including the handle abstention. Automated tests simulate the busy response, verify the same selected pixels on retry and check the request limits. This live repeat did not exercise a 503.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

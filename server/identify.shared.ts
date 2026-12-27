@@ -1,5 +1,6 @@
 import { MAX_SCENE_COMPONENTS, normalizePartRectangle } from "../src/lib/selectedPart.js";
 import { partHints, referenceFor, vehicleOptions } from "./partReference.js";
+import { geminiRetryAt, retryWaitMs } from "./geminiBusy.js";
 import { asksForMarking, claimsReading, markingCodes, mentionsExactIdentifier, selectedTranscriptions, withoutMarkingCodes } from "./selectedMarking.js";
 import { SCENE_COMPONENT_PROMPT, CONDITION_ASSESSMENT_PROMPT, PHOTO_REVIEW_PROMPT, IDENTIFY_PROMPT, IDENTIFY_PROMPT_VERSION, IDENTIFY_PIPELINE_VERSION } from "../src/services/systemPrompts.js";
 import { normalizeConditionAssessment } from "../src/lib/conditionAssessment.js";
@@ -150,7 +151,9 @@ async function identifyResponse(body: unknown, env: Record<string, string | unde
     return parsed.error;
   }
 
-  const chainSignal = AbortSignal.timeout(getIdentifyTotalTimeoutMs(env));
+  const timeoutMs = getIdentifyTotalTimeoutMs(env);
+  const deadline = Date.now() + timeoutMs;
+  const chainSignal = AbortSignal.timeout(timeoutMs);
   // Whole-photo OCR has no object location. Do not attach a neighboring label to a selected part.
   const ocr = !parsed.selectedPart && shouldRunOcr(parsed) ? await runOcrFallback(parsed, env, chainSignal) : null;
   if (chainSignal.aborted) return identifyTimeoutResponse();
@@ -238,6 +241,13 @@ async function identifyResponse(body: unknown, env: Record<string, string | unde
   recordRouteFailure(geminiResult.lastFailure);
 
   if (!rateLimited && !isTerminalGeminiFailure(geminiResult.response) && !hasGroqFallback && !hasHfFallback && !hasOllamaFallback) {
+    if (geminiResult.retryAt !== undefined) {
+      const wait = retryWaitMs(geminiResult.retryAt, deadline);
+      if (wait === null) return geminiResult.response;
+      await delay(wait, chainSignal);
+      if (chainSignal.aborted) return identifyTimeoutResponse();
+      if (deadline - Date.now() < 5000) return geminiResult.response;
+    }
     const rescueResponse = await createGeminiRescueIdentifyResponse(
       models[0] ?? DEFAULT_MODEL,
       parsed,
@@ -314,6 +324,7 @@ type GeminiIdentifyAttempt = {
   model: string;
   response: IdentifyResponse;
   rateLimited: boolean;
+  retryAt?: number;
 };
 
 async function createGeminiIdentifyResponse({
@@ -330,6 +341,7 @@ async function createGeminiIdentifyResponse({
   lastFailure: IdentifyResponse;
   rateLimited: boolean;
   response: IdentifyResponse;
+  retryAt?: number;
 }> {
   const controllers = new Map<string, AbortController>();
   const attempts: GeminiIdentifyAttempt[] = [];
@@ -396,6 +408,7 @@ async function createGeminiIdentifyResponse({
     lastFailure,
     rateLimited: attempts.some((attempt) => attempt.rateLimited),
     response: lastFailure,
+    retryAt: attempts.find(attempt => attempt.model === models[0])?.retryAt,
   };
 }
 
@@ -439,7 +452,8 @@ async function createGeminiIdentifyAttempt(
   if (!response.ok) {
     const providerError = errorResponse(response.status, "provider_error", getProviderErrorMessage());
     logIdentifyAttempt("gemini", model, startedAt, providerError, fallbackAvailable);
-    return { model, response: providerError, rateLimited: false };
+    return { model, response: providerError, rateLimited: false,
+      retryAt: parsed.selectedPart && response.status === 503 ? geminiRetryAt(response) : undefined };
   }
 
   const completionError = getGeminiCompletionError(responseBody);
