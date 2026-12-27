@@ -798,11 +798,11 @@ export default function Scanner() {
       // Keep every selected component even if segmentation is unavailable or times out.
       // A crop is retained as a crop, with the original photo and selection coordinates.
       let isolatedObjects: IsolatedObject[] | undefined;
-      const inputs = sceneSelectionInputs(result, focusBox);
+      // Keep a camera cutout aligned to its mask. An upload keeps the exact area drawn by the user.
+      const sceneTarget = selectedPart && focusMode === "mask" && focusBox ? { ...selectedPart, rectangle: focusBox } : selectedPart;
+      const inputs = sceneSelectionInputs(result, focusBox, sceneTarget);
       if (selectedUpload && focusBox && inputs.length) {
-        isolatedObjects = createSceneCropFallbacks(inputs.map(input => input.primary
-          ? { ...input, name: getSimpleResultSummary(result).title, box: focusBox }
-          : input));
+        isolatedObjects = createSceneCropFallbacks(inputs);
       } else if (inputs.length) {
           setAnalysisStep("Mapping the scene");
           const fallback = createSceneCropFallbacks(inputs);

@@ -97,6 +97,8 @@ After a change, **Scan updated area** brings the exact new crop into view. The f
 
 The new action passed 515 tests in ten local suites. With simulated responses, Playwright checked focus after a change, reload, crop replacement, separate results and reopening without a third request in Chromium at 320, 390 and 430 pixels and WebKit at 390 pixels. Each check had zero page errors.
 
+When a scene map picks a different primary component, the selected upload keeps the driver's rectangle, the answer's name and its category. A separately located suggestion remains selectable. If no cutouts were saved, reopening rebuilds the same primary from the selection. Corrections start at that box and cannot write through a reconstructed neighbor's index. A camera mask still uses its own geometry.
+
 ### Change the target and read markings
 
 The [eight additional public-domain and CC0 images](../server/fixtures/parts/contrast/README.md) test 12 component selections and six marking questions. The app prepared the JPEGs and exact crops. Source, intermediate and stored image hashes stay out of the paired benchmark. Run each check separately from the repository root.

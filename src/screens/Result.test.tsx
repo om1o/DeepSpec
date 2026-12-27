@@ -364,6 +364,38 @@ describe("Result", () => {
     expect(screen.getAllByText("Surface rust is visible on the wheel hub.")).toHaveLength(1);
   });
 
+  it("starts a correction at the stored selection when there is no separate focus box or scene map", async () => {
+    const rectangle = { x: .17, y: .23, width: .24, height: .3 };
+    const local = makeLookup({ selectedPart: { photoId: "photo-1", rectangle }, focusBox: undefined, focusMode: undefined });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    renderResult(null, "/result/" + local.id);
+    await userEvent.click(await screen.findByRole("button", { name: "Correct area" }));
+    expect(screen.getByRole("slider", { name: "Selection x" })).toHaveValue("17");
+    expect(screen.getByRole("slider", { name: "Selection y" })).toHaveValue("23");
+  });
+
+  it("rebuilds the selected primary from the original box and permits a correction after reopening without cutouts", async () => {
+    const rectangle = { x: 0.15, y: 0.23, width: 0.24, height: 0.3 };
+    const local = makeLookup({
+      selectedPart: { photoId: "photo-1", rectangle },
+      result: { ...successfulScan.result!, sceneObjects: [
+        { name: "Pulley", category: "engine", primary: true, regionLabel: "right", rectangle: { ...rectangle, x: .7 } },
+      ] },
+    });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    renderResult(null, "/result/" + local.id);
+    await userEvent.click(await screen.findByRole("button", { name: "Select Pulley" }));
+    expect(screen.queryByRole("button", { name: "Correct area" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Select Alternator" }));
+    await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
+    const x = screen.getByRole("slider", { name: "Selection x" });
+    expect(x).toHaveValue("15");
+    fireEvent.change(x, { target: { value: "21" } });
+    await userEvent.click(screen.getByRole("button", { name: "Apply area" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Scan updated area" })).toHaveFocus());
+    expect(getLookup(local.id)?.selectedPart?.rectangle.x).toBeCloseTo(.21);
+  });
+
   it("keeps the selected upload next step on reopen for a resolved non-safety item", () => {
     const local = makeLookup({
       provenance: { ...successfulScan.provenance!, captureMode: "upload" },

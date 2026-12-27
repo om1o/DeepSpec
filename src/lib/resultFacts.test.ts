@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { deriveIssue, getAnswerBody, getEvidenceFacts, getSceneChips, getSecondarySceneObjects, isRelevantSceneObject, regionLabelToBox } from "./resultFacts";
 import { getSimpleResultSummary } from "./simpleResultSummary";
+import { sceneSelectionInputs } from "./sceneSelectionInputs";
 import type { SceneObject } from "../types";
 import type { IdentificationResult } from "../types";
 
@@ -25,6 +26,40 @@ function makeResult(overrides: Partial<IdentificationResult> = {}): Identificati
 }
 
 describe("resultFacts", () => {
+  const picked = { x: 0.08, y: 0.1, width: 0.2, height: 0.22 };
+  const adjacent = { ...picked, x: 0.65 };
+  const overview: SceneObject = { name: "Air box", category: "engine", primary: true, regionLabel: "right", rectangle: adjacent };
+
+  it("anchors a selected result to the user's box even if the overview chose another component", () => {
+    const result = makeResult({ sceneObjects: [
+      overview,
+      { name: "Alternator", category: "engine", primary: false, regionLabel: "left", rectangle: picked },
+    ] });
+    const inputs = sceneSelectionInputs(result, undefined, { photoId: "original", rectangle: picked });
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0]).toMatchObject({ name: "Alternator", category: "electrical", box: picked, primary: true });
+    expect(inputs[1]).toMatchObject({ name: "Air box", box: adjacent, primary: false });
+    expect(overview.primary).toBe(true);
+  });
+
+  it("keeps an unselected overview and distinct same-named objects intact", () => {
+    const result = makeResult({ sceneObjects: [overview] });
+    expect(sceneSelectionInputs(result, { ...picked, confidence: .6 })[0]).toMatchObject({ name: "Air box", box: adjacent });
+    const other = makeResult({ partName: "Air box", sceneObjects: [overview] });
+    expect(sceneSelectionInputs(other, undefined, { photoId: "original", rectangle: picked })).toHaveLength(2);
+  });
+
+  it("does not turn an unlocated primary or the same component into another selectable area", () => {
+    const result = makeResult({ sceneObjects: [
+      { ...overview, rectangle: undefined },
+      { ...overview, primary: false, name: "ALTERNATOR", rectangle: { ...picked, x: .09 } },
+      { ...overview, primary: false, name: "Generator", rectangle: picked },
+      { ...overview, primary: false, name: "Person" },
+    ] });
+    expect(sceneSelectionInputs(result, undefined, { photoId: "original", rectangle: picked }).map(o => o.name))
+      .toEqual(["Alternator"]);
+  });
+
   it.each(["Unknown", "Unknown   component", "Not\nidentified"])("keeps an unresolved identity's visible evidence instead of restoring a successful-match description: %j", (partName) => {
     const result = makeResult({ partName, whatItDoes: "Deep Spec matched the visible item.", visibleObservations: ["Surface rust is visible on the bracket."] });
     const body = getAnswerBody(result, getSimpleResultSummary(result));

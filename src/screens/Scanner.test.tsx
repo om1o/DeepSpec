@@ -1687,7 +1687,8 @@ describe("Scanner", () => {
         expect(saved.photos).toEqual([original]);
         expect(identifyCapturedFrame).not.toHaveBeenCalled();
       } else {
-        expect(saved.isolatedObjects?.find(o => o.primary)).toMatchObject({ name: "Alternator", focusMode: "crop", focusBox: rectangle });
+        expect(saved.isolatedObjects?.find(o => o.primary)).toMatchObject({ name: "Alternator", category: "electrical", focusMode: "crop", focusBox: rectangle });
+        expect(saved.isolatedObjects?.find(o => o.name === "Pulley")).toMatchObject({ primary: false, category: "engine" });
         expect(saved.isolatedObjects?.some(o => o.name === "Hose")).toBe(true);
         expect(JSON.stringify(saved).split("data:image/jpeg;base64,target-crop")).toHaveLength(2);
       }

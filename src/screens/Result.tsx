@@ -96,10 +96,11 @@ function ResultView({ id }: { id: string | undefined }) {
   const selectedPhoto = scanState?.photos?.find((photo) => photo.id === activePhotoId);
   const displayFrame = selectedPhoto ?? frame;
   const isOverviewPhoto = !selectedPhoto || selectedPhoto.id === scanState?.photos?.[0]?.id;
+  const focusBox = scanState?.focusBox ?? (scanState?.selectedPart ? { ...scanState.selectedPart.rectangle, confidence: 0 } : undefined);
   const updatedArea = editedTarget(scanState);
   const storedObjects = scanState?.isolatedObjects;
   const savedObjects = storedObjects?.length ? storedObjects
-    : scanState?.result ? createSceneCropFallbacks(sceneSelectionInputs(scanState.result, scanState.focusBox)) : [];
+    : scanState?.result ? createSceneCropFallbacks(sceneSelectionInputs(scanState.result, focusBox, scanState.selectedPart)) : [];
   const sceneObjects = updatedArea ? savedObjects.map(object => object.primary ? updatedArea : object) : savedObjects;
   const focusedObject = isOverviewPhoto && focusedObjectIndex !== null ? orderSceneObjects(sceneObjects)[focusedObjectIndex] : undefined;
   const capturedAt = frame?.capturedAt ? new Date(frame.capturedAt).toLocaleString() : null;
@@ -391,8 +392,10 @@ function ResultView({ id }: { id: string | undefined }) {
         return;
       }
       const current = local ?? target;
-      const corrected = correctScanSelection(scanState, box, objectIndex);
-      const saved = local ? updateLookupVisualSelection(local.id, box, objectIndex, scanState)
+      // A reconstructed primary has no stored object index. Edit only the scan's selection.
+      const index = !storedObjects?.length && focusedObject?.primary ? null : objectIndex;
+      const corrected = correctScanSelection(scanState, box, index);
+      const saved = local ? updateLookupVisualSelection(local.id, box, index, scanState)
         : current ? saveExistingLookup({ ...current, ...corrected }) : createLookup(corrected);
       if (!saved.ok) { setSelectionStatus(`Selection was not saved. ${saved.message}`); return; }
       if (!saved.value) { setSelectionStatus("Selection was not saved. This saved scan was not found."); return; }
@@ -429,13 +432,13 @@ function ResultView({ id }: { id: string | undefined }) {
                 initialView={evidenceViewRequest ? "original" : undefined}
                 frameBase64={displayFrame.imageBase64}
                 isolatedImageBase64={isOverviewPhoto ? scanState?.isolatedImageBase64 : undefined}
-                focusBox={isOverviewPhoto ? scanState?.focusBox : undefined}
-                focusMode={isOverviewPhoto ? (scanState?.focusMode ?? "full_frame") : "full_frame"}
+                focusBox={isOverviewPhoto ? focusBox : undefined}
+                focusMode={isOverviewPhoto ? (scanState?.focusMode ?? (focusBox ? "crop" : "full_frame")) : "full_frame"}
                 label={(isOverviewPhoto ? updatedArea?.name : undefined) ?? simpleSummary?.title ?? "Captured frame"}
                 issue={!updatedArea && isOverviewPhoto && scanState?.result ? deriveIssue(scanState.result) : null}
                 sceneChips={!updatedArea && isOverviewPhoto && scanState?.result ? getSceneChips(scanState.result) : undefined}
                 objects={isOverviewPhoto ? sceneObjects : undefined}
-                onCorrectFocus={isOverviewPhoto && !hasPendingRetryResult && (storedObjects?.length || !sceneObjects.length) ? handleCorrectFocus : undefined}
+                onCorrectFocus={isOverviewPhoto && !hasPendingRetryResult && (storedObjects?.length || !sceneObjects.length || focusedObject?.primary) ? handleCorrectFocus : undefined}
                 focusedObjectIndex={focusedObjectIndex}
                 onFocusObject={setFocusedObjectIndex}
                 variant="result"
