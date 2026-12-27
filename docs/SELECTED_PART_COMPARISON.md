@@ -22,8 +22,8 @@ nonempty reference field is only a format check, not proof of human review.
    acceptable synonyms and any verified exact IDs **before** running either product.
 2. Treat each physical part as one case. Its extra angles and retakes belong to the
    same case. The scorer rejects repeated original-photo hashes across cases and
-   the recorded hash of the development engine photo. Check cropped or re-encoded
-   images and alternate views against the development inventory during intake.
+   the hashes of the development engine photo and all [part fixtures](../server/fixtures/parts/README.md).
+   Check cropped or re-encoded images and alternate views against the development inventory during intake.
 3. Give both products the same original image, marked target, vehicle context and
    question. Record the actual product/model used. DeepSpec's internal crop and
    guidance remain part of its product workflow. Do not substitute an OpenAI API

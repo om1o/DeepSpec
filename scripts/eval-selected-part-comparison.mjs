@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { developmentPhotoHashes } from "./part-photo-fixtures.mjs";
 
 // The public engine-scan-test.jpg fixture has already been used in development.
 const DEVELOPMENT_ENGINE_SHA256 = "799c53e3793796f5854da01e5144a7408d8864fc3ebbd61c33f043c8f78c42df";
@@ -70,6 +71,7 @@ function validateComparison(input) {
     if (typeof item.photoSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(item.photoSha256)) throw new Error(`${field}.photoSha256 must be a SHA-256 hash`);
     const hash = item.photoSha256.toLowerCase();
     if (hash === DEVELOPMENT_ENGINE_SHA256) throw new Error(`${field}.photoSha256 matches the development engine photo`);
+    if (developmentPhotoHashes.has(hash)) throw new Error(`${field}.photoSha256 matches a development photo`);
     if (photoHashes.has(hash)) throw new Error(`${field}.photoSha256 is repeated`);
     photoHashes.add(hash);
     requireText(item.selectedTarget, `${field}.selectedTarget`);

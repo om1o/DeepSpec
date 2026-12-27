@@ -1,23 +1,40 @@
 // Development smoke checks only. Expected labels never enter a request.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 import { createServer } from "vite";
 import { buildEvalViteServerOptions } from "./eval-identify.mjs";
+import { inspectionCases, photoCases, scorePhotoRun } from "./part-photo-fixtures.mjs";
 
-const engine = ["exterior/Camry_3SFE.JPG", "8908893d5a21ac420da137057f98c248fe81bbf803486a432930ed2b16e8d288"];
-const exterior = ["exterior/Ford_Mustang_.jpg", "38992b6c3abb2a93d5ab83a2b1842af27dcc2a3a1585d3bb05ba7ea97059d68b"];
-const suspension = ["Suspension.jpg", "90d9977ecbda7105032e160b351a63de63bcfc0f8d6042e29ca868952b4a341b"];
-const cases = [
-  [engine, [0.215, 0.225, 0.17, 0.205], "Alternator"],
-  [engine, [0.273, 0.555, 0.065, 0.078], "Oil dipstick"],
-  [exterior, [0.03, 0.49, 0.16, 0.145], "Grille"],
-  [exterior, [0.292, 0.565, 0.147, 0.35], "Wheel and tire assembly"],
-  [suspension, [0.76, 0.16, 0.24, 0.65], "Tire"],
-  [suspension, [0, 0.25, 0.47, 0.30], "Suspension control arm"],
-];
+const { values: flags } = parseArgs({ options: {
+  live: { type: "boolean" }, crop: { type: "boolean" }, "with-chat": { type: "boolean" }, replay: { type: "string" },
+  inspection: { type: "boolean" },
+} });
+const { live = false, crop = false, replay } = flags;
+const cases = flags.inspection ? inspectionCases : photoCases;
+const rows = [];
 
-const live = process.argv.includes("--live");
-const crop = process.argv.includes("--crop");
+function report() {
+  const summary = scorePhotoRun(rows, cases);
+  console.log(JSON.stringify({ development: summary }));
+  if (!summary.passed) process.exitCode = 1;
+}
+
+if (replay !== undefined) {
+  if (live || crop || flags["with-chat"]) throw new Error("Replay reads one saved log offline. Omit live, crop and chat flags.");
+  for (const line of readFileSync(replay, "utf8").split(/\r?\n/)) {
+    if (!line.startsWith("{")) continue;
+    const row = JSON.parse(line);
+    if (row.development) continue;
+    if (row.chat !== undefined) {
+      if (row.error || typeof row.chat !== "string" || !row.chat.trim()) process.exitCode = 1;
+    } else rows.push(row);
+  }
+  report();
+  process.exit(process.exitCode ?? 0);
+}
+
+if (flags["with-chat"] && !live) throw new Error("--with-chat requires --live.");
 const env = live ? { GEMINI_API_KEY: process.env.GEMINI_API_KEY, DEEPSPEC_ENABLE_CHAT: "true" } : {};
 if (live && !env.GEMINI_API_KEY) throw new Error("Set GEMINI_API_KEY for this process.");
 const server = await createServer(buildEvalViteServerOptions());
@@ -35,7 +52,7 @@ try {
     page = await browser.newPage();
   }
   const { createIdentifyResponse, validateIdentifyRequest } = await server.ssrLoadModule("/server/identify.shared.ts");
-  for (const [[file, hash], [x, y, width, height], expected] of cases) {
+  for (const { photo: [file, hash], box: [x, y, width, height], expected } of cases) {
     const photo = readFileSync("server/fixtures/parts/" + file);
     if (createHash("sha256").update(photo).digest("hex") !== hash) throw new Error("Fixture hash mismatch");
     const body = {
@@ -55,30 +72,34 @@ try {
     if (!live) continue;
     const response = await createIdentifyResponse(body, env);
     if (response.status !== 200) {
-      console.error(JSON.stringify({ expected, status: response.status, error: response.body.error.code }));
-      process.exitCode = 1;
+      const failed = { expected, crop, status: response.status, error: response.body.error.code };
+      rows.push(failed);
+      console.log(JSON.stringify(failed));
       break;
     }
     const { result, modelRun } = response.body;
-    console.log(JSON.stringify({ expected, crop, model: modelRun.model, provider: modelRun.provider,
+    const row = { expected, crop, model: modelRun.model, provider: modelRun.provider,
       top: result.primaryPart?.partName ?? result.partName, name: result.partName,
       confidence: result.confidence, fitment: result.fitmentConfidence, evidence: result.evidence.slice(0, 2),
-      next: result.nextAction, runId: modelRun.runId, latencyMs: modelRun.latencyMs, fallbackReason: modelRun.fallbackReason }));
-    if (process.argv.includes("--with-chat") && expected === "Alternator") {
+      next: result.nextAction, runId: modelRun.runId, latencyMs: modelRun.latencyMs, fallbackReason: modelRun.fallbackReason };
+    rows.push(row);
+    console.log(JSON.stringify(row));
+    if (flags["with-chat"] && rows.length === 1) {
       const { createChatResponse } = await server.ssrLoadModule("/server/chat.shared.ts");
       const chat = await createChatResponse({
         ...body,
         userMessage: "Which component is in the selected region? Give one distinguishing visual clue. No repair advice.",
       }, env);
       if (chat.status !== 200) {
-        console.error(JSON.stringify({ chat: chat.status, error: chat.body.error.code }));
+        console.log(JSON.stringify({ chat: chat.status, error: chat.body.error.code }));
         process.exitCode = 1;
         break;
       }
       console.log(JSON.stringify({ chat: chat.body.message.slice(0, 500) }));
     }
   }
-  if (!live) console.log(cases.length + " fixture requests validated offline. No model called.");
+  if (live) report();
+  else console.log(cases.length + " fixture requests validated offline. No model called.");
 } finally {
   await browser?.close();
   await server.close();

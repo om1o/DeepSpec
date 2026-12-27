@@ -18,7 +18,9 @@ Run `node scripts/check-gemini-photos.mjs --crop` from the repository root to ch
 
 Only for authorized live tests with a process-scoped `GEMINI_API_KEY`, add `--live`. This sends six selections from three public-domain photos to Gemini through the server identification module. Provider retries can cause additional requests. Add `--with-chat` for one follow-up on the engine photo. The script never supplies the expected name, file path or vehicle metadata to the model. See [vehicle credits and regions](../server/fixtures/parts/exterior/README.md) and [suspension credits](../server/fixtures/parts/README.md).
 
-Review the displayed primary part and the visible evidence. Exit status checks request success only. The development examples are not blind evaluation data. These checks exclude the hosted sign-in, scan-credit and storage paths.
+Use `--inspection` to select a separate set of six targets across three additional [public-domain photos](../server/fixtures/parts/inspection/README.md). The two sets run separately to bound live requests. Chat targets the first selection of the requested set.
+
+Live checks now return a failing exit code for a missing, repeated or failed case, a wrong primary label, missing evidence or a positive fitment claim on these unverified vehicles. The [accepted names](../scripts/part-photo-fixtures.mjs) apply only to development checks. Alternatives in evidence and compound guesses receive no credit. Run `node scripts/check-gemini-photos.mjs --replay artifacts/pilot/parts/live-crop.log` to rescore one saved log locally. Use `--inspection` for inspection logs. Replay never calls the model. Manually review the evidence, next actions and any chat reply. A label match cannot establish visual reasoning, safety or accuracy on unseen cases. These checks exclude hosted sign-in, scan credits and storage.
 
 ### Live Gemini development run, December 26, 2026
 
@@ -40,6 +42,10 @@ The cropped run exposed two hands-on requests in the condition guidance. The pos
 The repeat on `bf7e6ad5` again matched six component families and answered the alternator follow-up. It still returned a multimeter request. A regression test reproduced the instruction when the condition record labeled the request as a professional inspection. Selected-part responses now route that case through the fixed professional guidance and check model-written actions even when the initial triage is later downgraded.
 
 The targeted live retest on December 27 identified the alternator in 4,163 ms and returned the fixed professional-inspection instruction. All 246 local checks across eight focused suites passed, including the reproduced bypass. This final check was one selected component, not a rerun of the entire set.
+
+### December 27 replay and additional fixtures
+
+Both complete cropped logs passed the new strict check on all six cases. The rectangle-only log passed four. It named the bumper for the grille and gave a compound wheel / wheel cover answer. The earlier four-attempt log and the later one-case retest both failed the completeness check as intended. This replay reuses the above model outputs. The additional engine, dashboard and brake cases passed offline hash, request and Chromium crop checks. No live result is recorded for those six targets. All eight part fixture hashes are excluded from the held-out comparison, including the two offline-only examples.
 
 ## Rebuild and verify
 

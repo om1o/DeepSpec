@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -88,6 +88,17 @@ describe("selected-part product comparison", () => {
     expect(scoreComparison(comparison({ cases: [{ ...first, runs: {
       deepspec: run({ elapsedSeconds: null }), chatgpt: run(),
     } }] })).timing.missingPairs).toBe(1);
+  });
+
+  it("keeps every original car part fixture out of held-out comparisons", async () => {
+    const root = join(process.cwd(), "server", "fixtures", "parts");
+    const files = (await readdir(root, { recursive: true })).filter(file => /\.jpe?g$/i.test(file));
+    expect(files.length).toBeGreaterThanOrEqual(5);
+    for (const file of files) {
+      const input = comparison();
+      input.cases[0].photoSha256 = createHash("sha256").update(await readFile(join(root, file))).digest("hex");
+      expect(() => scoreComparison(input), file).toThrow(/development photo/i);
+    }
   });
 
   it("rejects the committed development engine photo even with a different case label", async () => {
