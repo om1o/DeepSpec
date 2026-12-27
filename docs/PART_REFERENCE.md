@@ -97,6 +97,20 @@ After a change, **Scan updated area** brings the exact new crop into view. The f
 
 The new action passed 515 tests in ten local suites. With simulated responses, Playwright checked focus after a change, reload, crop replacement, separate results and reopening without a third request in Chromium at 320, 390 and 430 pixels and WebKit at 390 pixels. Each check had zero page errors.
 
+### Change the target and read markings
+
+The [eight additional public-domain and CC0 images](../server/fixtures/parts/contrast/README.md) test 12 component selections and six marking questions. The app prepared the JPEGs and exact crops. Source, intermediate and stored image hashes stay out of the paired benchmark. Run each check separately from the repository root.
+
+```sh
+node scripts/check-gemini-photos.mjs --selection --contrast
+node scripts/check-gemini-photos.mjs --selection --engine-room
+node scripts/check-gemini-photos.mjs --markings
+```
+
+These commands validate input and crop generation offline. For an authorized Gemini check add `--live`. The first two accept `--with-chat`. The last sends a neutral transcription question for each region. For offline replay supply the set flag and `--replay` with the saved log path. A component match requires the primary choice and customer title to agree with the predefined family or its aliases. The marking screen checks a stamp, a fuse rating, a window code and three unmarked areas. Review answers manually for unsupported text or catalog claims.
+
+The first contrast run on December 27 identified all six families. The server replaced a useful battery follow-up with an unrelated label request. The first engine-room run stopped on a 503 and a failed retry, before any answer. Unreturned cases stay in the total.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

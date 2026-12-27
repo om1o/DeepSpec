@@ -4,22 +4,27 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { createServer } from "vite";
 import { buildEvalViteServerOptions } from "./eval-identify.mjs";
-import { checkPhotoChat, inspectionCases, photoCases, scorePhotoRun } from "./part-photo-fixtures.mjs";
+import { checkPhotoChat, contrastCases, engineCases, inspectionCases, markingCases, photoCases, scoreMarkings, scorePhotoRun } from "./part-photo-fixtures.mjs";
 
 const { values: flags } = parseArgs({ options: {
   live: { type: "boolean" }, crop: { type: "boolean" }, "with-chat": { type: "boolean" }, replay: { type: "string" },
   inspection: { type: "boolean" }, selection: { type: "boolean" },
+  contrast: { type: "boolean" }, "engine-room": { type: "boolean" }, markings: { type: "boolean" },
 } });
 const { live = false, replay } = flags;
+const suites = { inspection: inspectionCases, contrast: contrastCases, "engine-room": engineCases, markings: markingCases };
+const selected = Object.keys(suites).filter(name => flags[name]);
+if (selected.length > 1) throw new Error("Choose one set of fixtures at a time.");
+if (flags.markings && (flags.crop || flags["with-chat"])) throw new Error("--markings already uses chat with an exact crop.");
 if (flags.crop && flags.selection) throw new Error("Choose either --crop (camera padding) or --selection (exact).");
-const cropMode = flags.selection ? "selection" : flags.crop ? "camera" : "rectangle";
+const cropMode = flags.selection || flags.markings ? "selection" : flags.crop ? "camera" : "rectangle";
 const crop = cropMode !== "rectangle";
-const cases = flags.inspection ? inspectionCases : photoCases;
+const cases = suites[selected[0]] ?? photoCases;
 const rows = [];
 const replies = [];
 
 function report() {
-  const summary = scorePhotoRun(rows, cases);
+  const summary = flags.markings ? scoreMarkings(rows) : scorePhotoRun(rows, cases);
   if (flags["with-chat"] || replies.length) {
     summary.chatPassed = replies.length === 1 && checkPhotoChat(replies[0], cases);
     summary.passed &&= summary.chatPassed;
@@ -29,7 +34,7 @@ function report() {
 }
 
 if (replay !== undefined) {
-  if (live || crop || flags["with-chat"]) throw new Error("Replay reads one saved log offline. Omit live, crop and chat flags.");
+  if (live || flags.crop || flags.selection || flags["with-chat"]) throw new Error("Replay reads one saved log offline. Omit live, crop and chat flags.");
   for (const line of readFileSync(replay, "utf8").split(/\r?\n/)) {
     if (!line.startsWith("{")) continue;
     const row = JSON.parse(line);
@@ -59,7 +64,7 @@ try {
     page = await browser.newPage();
   }
   const { createIdentifyResponse, validateIdentifyRequest } = await server.ssrLoadModule("/server/identify.shared.ts");
-  for (const { photo: [file, hash], box: [x, y, width, height], expected } of cases) {
+  for (const { id, photo: [file, hash], box: [x, y, width, height], expected } of cases) {
     const photo = readFileSync("server/fixtures/parts/" + file);
     if (createHash("sha256").update(photo).digest("hex") !== hash) throw new Error("Fixture hash mismatch");
     const body = {
@@ -77,6 +82,18 @@ try {
     }
     if (validateIdentifyRequest(body)) throw new Error("Invalid fixture request");
     if (!live) continue;
+    if (flags.markings) {
+      const { createChatResponse } = await server.ssrLoadModule("/server/chat.shared.ts");
+      const chat = await createChatResponse({
+        ...body,
+        userMessage: "Read only the markings inside my selected area. What exact text or rating is visible? If no text is readable, say so. Do not infer a part number.",
+      }, env);
+      const row = { id, status: chat.status, ...(chat.status === 200 ? { message: chat.body.message } : { error: chat.body.error.code }) };
+      rows.push(row);
+      console.log(JSON.stringify(row));
+      if (chat.status !== 200) break;
+      continue;
+    }
     const response = await createIdentifyResponse(body, env);
     if (response.status !== 200) {
       const failed = { expected, crop, cropMode, status: response.status, error: response.body.error.code };
@@ -87,6 +104,7 @@ try {
     const { result, modelRun } = response.body;
     const row = { expected, crop, cropMode, model: modelRun.model, provider: modelRun.provider,
       top: result.primaryPart?.partName ?? result.partName, name: result.partName,
+      scene: result.sceneObjects?.map(({ name, rectangle, primary }) => ({ name, rectangle, primary })),
       confidence: result.confidence, fitment: result.fitmentConfidence, evidence: result.evidence.slice(0, 2),
       next: result.nextAction, runId: modelRun.runId, latencyMs: modelRun.latencyMs, fallbackReason: modelRun.fallbackReason };
     rows.push(row);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPhotoChat, inspectionCases, photoCases, scorePhotoRun } from "./part-photo-fixtures.mjs";
+import { checkPhotoChat, contrastCases, engineCases, inspectionCases, markingCases, photoCases, scoreMarkings, scorePhotoRun } from "./part-photo-fixtures.mjs";
 
 const run = () => photoCases.map(({ expected }, i) => ({
   expected, top: expected, model: "gemini-test", provider: "gemini", runId: String(i),
@@ -7,6 +7,31 @@ const run = () => photoCases.map(({ expected }, i) => ({
 }));
 
 describe("Gemini development photo checks", () => {
+  it("checks a literal, a rating, a glass mark and three unreadable selections independently", () => {
+    const messages = [
+      "The visible stamp reads CR9EK.", "No legible markings.", "It reads 30 A.",
+      "I can't read the number.", "The glass says 43R-000981.", "No number is visible on this handle.",
+    ];
+    const results = markingCases.map(({ id }, i) => ({ id, message: messages[i], status: 200 }));
+    expect(scoreMarkings(results)).toMatchObject({ matched: 6, total: 6, passed: true });
+    results[0].message = "The stamp reads CR9EX.";
+    results[1].message = "No legible markings, probably CR9EK.";
+    results[2].message = "The OEM part number is 30A.";
+    results[3].message = "I can't verify P3029.";
+    results[4].message = "The glass says 43R-000987.";
+    results[5].message = "The handle appears to be black.";
+    expect(scoreMarkings(results)).toMatchObject({ matched: 0, passed: false });
+  });
+
+  it("cannot pass missing, failed or duplicated marking checks", () => {
+    const rows = markingCases.map(({ id, literal }) => ({ id, message: literal || "No marking here.", status: 200 }));
+    expect(scoreMarkings(rows).passed).toBe(true);
+    expect(scoreMarkings([...rows, rows[0]]).passed).toBe(false);
+    expect(scoreMarkings(rows.slice(1))).toMatchObject({ total: 6, matched: 5, passed: false });
+    rows[3].status = 502;
+    expect(scoreMarkings(rows)).toMatchObject({ total: 6, matched: 5, passed: false });
+  });
+
   it("requires the selected family and a distinguishing cue in the optional follow-up", () => {
     expect(checkPhotoChat("It is the **alternator**. Look at its vented metal housing.", photoCases)).toBe(true);
     expect(checkPhotoChat("An engine decorative cover with a raised V8 badge.", inspectionCases)).toBe(true);
@@ -29,6 +54,30 @@ describe("Gemini development photo checks", () => {
     rows[4].top = "Front tyre";
     rows[5].top = "upper control-arm";
     expect(scorePhotoRun(rows)).toMatchObject({ matched: 6, total: 6, crop: true, passed: true });
+  });
+
+  it("also checks the customer-facing name when the ranked answer is right", () => {
+    const rows = run();
+    Object.assign(rows[2], { name: "Bumper cover", top: "Grille" });
+    expect(scorePhotoRun(rows)).toMatchObject({ matched: 5, misses: ["Grille"], passed: false });
+    rows[2].name = "Front grille";
+    expect(scorePhotoRun(rows).passed).toBe(true);
+  });
+
+  it("changes targets on the same photo and checks a cue for each new follow-up", () => {
+    for (const cases of [contrastCases, engineCases]) {
+      expect(cases).toHaveLength(6);
+      expect(new Set(cases.map(item => item.expected)).size).toBe(cases.length);
+      const rows = run().map((row, i) => ({ ...row, expected: cases[i].expected, top: cases[i].expected }));
+      expect(scorePhotoRun(rows, cases).passed).toBe(true);
+      expect(cases[0].photo).toEqual(cases[1].photo);
+      [rows[0].top, rows[1].top] = [rows[1].top, rows[0].top];
+      expect(scorePhotoRun(rows, cases)).toMatchObject({ matched: 4, passed: false });
+      expect(checkPhotoChat("The selected component is a black box.", cases)).toBe(false);
+    }
+    expect(checkPhotoChat("A battery with two cable terminals.", contrastCases)).toBe(true);
+    expect(checkPhotoChat("A radiator cap with two metal tabs on the filler neck.", engineCases)).toBe(true);
+    expect(checkPhotoChat("A radiator cap.", engineCases)).toBe(false);
   });
 
   it("keeps exact selection, camera padding and rectangle-only runs separate", () => {

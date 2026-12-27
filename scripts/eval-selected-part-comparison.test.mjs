@@ -93,12 +93,22 @@ describe("selected-part product comparison", () => {
   it("keeps every original car part fixture out of held-out comparisons", async () => {
     const root = join(process.cwd(), "server", "fixtures", "parts");
     const files = (await readdir(root, { recursive: true })).filter(file => /\.jpe?g$/i.test(file));
-    expect(files.length).toBeGreaterThanOrEqual(5);
+    expect(files.length).toBeGreaterThanOrEqual(16);
     for (const file of files) {
       const input = comparison();
       input.cases[0].photoSha256 = createHash("sha256").update(await readFile(join(root, file))).digest("hex");
       expect(() => scoreComparison(input), file).toThrow(/development photo/i);
     }
+  });
+
+  it.each([
+    "4da53ca3410d394244052f0ea46bb6299c12cea61d16ba97e110ad4a9030189d", // unrotated source
+    "ddc92c98e0368cfcbe50d1f4046b3c22bc07e3af64935f68ab7eccc9d9f629b2", // public source before cropping
+    "67baf8a33d043fd936c74aa248ca19ee9392d5fe35ba09a8b7ff5d3b43d1f0ee", // camera-normalized intermediate
+  ])("excludes a source even if the committed example was transformed: %s", hash => {
+    const input = comparison();
+    input.cases[0].photoSha256 = hash;
+    expect(() => scoreComparison(input)).toThrow(/development photo/i);
   });
 
   it("rejects the committed development engine photo even with a different case label", async () => {
