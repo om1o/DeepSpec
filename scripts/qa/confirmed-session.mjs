@@ -1,5 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
+// Guests can use the app. A guest session cannot stand in for a confirmed QA account.
+export function assertAuthSettings(settings) {
+  if (settings?.disable_signup !== false) throw new Error("Supabase signup must be enabled.");
+  if (settings.external?.email !== true) throw new Error("Supabase email sign-in must be enabled.");
+  if (settings.external?.anonymous_users !== true) throw new Error("Continue as guest requires Supabase anonymous sign-ins.");
+}
+
 export function readTestCredentials(env = process.env, prefix = "DEEPSPEC_AUTH_TEST") {
   const email = env[`${prefix}_EMAIL`]?.trim();
   const password = env[`${prefix}_PASSWORD`];

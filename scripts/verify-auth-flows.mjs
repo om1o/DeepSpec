@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 
-import { assertConfirmedSession } from "./qa/confirmed-session.mjs";
+import { assertAuthSettings, assertConfirmedSession } from "./qa/confirmed-session.mjs";
 
 loadLocalEnv(".env.local");
 loadLocalEnv(".env");
@@ -41,10 +41,8 @@ async function verifyAuth() {
 try {
   console.log("[0/6] Checking Supabase Auth settings endpoint...");
   const settings = await fetchAuthSettings(config);
-  assert(settings.disable_signup !== true, "Supabase signup is disabled.");
-  console.log("      Signup is enabled.");
-  assert(settings.external?.anonymous_users === false, "Disable anonymous sign-ins before preview promotion.");
-  console.log("      Anonymous sign-ins are disabled; confirmed accounts are required.");
+  assertAuthSettings(settings);
+  console.log("      Guest and email sign-ins are enabled. QA credentials must belong to confirmed accounts.");
 
   console.log("[1/6] Checking configured OAuth providers...");
   if (enabledOAuthProviders.length > 0) {
