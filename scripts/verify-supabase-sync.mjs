@@ -5,7 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import { assertPrivateStorageDenied } from "./qa/storage-access-check.mjs";
 import { assertInspectionSchema, cleanupCloudFixture, fetchCloudVerification, verifyInspectionRoundTrip } from "./qa/cloud-fixture-checks.mjs";
 
-import { assertDistinctUsers, readTestCredentials, signInConfirmed } from "./qa/confirmed-session.mjs";
+import { assertAuthSettings, assertDistinctUsers, readTestCredentials, signInConfirmed } from "./qa/confirmed-session.mjs";
 
 const SCAN_BUCKET = "scan-images";
 const inspectionMode = process.argv.includes("--inspection");
@@ -48,7 +48,7 @@ try {
   const ownerCredentials = readTestCredentials();
   const otherCredentials = readTestCredentials(process.env, "DEEPSPEC_AUTH_TEST_OTHER");
   await runPreflight(config);
-  console.log("      Anonymous sign-ins are disabled in Supabase Auth settings.");
+  console.log("      Guest and email sign-ins are enabled. Testing isolation with two confirmed accounts.");
 
   ownerClient = createClient(config.url, config.key, {
     global: { fetch: fetchCloudVerification },
@@ -219,9 +219,7 @@ async function runPreflight(config) {
     throw new Error(`Could not read Supabase Auth settings: ${settings.status} ${settings.bodyText}`);
   }
 
-  if (settings.body?.external?.anonymous_users !== false) {
-    throw new Error("Disable anonymous sign-ins before preview promotion.");
-  }
+  assertAuthSettings(settings.body);
 }
 
 async function fetchJson(url, headers) {

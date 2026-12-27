@@ -61,7 +61,7 @@ An export is a point-in-time artifact. Consent can change after any final check.
 
 - `supabase/tests/dataset_lineage.sql`: rollback-only fixtures verify resync deduplication, label provenance, immutability, denied browser access, withdrawal/re-opt-in, model/scan mutation, rejected cross-owner/older/failed/legacy runs, privacy-review checks and source deletion.
 - `npm test -- scripts/export-reviewed-dataset.test.mjs`: exporter integrity and current-permission checks with synthetic data.
-- `supabase/tests/service_outcome_evaluation.sql`: rollback-only separate-consent, owner isolation, review, withdrawal, correction/retraction invalidation and privacy-projection checks. Apply the new migration to a disposable local database before running it. The synthetic run is not hosted Supabase acceptance.
+- [Service outcome evaluation](../supabase/tests/service_outcome_evaluation.sql) checks separate consent, guest denial, owner isolation, review, withdrawal, invalidation and the export fields. Run it on a disposable database after the [outcome migration](../supabase/migrations/20261227035950_service_outcome_evaluation_consent.sql). Supabase guests have the authenticated role, so a restrictive policy also requires a non-guest session to read or change consent.
 - Existing consent, cloud sync, scanner/result and inference tests protect product saving and retry behavior.
 
 No real user example is approved by these tests. No dataset accuracy, seller time savings or training improvement is claimed.

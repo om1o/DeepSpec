@@ -10,7 +10,7 @@ For a fresh, isolated QA project, follow these steps. For an existing project, [
 
 1. Create a project.
 2. Apply every SQL file in `supabase/migrations` in timestamp order.
-3. Use a QA target with anonymous sign-ins disabled and two dedicated confirmed accounts. The [guest flow](../src/services/auth.ts) depends on anonymous sign-ins, so changing a shared project's setting affects users.
+3. Enable signup, email and anonymous sign-ins. The [guest flow](../src/services/auth.ts) requires anonymous sign-ins. Use two dedicated confirmed accounts for the isolation test.
 4. Confirm the `scan-images` storage bucket is private.
 5. Copy the project URL and publishable/anon key.
 
@@ -30,19 +30,27 @@ Do not put a service-role key in `.env.local`, especially not in a `VITE_` varia
 
 Run the [read-only inventory](../supabase/diagnostics/backend_inventory.sql) in the intended project's SQL editor. Compare its results and the applied migration history with [this checkout](../supabase/migrations). The inventory checks object presence, table RLS flags and bucket visibility. It cannot detect changes to column constraints.
 
-Two historical changes on `codex/founding-testers-followup` are useful when matching older environments to the [current client types](../src/types/index.ts).
+The repository uses the connected project's applied versions. On 2026-12-27, all 37 versions and names matched through [service outcome consent](../supabase/migrations/20261227035950_service_outcome_evaluation_consent.sql). The earlier 36 entries were preserved. To check another project, compare the filenames in `supabase/migrations` with the read-only result below.
+
+```sql
+select version || '_' || name || '.sql' as migration_file
+from supabase_migrations.schema_migrations
+order by version;
+```
+
+For a database built from older repository timestamps, compare the SQL and resulting definitions before applying anything. Do not replay a migration under another timestamp or mark an unapplied change as complete. Two restored migrations cover [client values](../src/types/index.ts) that older checkouts omitted.
 
 | Historical SQL | What to compare |
 | --- | --- |
-| [Expand founding tester roles](https://github.com/om1o/DeepSpec/blob/fbdb80a81028a02897b7c86693f96818c7b552e3/supabase/migrations/20261001230627_expand_founding_tester_roles.sql) | `waitlist_signups_user_type_check` allowed six extra roles, including `mechanic` and `parts_seller`. |
-| [Add unsure scan rating](https://github.com/om1o/DeepSpec/blob/7a953d9aa5e96675e7decf70a1abbe48014dc748/supabase/migrations/20261002012446_add_unsure_scan_rating.sql) | `scan_lookups_rating_check` and `scan_corrections_rating_check` allowed `unsure` alongside `up`, `down` and null. |
+| [Expand founding tester roles](../supabase/migrations/20261001232646_expand_founding_tester_roles.sql) | `waitlist_signups_user_type_check` allows six extra roles, including `mechanic` and `parts_seller`. |
+| [Add unsure scan rating](../supabase/migrations/20261002013148_add_unsure_scan_rating.sql) | `scan_lookups_rating_check` and `scan_corrections_rating_check` allow `unsure` alongside `up`, `down` and null. |
 
-Use these files for comparison only. They are outside the current migration sequence. Compare definitions as well as filenames before proposing a change. Do not replay the full output of `npm run supabase:print-migration` against an initialized database.
+Do not replay the full output of `npm run supabase:print-migration` against an initialized database.
 
 ## Revision-protected child sync rollout
 
-Apply `20261006001910_scan_lookup_revision.sql`, then
-`20261006204712_scan_child_revision.sql`, before releasing the updated client.
+Apply `20261006230827_scan_lookup_revision.sql`, then
+`20261006231715_scan_child_revision.sql`, before releasing the updated client.
 The client requires `sync_scan_details`; it fails closed if the RPC is missing.
 Both runtime cloud health and `verify:supabase` now exercise that RPC.
 
@@ -96,7 +104,7 @@ npm run verify:supabase
 
 The verifier must:
 
-1. Check that anonymous sign-ins are disabled.
+1. Check that signup, guest access and email sign-in are enabled.
 1. Sign in with both confirmed QA accounts and verify their user IDs differ before writing fixtures.
 2. Upload a tiny private test image to `scan-images`.
 3. Upsert a test row in `public.scan_lookups` with image hash, MIME type, and byte length metadata.
@@ -118,8 +126,8 @@ secrets; never commit them. Password whitespace is significant.
 
 The verifier fails before fixture writes if either identity is missing,
 unconfirmed, anonymous, or the same account. Check the target project, credentials,
-confirmation status and Supabase Auth logs. Do not enable anonymous sign-ins to
-unblock it. `npm run supabase:print-auth-diagnostics` prints read-only schema and
+confirmation status and Supabase Auth logs. Guest access cannot replace a
+confirmed QA account. `npm run supabase:print-auth-diagnostics` prints read-only schema and
 trigger diagnostics when account provisioning encounters a database error.
 
 Billing checkout uses the owner QA credentials without making a payment. Billing

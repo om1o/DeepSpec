@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   for (const [key, value] of Object.entries({ VITE_SUPABASE_URL: "https://example.test", VITE_SUPABASE_PUBLISHABLE_KEY: "public", DEEPSPEC_AUTH_TEST_EMAIL: "owner@example.test", DEEPSPEC_AUTH_TEST_PASSWORD: "pass", DEEPSPEC_AUTH_TEST_OTHER_EMAIL: "other@example.test", DEEPSPEC_AUTH_TEST_OTHER_PASSWORD: "otherpass" })) vi.stubEnv(key, value);
-  mocks.fetch.mockResolvedValue({ ok: true, text: async () => JSON.stringify({ external: { anonymous_users: false } }) });
+  mocks.fetch.mockReset().mockResolvedValue({ ok: true, text: async () => JSON.stringify({ disable_signup: false, external: { email: true, anonymous_users: true } }) });
   owner = client("owner"); other = client("other");
   mocks.createClient.mockReturnValueOnce(owner).mockReturnValueOnce(other);
 });
@@ -47,7 +47,21 @@ describe("cloud verifier account preflight", () => {
     expect(owner.storage.from).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
   });
-  it("with anonymous auth disabled reaches fixture writes only after both confirmed logins", async () => {
+  it("stops before login when guest sign-in is disabled", async () => {
+    mocks.fetch.mockResolvedValue({ ok: true, text: async () => JSON.stringify({ disable_signup: false, external: { email: true, anonymous_users: false } }) });
+    await run();
+    expect(process.exitCode).toBe(1);
+    expect(owner.auth.signInWithPassword).not.toHaveBeenCalled();
+    expect(owner.storage.from).not.toHaveBeenCalled();
+  });
+  it("never accepts a guest as the second QA account, even with a confirmation timestamp", async () => {
+    other.auth.signInWithPassword.mockResolvedValue({ data: { user: { id: "other", is_anonymous: true, email_confirmed_at: "date" }, session: { access_token: "token" } } });
+    await run();
+    expect(process.exitCode).toBe(1);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("non-anonymous"));
+    expect(owner.storage.from).not.toHaveBeenCalled();
+  });
+  it("with guest access enabled reaches fixture writes only after both confirmed logins", async () => {
     await run();
     expect(other.auth.signInWithPassword).toHaveBeenCalledWith({ email: "other@example.test", password: "otherpass" });
     expect(owner.storage.from).toHaveBeenCalledWith("scan-images");

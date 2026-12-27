@@ -68,7 +68,7 @@ The browser also uses Supabase directly. `VITE_ENABLE_CLOUD_SYNC` controls synch
 | `Feedback and waitlist` | [Engagement](../src/services/engagement.ts) and [form sync](../src/services/cloudSync.ts) → `waitlist_signups` and `feedback_submissions`. Review uses `feedback_reviews` and `feedback_review_queue`. | [Public writes](../supabase/tests/public_write_hardening.sql) · [structured feedback](../supabase/tests/structured_feedback.sql) |
 | `Limits and billing` | [Rate limit](../server/rateLimit.shared.ts) → `rate_limit_hits`. [Credit reservations](../server/billing.shared.ts) use `free_scan_usage` and `scan_credit_reservations`. `apply_billing_purchase` records `billing_purchase_events` and updates `billing_entitlements`. | [Free usage](../supabase/tests/free_scan_usage.sql) · [webhook replay](../supabase/tests/billing_webhook_idempotency.sql) |
 | `Training and review` | [Consent](../src/services/trainingConsent.ts) → `scan_training_consent`, `scan_training_reviews` and `scan_training_review_queue`. [Lineage](../docs/DATASET_LINEAGE.md) ties `dataset_versions` and `dataset_members` to `dataset_export_queue`. | [Consent](../supabase/tests/scan_training_consent.sql) · [lineage](../supabase/tests/dataset_lineage.sql) |
-| `Service outcome evaluation` | [Separate consent](../src/services/serviceOutcomeConsent.ts) needs `service_outcome_consents`. [Outcome migration](../supabase/migrations/20261126193037_service_outcome_evaluation_consent.sql) also provides `dataset_outcome_reviews`, `dataset_outcome_export_queue` and `private.stamp_service_outcome_consent`. | [Evaluation only](../supabase/tests/service_outcome_evaluation.sql) |
+| `Service outcome evaluation` | [Separate consent](../src/services/serviceOutcomeConsent.ts) requires a non-guest owner of the follow-up. The [outcome migration](../supabase/migrations/20261227035950_service_outcome_evaluation_consent.sql) adds `service_outcome_consents`, `private.stamp_service_outcome_consent` and the service-only `dataset_outcome_reviews` and `dataset_outcome_export_queue`. | [Evaluation only](../supabase/tests/service_outcome_evaluation.sql) |
 
 For an existing project, start with [the inventory query](../supabase/diagnostics/backend_inventory.sql). It lists missing objects and unexpected visibility first. Compare the project's applied history and definitions with [the migration files](../supabase/migrations) before planning changes. Different timestamps alone cannot establish drift. The query checks expected objects only. It cannot certify column definitions, grants, policies, trigger bindings or access between accounts. Run SQL regression tests only in an isolated test database.
 
@@ -89,14 +89,14 @@ For an existing project, start with [the inventory query](../supabase/diagnostic
 
 ## Supabase tools
 
-**Guest access and release checks conflict.** [Continue as guest](../src/screens/Auth.tsx) calls Supabase anonymous sign-in. Both verification scripts below require anonymous sign-ins to be disabled. A failing check here is a release policy decision. Disabling anonymous sign-ins would prevent new guest sessions.
+[Continue as guest](../src/screens/Auth.tsx) calls Supabase anonymous sign-in. The Auth, sync and website verifiers [check the same settings](../scripts/qa/confirmed-session.mjs) for signup, email and guest access. Testing cross-account privacy requires two distinct confirmed accounts. A settings check alone does not exercise sign-in.
 
 | Command | Effect | Entry point and purpose |
 | --- | --- | --- |
-| `Historical constraints` | Reference | [Compare migration histories](../docs/PHASE_8_SUPABASE_VALIDATION.md) for the older `expand_founding_tester_roles` and `add_unsure_scan_rating` changes. |
+| `Migration history` | Reference | [Compare applied versions](../docs/PHASE_8_SUPABASE_VALIDATION.md) and check [tester roles](../supabase/migrations/20261001232646_expand_founding_tester_roles.sql) and [unsure scan ratings](../supabase/migrations/20261002013148_add_unsure_scan_rating.sql). |
 | `npm run supabase:print-migration` | Prints SQL | [All migrations](../scripts/print-supabase-migration.mjs) in filename order. Never replay the whole output on an existing database. |
 | `npm run supabase:print-auth-diagnostics` | Prints SQL | [Auth diagnostics](../scripts/print-supabase-auth-diagnostics.mjs) for setup and schema investigations. Inspect the output before use. |
-| `npm run verify:auth` | Network and sign-in | [Auth checks](../scripts/verify-auth-flows.mjs) require anonymous sign-in off. Configured credentials can start sessions and `--send-code` or `DEEPSPEC_AUTH_SEND_CODE=true` can send email. |
+| `npm run verify:auth` | Network and sign-in | [Auth checks](../scripts/verify-auth-flows.mjs) require signup, email and guest access. Configured credentials can start sessions and `--send-code` or `DEEPSPEC_AUTH_SEND_CODE=true` can send email. |
 | `npm run verify:supabase` | Cloud writes | [Two-account sync](../scripts/verify-supabase-sync.mjs) uploads private fixtures, writes records, checks isolation and attempts cleanup. Use dedicated confirmed QA accounts. |
 
 ## Datasets, AI evaluation and diagnostics

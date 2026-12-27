@@ -12,6 +12,7 @@ create table public.service_outcome_consents (
   foreign key (user_id, record_id) references public.human_service_records(user_id, id) on delete cascade,
   foreign key (user_id, scan_local_id) references public.scan_lookups(user_id, local_id) on delete cascade
 );
+create index service_outcome_consents_scan_idx on public.service_outcome_consents(user_id, scan_local_id);
 
 create function private.stamp_service_outcome_consent()
 returns trigger language plpgsql security invoker set search_path = '' as $$
@@ -54,6 +55,11 @@ grant insert (user_id, scan_local_id, record_id, evaluation_consent, policy_vers
   on public.service_outcome_consents to authenticated;
 grant update (evaluation_consent, policy_version) on public.service_outcome_consents to authenticated;
 grant all on public.service_outcome_consents to service_role;
+-- Supabase guests also use the authenticated role. Match the permanent-account
+-- requirement for service history without changing guest access to scans.
+create policy service_outcome_consent_non_guest on public.service_outcome_consents
+  as restrictive for all to authenticated
+  using (((select auth.jwt()) ->> 'is_anonymous') = 'false');
 create policy service_outcome_consent_select_owner on public.service_outcome_consents for select to authenticated
   using ((select auth.uid()) = user_id);
 create policy service_outcome_consent_insert_owner on public.service_outcome_consents for insert to authenticated
@@ -79,6 +85,8 @@ create table public.dataset_outcome_reviews (
   foreign key (user_id, record_id) references public.human_service_records(user_id, id) on delete cascade,
   foreign key (user_id, scan_local_id) references public.scan_lookups(user_id, local_id) on delete cascade
 );
+create index dataset_outcome_reviews_record_idx on public.dataset_outcome_reviews(user_id, record_id);
+create index dataset_outcome_reviews_scan_idx on public.dataset_outcome_reviews(user_id, scan_local_id);
 alter table public.dataset_outcome_reviews enable row level security;
 revoke all on public.dataset_outcome_reviews from public, anon, authenticated;
 grant all on public.dataset_outcome_reviews to service_role;
@@ -121,3 +129,4 @@ cross join lateral (
 revoke all on public.dataset_outcome_export_queue from public, anon, authenticated;
 grant select on public.dataset_outcome_export_queue to service_role;
 comment on view public.dataset_outcome_export_queue is 'Evaluation-only, separately consented and reviewed self-reported outcome category. Not repair proof or a training label.';
+notify pgrst, 'reload schema';

@@ -32,7 +32,7 @@ Owner/developer action after review:
    available. Do not apply the output of `supabase:print-migration` for this
    single change: that helper prints every migration.
 2. Review exactly
-   [20260920000100_part_inspection.sql](../supabase/migrations/20260920000100_part_inspection.sql).
+   [20260926185704_part_inspection.sql](../supabase/migrations/20260926185704_part_inspection.sql).
    It adds a nullable JSONB object column and a comment; it does not change
    ownership policies or existing inspection values. The SQL is:
 

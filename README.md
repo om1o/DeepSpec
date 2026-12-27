@@ -148,7 +148,7 @@ VITE_ENABLE_GOOGLE_AUTH=true
 VITE_ENABLE_GITHUB_AUTH=true
 ```
 
-Guest access uses a verified Supabase anonymous session. Both [Auth verification](scripts/verify-auth-flows.mjs) and [cloud sync verification](scripts/verify-supabase-sync.mjs) require anonymous sign-ins to be disabled for preview promotion. Resolve that policy conflict before changing Auth settings.
+Keep signup, email and anonymous sign-ins enabled for [Continue as guest](src/services/auth.ts). The [shared Auth check](scripts/qa/confirmed-session.mjs) verifies these settings without creating accounts. [Cloud sync verification](scripts/verify-supabase-sync.mjs) separately requires two distinct confirmed QA accounts to test private rows and images.
 
 ## Current scope
 

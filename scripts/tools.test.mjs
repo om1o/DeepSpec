@@ -50,7 +50,7 @@ describe("backend and tools directory", () => {
     expect(result).toContain("npm run verify:billing-webhook-replay");
     expect(result).toContain("scripts/verify-billing-webhook-replay.mjs");
     expect(result).not.toContain("npm run verify:billing-checkout");
-    expect(list("outcome")).toContain("20261126193037_service_outcome_evaluation_consent.sql");
+    expect(list("outcome")).toContain("20261227035950_service_outcome_evaluation_consent.sql");
     const missing = spawnSync(process.execPath, ["scripts/tools.mjs", "no-such-tool"], { encoding: "utf8" });
     expect(missing.status).toBe(1);
     expect(missing.stderr).toContain("No matches");
