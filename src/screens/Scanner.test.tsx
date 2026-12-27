@@ -1599,6 +1599,48 @@ describe("Scanner", () => {
     expect(saved.selectedPart).toEqual(options.selectedPart);
     expect(saved.photos).toEqual(options.photos);
     expect(draftStore.get("test-user:upload")).toEqual(photos);
+    if (count === 1) {
+      const answer = screen.getByTestId("scan-overview-card");
+      expect(within(answer).getByRole("heading", { name: "Alternator" })).toBeVisible();
+      expect(within(answer).getByText(saved.result!.nextAction)).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Zoom in photo" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "2. Selected area" }).querySelector("img")).toHaveAttribute("src", saved.photos?.[1].imageBase64);
+      await userEvent.click(screen.getByRole("button", { name: "1. Overview" }));
+      expect(screen.getByRole("button", { name: "Zoom in photo" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Original" })).toHaveAttribute("aria-pressed", "true");
+      await userEvent.click(screen.getByRole("button", { name: "Back to answer" }));
+      expect(screen.getByRole("button", { name: "1. Overview" })).toHaveFocus();
+      expect(screen.queryByRole("button", { name: "Zoom in photo" })).not.toBeInTheDocument();
+      expect(identifyCapturedFrame).toHaveBeenCalledTimes(1);
+    } else if (count === 2) {
+      expect(screen.getByText(/Photo 3 is a crop of Photo 1/)).toBeVisible();
+      expect(screen.getByLabelText("Photo relationship")).toHaveTextContent("Relationship unknown");
+    } else {
+      expect(screen.queryByText(/is a crop of Photo 1/)).not.toBeInTheDocument();
+    }
+  });
+
+  it("separates a neighboring hub observation from the selected caliper without hiding the safety advice", async () => {
+    const safety = "Have a qualified mechanic inspect this safety-related item before driving or repairing.";
+    const issue = "Corrosion and surface rust are visible on the metal surfaces of the wheel hub and rotor hat.";
+    const photo: ScanPhoto = { id: "brakes", label: "overview", capturedAt: "2026-11-05T00:00:00Z", imageBase64: "data:image/jpeg;base64,brakes" };
+    draftStore.set("test-user:upload", [photo]);
+    identifyCapturedFrame.mockResolvedValueOnce({
+      ...makeScanResult("Disc Brake Caliper"), scanCategory: "brakes", whatItDoes: "Houses the brake pads.",
+      visibleObservations: [issue], safetyTriage: "needs_professional", nextAction: safety, isSafetyCritical: true,
+    });
+    render(<MemoryRouter><Scanner /></MemoryRouter>);
+    await userEvent.click(await screen.findByRole("button", { name: "Resume 1-photo draft" }));
+    await userEvent.click(screen.getByRole("button", { name: "Choose a part" }));
+    await userEvent.click(screen.getByRole("button", { name: "Analyze selected part" }));
+    const answer = within(await screen.findByTestId("scan-overview-card"));
+    expect(answer.getByRole("heading", { name: "Disc Brake Caliper" })).toBeVisible();
+    expect(answer.queryByText("Visible issue")).not.toBeInTheDocument();
+    expect(answer.getByTestId("visible-issue-line")).toHaveTextContent("This may concern another part.");
+    expect(answer.getByTestId("visible-issue-line")).toHaveTextContent("wheel hub and rotor hat");
+    expect(answer.getAllByText(/wheel hub and rotor hat/)).toHaveLength(1);
+    expect(answer.getByText(safety)).toBeVisible();
+    expect(getLookups()[0].result?.visibleObservations).toEqual([issue]);
   });
 
   it.each(["cancel", "blur", "conflicting area"])("preserves the driver's selected area through %s", async outcome => {

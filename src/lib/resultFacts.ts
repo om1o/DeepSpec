@@ -22,11 +22,13 @@ export function summarize(value: string, limit: number) {
 // Internal provenance strings that should never surface as user-facing evidence.
 const PROVENANCE_PREFIX = /^(ocr label text|local dataset match|dataset source)\s*:/i;
 
-export function getVisibleFacts(result: IdentificationResult | undefined, compact: boolean) {
+export function getVisibleFacts(result: IdentificationResult | undefined, compact: boolean, selected = false) {
   if (!result) {
     return [];
   }
+  const displayedIssue = selected ? findVisibleIssue(result) : null;
   return result.visibleObservations
+    .filter(item => item !== displayedIssue)
     .map((item) => summarize(item, compact ? 85 : 130))
     .filter(Boolean)
     .slice(0, compact ? 3 : 5);

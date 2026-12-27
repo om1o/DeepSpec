@@ -332,6 +332,28 @@ describe("Result", () => {
     expect(screen.getByText("Selection saved on this device. Cloud sync is off.")).toBeInTheDocument();
   });
 
+  it.each(["Disc Brake Caliper", "Unknown"])("qualifies a neighboring hub observation once when reopening a selected %s", partName => {
+    const local = makeLookup({
+      selectedPart: { photoId: "photo-1", rectangle: { x: 0.02, y: 0.22, width: 0.27, height: 0.65 } },
+      result: { ...successfulScan.result!, partName, whatItDoes: "", visibleObservations: ["Surface rust is visible on the wheel hub."] },
+    });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    renderResult(null, "/result/" + local.id);
+    expect(screen.getByTestId("visible-issue-line")).toHaveTextContent("This may concern another part.");
+    expect(screen.getByTestId("visible-issue-line")).toHaveTextContent("Surface rust is visible on the wheel hub.");
+    expect(screen.getAllByText("Surface rust is visible on the wheel hub.")).toHaveLength(1);
+  });
+
+  it("keeps the selected upload next step on reopen for a resolved non-safety item", () => {
+    const local = makeLookup({
+      provenance: { ...successfulScan.provenance!, captureMode: "upload" },
+      selectedPart: { photoId: "photo-1", rectangle: { x: 0.02, y: 0.22, width: 0.27, height: 0.65 } },
+    });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    renderResult(null, "/result/" + local.id);
+    expect(screen.getByTestId("result-details")).toHaveTextContent(local.result!.nextAction);
+  });
+
   it("reopens the source photo of a saved selection and distinguishes a derived crop from another angle", async () => {
     const detailImage = "data:image/jpeg;base64,ZGV0YWls";
     const local = makeLookup({

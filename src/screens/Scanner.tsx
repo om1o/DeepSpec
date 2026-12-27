@@ -258,6 +258,9 @@ export default function Scanner() {
   const [photoReviewViewRequest, setPhotoReviewViewRequest] = useState(0);
   const selectedPhoto = scanReview?.scanState.photos?.find((photo) => photo.id === selectedPhotoId);
   const isOverviewPhoto = !selectedPhoto || selectedPhoto.id === scanReview?.scanState.photos?.[0]?.id;
+  const uploadPair = scanReview?.scanState.provenance?.captureMode === "upload" && scanReview.scanState.result
+    && scanReview.scanState.photos?.length === 2 && scanReview.scanState.selectedPart?.cropPhotoId === scanReview.scanState.photos[1].id;
+  const previewSelection = uploadPair && !selectedPhoto;
   const [scanSave, setScanSave] = useState<{ lookupId: string; status: "pending" | "saved" | "local" | "failed" } | null>(null);
   const scanSaveGenerationRef = useRef(0);
   const [focusedObjectIndex, setFocusedObjectIndex] = useState<number | null>(null);
@@ -1513,7 +1516,9 @@ export default function Scanner() {
             <BrandLockup size="sm" />
             <Link to="/history" className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-3 py-2 text-xs font-bold">Saved scans</Link>
           </header>
-          <PhotoEvidenceStrip photos={scanReview.scanState.photos} selectedPart={scanReview.scanState.selectedPart} photoRelationship={scanReview.scanState.photoRelationship} pipelineVersion={scanReview.scanState.result ? scanReview.scanState.result.modelRun?.pipelineVersion : null} selectedId={selectedPhoto?.id} onSelect={(id) => { setSelectedPhotoId(id); handleFocusObject(null); }} />
+          {uploadPair && selectedPhoto ? <button type="button" className="min-h-11 shrink-0 bg-slate-900 text-sm font-bold text-cyan-100"
+            onClick={() => { setSelectedPhotoId(undefined); setPhotoReviewViewRequest(0); handleFocusObject(null); }}>Back to answer</button> : null}
+          <PhotoEvidenceStrip photos={scanReview.scanState.photos} selectedPart={scanReview.scanState.selectedPart} preview={previewSelection} photoRelationship={scanReview.scanState.photoRelationship} pipelineVersion={scanReview.scanState.result ? scanReview.scanState.result.modelRun?.pipelineVersion : null} selectedId={selectedPhoto?.id} onSelect={(id) => { setSelectedPhotoId(id); handleFocusObject(null); }} />
           {scanReview && ((scanReview.lookup && scanSave?.lookupId === scanReview.lookup.id) || scanReview.scanState.storageWarning) ? (
             <aside data-testid="scan-save-status" role="status" className="relative mx-2 my-1 shrink-0 rounded-xl border border-white/20 bg-slate-950/90 px-3 py-2 text-xs text-white">
               {scanReview.scanState.storageWarning
@@ -1527,11 +1532,11 @@ export default function Scanner() {
               ) : null}
             </aside>
           ) : null}
-          <div className="grid flex-none grid-rows-[minmax(420px,60dvh)_auto] lg:min-h-[420px] lg:flex-1 lg:grid-cols-[minmax(0,1fr)_420px] lg:grid-rows-1">
-            <div aria-label="Scan photo" data-testid="scan-workspace-photo" className="relative min-h-0 overflow-hidden bg-[#020617] [&>div]:absolute">
+          <div className={previewSelection ? "mx-auto w-full max-w-2xl flex-none" : "grid flex-none grid-rows-[minmax(420px,60dvh)_auto] lg:min-h-[420px] lg:flex-1 lg:grid-cols-[minmax(0,1fr)_420px] lg:grid-rows-1"}>
+            {!previewSelection ? <div aria-label="Scan photo" data-testid="scan-workspace-photo" className="relative min-h-0 overflow-hidden bg-[#020617] [&>div]:absolute">
               <IsolatedPartView
                 key={photoReviewViewRequest}
-                initialView={photoReviewViewRequest ? "original" : undefined}
+                initialView={photoReviewViewRequest || uploadPair ? "original" : undefined}
                 frameBase64={selectedPhoto?.imageBase64 ?? scanReview.scanState.frame.imageBase64}
                 isolatedImageBase64={isOverviewPhoto ? scanReview.scanState.isolatedImageBase64 : undefined}
                 focusBox={isOverviewPhoto ? scanReview.scanState.focusBox : undefined}
@@ -1563,7 +1568,7 @@ export default function Scanner() {
                   } catch (error) { setScanCardStatusMessage(error instanceof Error ? error.message : "Could not save selection."); }
                 } : undefined}
               />
-            </div>
+            </div> : null}
             <div data-testid="scan-workspace-overview" className="min-h-0 overflow-y-auto border-t border-white/10 bg-[var(--ds-page)] lg:border-l lg:border-t-0">
               {focusedObject ? <FocusedObjectCard
                 object={focusedObject}
@@ -1971,8 +1976,11 @@ function ScanResultCard({
 }) {
   const result = review.scanState.result;
   const intakeReview = getIntakeReview(review.lookup ?? review.scanState);
-  const summary = result ? getSimpleResultSummary(result) : null;
   const isError = Boolean(review.scanState.errorMessage);
+  const selected = Boolean(review.scanState.selectedPart);
+  const summary = result ? getSimpleResultSummary(result, selected) : null;
+  const selectionStep = !isError && selected && review.scanState.provenance?.captureMode === "upload"
+    ? summary?.nextAction : null;
   const needsSignIn = review.scanState.errorCode === "missing_session" || review.scanState.errorCode === "invalid_session";
   const label = isError ? "Item captured" : summary?.title ?? getReviewDisplayLabel(review);
   const isCompact = prefs.compactCardsByDefault && !isExpanded;
@@ -1988,10 +1996,10 @@ function ScanResultCard({
       className="relative flex min-w-0 flex-col px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-4 text-white"
     >
       {/* Drag handle */}
-      <div className="mx-auto mb-3 h-1 w-10 shrink-0 rounded-full bg-white/18" />
+      {!selectionStep ? <div className="mx-auto mb-3 h-1 w-10 shrink-0 rounded-full bg-white/18" /> : null}
 
       {/* Header */}
-      <p className="mb-3 text-xs font-extrabold uppercase tracking-[0.14em] text-white/55">AI overview</p>
+      <p className={selectionStep ? "sr-only" : "mb-3 text-xs font-extrabold uppercase tracking-[0.14em] text-white/55"}>AI overview</p>
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           {result && !isError ? (
@@ -2010,19 +2018,19 @@ function ScanResultCard({
                   textTransform: "uppercase",
                 }}
               >
-                {summary?.eyebrow ?? "Identified"}
+                {selected && summary?.eyebrow === "Visible issue" ? "Selected area" : summary?.eyebrow ?? "Identified"}
               </span>
             </div>
           ) : null}
-          <h3 className="text-[18px] font-black leading-tight tracking-[-0.02em]">{label}</h3>
-          {!collapsed && result ? <IssueLine result={result} variant="scanner" /> : null}
-          {!collapsed && result && summary ? <p className="mt-1 text-sm font-semibold leading-5 text-white/76">{getAnswerBody(result, summary)}</p> : null}
+          <h3 className="break-words text-[18px] font-black leading-tight tracking-[-0.02em]">{label}</h3>
+          {!collapsed && !selected && result ? <IssueLine result={result} variant="scanner" /> : null}
+          {!collapsed && !selected && result && summary ? <p className="mt-1 text-sm font-semibold leading-5 text-white/76">{getAnswerBody(result, summary)}</p> : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button
             className={collapsed
-              ? "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-extrabold text-white/80 transition-colors hover:text-white"
-              : "grid size-8 place-items-center rounded-full text-white/50 transition-colors hover:text-white/80"}
+              ? "flex min-h-11 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-extrabold text-white/80 transition-colors hover:text-white"
+              : "grid size-11 place-items-center rounded-full text-white/75 transition-colors hover:text-white"}
             style={{ border: "1px solid rgba(255,255,255,0.10)", background: "rgba(255,255,255,0.05)" }}
             onClick={() => setCollapsed((value) => !value)}
             type="button"
@@ -2043,7 +2051,7 @@ function ScanResultCard({
             </svg>
           </button>
           <button
-            className="grid size-8 place-items-center rounded-full text-white/50 transition-colors hover:text-white/80"
+            className="grid size-11 place-items-center rounded-full text-white/75 transition-colors hover:text-white"
             style={{ border: "1px solid rgba(255,255,255,0.10)", background: "rgba(255,255,255,0.05)" }}
             onClick={onClose}
             type="button"
@@ -2058,8 +2066,14 @@ function ScanResultCard({
 
 
       {/* Content body */}
+      {!collapsed && selected && result && summary ? <p className="mt-1 break-words text-sm font-semibold leading-5 text-white/80">{getAnswerBody(result, summary)}</p> : null}
       {!collapsed ? (
       <div className="mt-3">
+        {selectionStep ? <section aria-label="Next step" className="mb-3 rounded-xl border border-cyan-200/25 bg-cyan-200/5 p-3">
+          <h4 className="text-sm font-bold text-cyan-100">Next step</h4>
+          <p className="mt-1 break-words text-sm leading-5">{selectionStep}</p>
+        </section> : null}
+        {selected && result ? <IssueLine result={result} variant="scanner" selected /> : null}
         {retakeCoach ? <div className="mb-3 rounded-xl bg-white/10 px-3 py-2.5">
           <h2 className="text-sm font-bold">{retakeCoach.title}</h2>
           <p className="mt-1 text-xs text-white/75">{retakeCoach.action}</p>
@@ -2112,7 +2126,7 @@ function ScanResultCard({
         ) : result ? (
           <>
             <SceneCategoryList result={result} variant="scanner" />
-            <ResultDetailSections result={result} variant="scanner" compact={isCompact} />
+            <ResultDetailSections result={result} variant="scanner" compact={isCompact} selected={selected} showNextStep={!selectionStep} />
           </>
         ) : null}
       </div>

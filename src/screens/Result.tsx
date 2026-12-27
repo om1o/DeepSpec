@@ -469,6 +469,7 @@ function ResultView({ id }: { id: string | undefined }) {
           {scanState?.result ? (
             <AnalysisResult
               result={scanState.result}
+              selected={Boolean(scanState.selectedPart)}
               capturedAt={capturedAt}
               canSaveForChat={canSaveForChat}
               askDisabled={hasPendingRetryResult}
@@ -776,6 +777,7 @@ function ReportActions({ lookup }: { lookup: Lookup }) {
 
 function AnalysisResult({
   askDisabled,
+  selected,
   canSaveForChat,
   capturedAt,
   lookupId,
@@ -784,6 +786,7 @@ function AnalysisResult({
   result,
 }: {
   askDisabled: boolean;
+  selected: boolean;
   canSaveForChat: boolean;
   capturedAt: string | null;
   lookupId: string | null;
@@ -791,7 +794,7 @@ function AnalysisResult({
   onSaveOnly: () => void;
   result: IdentificationResult;
 }) {
-  const summary = getSimpleResultSummary(result);
+  const summary = getSimpleResultSummary(result, selected);
   const modelRouteNotice = getModelRouteNotice(result);
   const [activePanel, setActivePanel] = useState<"overview" | "text" | "sources">("overview");
   const showSafetyWarning = result.isSafetyCritical || result.safetyTriage === "needs_professional";
@@ -822,7 +825,7 @@ function AnalysisResult({
           </p>
         ) : null}
         <p className="mt-3 text-xs leading-5 text-[var(--ds-fg-3)]">Confidence labels are the model's own estimates. They do not represent measured chances of a correct identification.</p>
-        <IssueLine result={result} variant="result" />
+        <IssueLine result={result} variant="result" selected={selected} />
         <p className="mt-3 text-sm leading-6 text-[var(--ds-fg-3)]">{getAnswerBody(result, summary)}</p>
         {capturedAt ? <p className="mt-3 text-xs font-semibold text-[var(--ds-fg-3)]">Captured {capturedAt}</p> : null}
         <QuickActions askDisabled={askDisabled} canSaveForChat={canSaveForChat} lookupId={lookupId} onSaveAndAsk={onSaveAndAsk} onSaveOnly={onSaveOnly} />
@@ -834,7 +837,7 @@ function AnalysisResult({
         <div role="tabpanel" id={`ai-panel-${activePanel}`} aria-labelledby={`ai-tab-${activePanel}`} className="mt-4">
           {activePanel === "overview" ? <>
             <SceneCategoryList result={result} variant="result" />
-            <ResultDetailSections result={result} variant="result" />
+            <ResultDetailSections result={result} variant="result" selected={selected} />
             <CandidateMatches result={result} />
             <FollowUpPrompts lookupId={lookupId} disabled={askDisabled} onSaveAndAsk={onSaveAndAsk} result={result} />
           </> : activePanel === "text" ? <DetectedText result={result} /> : <ScanSources sources={result.sourceLinks} researchTerm={`${result.partName} car part`} />}

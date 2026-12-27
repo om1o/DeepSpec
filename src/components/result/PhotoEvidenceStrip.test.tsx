@@ -10,6 +10,17 @@ const photos: ScanPhoto[] = [
 ];
 
 describe("photo relationship beside the original-photo strip", () => {
+  it("separates an exact crop from the relationship of the two original photos", () => {
+    const rectangle = { x: 0.21, y: 0.33, width: 0.2, height: 0.3 };
+    const crop = { ...photos[0], label: "close_up" as const, id: "detail" };
+    const group = [...photos, crop];
+    const { rerender } = render(<PhotoEvidenceStrip photos={group} selectedPart={{ photoId: photos[0].id, cropPhotoId: crop.id, rectangle }}
+      photoRelationship="independent" onSelect={vi.fn()} />);
+    expect(screen.getByText(/Photo 3 is a crop of Photo 1/)).toBeVisible();
+    expect(screen.getByLabelText("Photo relationship")).toHaveTextContent("Independent examples");
+    rerender(<PhotoEvidenceStrip photos={group} selectedPart={{ photoId: photos[0].id, rectangle }} onSelect={vi.fn()} />);
+    expect(screen.queryByText(/is a crop/)).not.toBeInTheDocument();
+  });
   it.each([
     ["same_part_or_area", "Same part or area of one car — reported by the user, not independently verified."],
     ["independent", "Independent examples — do not assume the same part, vehicle or before-and-after sequence."],

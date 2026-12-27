@@ -81,6 +81,12 @@ On the upload UI, Playwright checked cancellation, keyboard focus, box alignment
 
 Two Chromium checks passed the browser's validated public photos and computed crops through the real local identify handler and Gemini 3.5 Flash-Lite. At 390 pixels it returned Grille in 4,333 ms and at 430 pixels Engine oil dipstick handle in 3,596 ms. Both requested vehicle context and reopened with the original and crop intact. Times are handler-reported model latency. Auth and account services were fixtures. These checks do not verify hosted endpoints, physical phones, fitment or held-out accuracy.
 
+### Read the answer before opening inspection tools
+
+For a selected upload with one original and one linked detail, the first screen pairs both photos with the proposed name. The next step appears before model details. Tap **Overview** for the unaltered photo or **Selected area** to inspect the crop. **Back to answer** restores keyboard focus to the thumbnail. Inspection and reopening use the saved response. Safety guidance and observations about possible damage stay visible, with a reminder that a reported issue may involve a neighboring part.
+
+On December 27 all four simulated browser checks passed. The same checks ran with real Gemini responses in Chromium at 320, 390 and 430 pixels and WebKit at 390 pixels. All four showed the title within the first screen, returned focus, reopened both images and preserved the next step without another request. The first live preview identified all four families. On the revised screen Gemini matched the alternator, dipstick handle and brake caliper but called the selected Mustang grille a front bumper. The harness stopped at the miss, then ran the two remaining cases separately. The caliper answer correctly kept a hub observation separate. These repeated public examples are development checks.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

@@ -1,7 +1,7 @@
 import type { IdentificationResult } from "../../types";
 import { getSimpleResultSummary } from "../../lib/simpleResultSummary";
 import { ORIGINAL_AI_WORDING_MESSAGE, UNLINKED_CONDITION_FLAGS_MESSAGE } from "../../lib/conditionCoverage";
-import { deriveIssue, getConcernFacts, getEvidenceFacts, getSecondarySceneObjects, getVisibleFacts } from "../../lib/resultFacts";
+import { findVisibleIssue, getConcernFacts, getEvidenceFacts, getSecondarySceneObjects, getVisibleFacts, summarize } from "../../lib/resultFacts";
 
 type Variant = "scanner" | "result";
 
@@ -37,14 +37,15 @@ const THEME: Record<Variant, Theme> = {
 };
 
 /** The single visible-issue sentence ("...a dent on the housing"), or nothing when all looks fine. */
-export function IssueLine({ result, variant }: { result: IdentificationResult; variant: Variant }) {
-  const issue = deriveIssue(result);
+export function IssueLine({ result, variant, selected = false }: { result: IdentificationResult; variant: Variant; selected?: boolean }) {
+  const issue = findVisibleIssue(result);
   if (!issue) {
     return null;
   }
   return (
     <p className={`mt-2 text-sm font-bold leading-6 ${THEME[variant].issue}`} data-testid="visible-issue-line">
-      {issue.text}
+      {selected ? <span className="block text-xs font-medium">This may concern another part.</span> : null}
+      {selected ? issue : summarize(issue, 96)}
     </p>
   );
 }
@@ -82,19 +83,23 @@ export function ResultDetailSections({
   result,
   variant,
   compact,
+  showNextStep = true,
+  selected = false,
 }: {
   result: IdentificationResult;
   variant: Variant;
   compact?: boolean;
+  showNextStep?: boolean;
+  selected?: boolean;
 }) {
   const isCompact = compact ?? variant === "scanner";
-  const summary = getSimpleResultSummary(result);
+  const summary = getSimpleResultSummary(result, selected);
   const theme = THEME[variant];
   const sections = [
-    { title: "What we see", facts: getVisibleFacts(result, isCompact) },
+    { title: "What we see", facts: getVisibleFacts(result, isCompact, selected) },
     { title: "Match clues", facts: getEvidenceFacts(result, isCompact) },
     { title: "Original AI flags — unverified", facts: getConcernFacts(result, isCompact), note: `${UNLINKED_CONDITION_FLAGS_MESSAGE} ${ORIGINAL_AI_WORDING_MESSAGE}` },
-    { title: "Next step", facts: summary.nextAction ? [summary.nextAction] : [] },
+    { title: "Next step", facts: showNextStep && summary.nextAction ? [summary.nextAction] : [] },
   ].filter((section) => section.facts.length > 0);
 
   if (!sections.length) {
