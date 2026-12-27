@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { assertAuthSettings } from "./confirmed-session.mjs";
 import { assertQaScanAccess } from "./scan-access.mjs";
 import {
   DEEPSPEC_QA_SCENARIOS,
@@ -2022,15 +2023,11 @@ async function fetchSupabaseAuthSettings(supabaseUrl, supabaseKey) {
       headers: { apikey: supabaseKey },
       method: "GET",
     }, 10_000);
-    const body = await response.json().catch(() => null);
-    const emailEnabled = body?.external?.email === true;
-    const anonymousDisabled = body?.external?.anonymous_users !== true;
-
-    return response.ok && emailEnabled && anonymousDisabled
-      ? { ok: true, message: "Supabase email auth is enabled and anonymous sign-ins are disabled." }
-      : { ok: false, message: `Supabase Auth settings do not match the email-only launch gate. HTTP ${response.status}.` };
+    if (!response.ok) return { ok: false, message: `Could not read Supabase Auth settings. HTTP ${response.status}.` };
+    assertAuthSettings(await response.json());
+    return { ok: true, message: "Supabase guest and email sign-ins are enabled." };
   } catch (error) {
-    return { ok: false, message: `Could not read Supabase Auth settings: ${formatError(error)}` };
+    return { ok: false, message: `Supabase Auth check failed. ${formatError(error)}` };
   }
 }
 
