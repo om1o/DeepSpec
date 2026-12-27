@@ -129,6 +129,21 @@ In v4 an ordinary selected scan asks for visible features without transcribing t
 
 The next battery follow-up preserved the visual clue about the red terminal cover. Its scan said “12-volt vehicle battery”, outside the predefined exact name list. It was a family match on inspection, but the photo did not verify the voltage. The automated score remains a miss for that run. The air filter housing attempt and its retry received 503 responses. Four later cases were not reached.
 
+### Show Gemini the selected detail first
+
+In v5 the Gemini identification request presents a declared crop first. It asks which structure spans that detail, then uses the first original for location and the scene map. The photo numbers, ids, stored order, coordinates and image bytes stay unchanged. The compact fallback uses the same order. Other close-ups do not become selection crops.
+
+On December 27 a paired development check used nine public selections. It alternated which version went first and sent the same image bytes and question in each pair. The experiment changed both the order and the visual instructions. The expected answers stayed outside the request. A separate check of the resulting request parts confirmed the v5 implementation matched the trial.
+
+| Gemini 3.5 Flash-Lite | Answers | Matched names | Passed name, clue and next step checks | Median time for returned answers |
+| --- | ---: | ---: | ---: | ---: |
+| Original first, v4 | 8/9 | 7/9 | 7/9 | 5.14 s |
+| Detail first, v5 | 9/9 | 9/9 | 8/9 | 6.34 s |
+
+The original-first answer named a sprocket in the timing chain selection. The battery request received two 503 responses. Detail first identified the chain after a 503, but the radiator cap explanation described a valve that the top view did not establish. The clue check flagged it. A reverse-order repeat on the chain, grille and tire returned three matching names for detail first and two for original first. The repeated chain answer described the link plates without a retry.
+
+Changing only the thinking setting or adding another framing instruction still yielded a gear or sprocket. Sending just the crop identified the chain but lost the grille to its emblem. The comparison supports keeping both views. Repeated development photos, provider errors and overlapping views make these small counts unsuitable as an accuracy estimate.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

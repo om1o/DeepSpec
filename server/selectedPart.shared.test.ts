@@ -147,13 +147,16 @@ describe("selected-part provider transport", () => {
     if (response.status !== 200) return;
     expect(response.body.result.fitmentConfidence).toBe("needs_catalog_verification");
   });
-  it("retains the original selected region and derived crop on Gemini identify and fallback", async () => {
+  it.each(["backup", "compact"])("shows Gemini the selected crop first and keeps original coordinates on identify and %s fallback", async mode => {
+    const group = [photos[0], photos[1], { ...photos[2], imageBase64: "data:image/png;base64,Y3JvcA==" },
+      { id: "last", label: "overview", imageBase64: "data:image/png;base64,bGFzdA==" }];
     const fetchSpy = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response("{}", { status: 503 }))
       .mockImplementation(async () => providerAnswer());
-    const response = await createIdentifyResponse({ photos, selectedPart, photoRelationship: "independent" }, {
-      GEMINI_API_KEY: "test-key", GEMINI_MODEL: "gemini-primary", GEMINI_FALLBACK_MODELS: "gemini-backup",
+    const response = await createIdentifyResponse({ photos: group, selectedPart, photoRelationship: "independent" }, {
+      GEMINI_API_KEY: "test-key", ...(mode === "backup" ? { GEMINI_MODEL: "gemini-primary", GEMINI_FALLBACK_MODELS: "gemini-backup" } : {}),
     });
+    expect(group.map(photo => photo.id)).toEqual(["original", "another-original", "selected-crop", "last"]);
     expect(response.status).toBe(200);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     for (const [, options] of fetchSpy.mock.calls) {
@@ -165,16 +168,38 @@ describe("selected-part provider transport", () => {
       expect(sent).toContain("box_2d=[200,150,700,550]");
       expect(sent).toContain("trace the marking to the selected object");
       const parts = JSON.parse(sent).contents[0].parts;
-      expect(parts[4].text).toContain("Selected detail");
-      expect(parts[4].text).toContain("center");
-      expect(parts[5].inline_data.data).toBe("aGVsbG8=");
-      expect(parts[2].text).not.toContain("Selected detail");
+      expect(parts[0].text).toContain("Selected detail");
+      expect(parts[0].text).toContain("center");
+      expect(parts[0].text).toContain('Photo 3 metadata: {"id":"selected-crop"');
+      expect(parts[1].inline_data.data).toBe("Y3JvcA==");
+      expect(parts[2].text).toContain('Photo 1 metadata: {"id":"original"');
+      expect(parts[2].text).toContain("Context for placement");
+      expect(parts[3].inline_data.data).toBe("aGVsbG8=");
+      expect(parts[4].text).toContain("another-original");
+      expect(parts[6].text).toContain('Photo 4 metadata: {"id":"last"');
+      expect(parts[7].inline_data.data).toBe("bGFzdA==");
+      expect(sent).toContain("Use the detail crop to identify the part");
+      expect(sent).toContain("The detail was shown before");
+      expect(sent).not.toContain("The images are supplied in this order");
       expect(sent).not.toMatch(/\balternator\b/i);
       expect(sent).toContain("Consider every other original photo separately");
       expect(sent).toContain("sole exception to instructions separating independent or unknown photos");
       expect(sent).toContain("one straight-on close-up of that part's label");
       expect(sent.indexOf('\\"id\\":\\"original\\"')).toBeLessThan(sent.indexOf('\\"id\\":\\"another-original\\"'));
     }
+  });
+
+  it("keeps other close-ups after the original when no image was declared as the selected crop", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => providerAnswer());
+    const response = await createIdentifyResponse({
+      photos: [photos[0], { ...photos[1], label: "close_up" }],
+      selectedPart: { photoId: "original", rectangle: selectedPart.rectangle },
+    }, { GEMINI_API_KEY: "test-key" });
+    expect(response.status).toBe(200);
+    const parts = JSON.parse(String(spy.mock.calls[0][1]?.body)).contents[0].parts;
+    expect(parts[0].text).toContain('Photo 1 metadata: {"id":"original"');
+    expect(parts[2].text).toContain("another-original");
+    expect(JSON.stringify(parts)).not.toContain("Selected detail");
   });
 
   it.each([false, true])("keeps the selected reference outside bounded chat history (research=%s)", async (research) => {
@@ -194,6 +219,7 @@ describe("selected-part provider transport", () => {
       expect(prompt).toContain("Identify and answer about the selected region");
       expect(prompt).toContain("trace the marking to the selected object");
       expect(sent.contents[0].parts[5].text).toContain("Selected detail");
+      expect(prompt).not.toContain("The detail was shown before");
       expect(prompt).not.toMatch(/\balternator\b/i);
       expect(sent.system_instruction.parts[0].text).toContain("transcribe a clearly readable marking");
     }

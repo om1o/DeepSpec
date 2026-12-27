@@ -1220,7 +1220,7 @@ function fetchGeminiIdentify(
             ...geminiPhotoParts(parsed.photos, parsed.selectedPart),
             ...(ocr?.text ? [{ text: buildOcrContext(ocr.text) }] : []),
             ...(sourceContext ? [{ text: sourceContext }] : []),
-            { text: buildIdentifyContextPrompt(parsed) },
+            { text: buildIdentifyContextPrompt(parsed, true) },
             { text: parsed.userMessage },
           ],
         },
@@ -1275,7 +1275,7 @@ function fetchGeminiRescueIdentify(
           parts: [
             ...geminiPhotoParts(parsed.photos, parsed.selectedPart),
             ...(ocr?.text ? [{ text: buildOcrContext(ocr.text) }] : []),
-            { text: buildIdentifyContextPrompt(parsed) },
+            { text: buildIdentifyContextPrompt(parsed, true) },
             { text: parsed.userMessage },
           ],
         },
@@ -1370,9 +1370,9 @@ function parseIdentifyRequest(body: unknown): ParsedIdentifyRequest | { error: I
   };
 }
 
-function buildIdentifyContextPrompt(parsed: ParsedIdentifyRequest) {
+function buildIdentifyContextPrompt(parsed: ParsedIdentifyRequest, detailFirst = false) {
   const sections = [
-    buildPhotoEvidencePrompt(parsed.photos, parsed.photoRelationship, parsed.selectedPart, asksForMarking(parsed.userMessage)),
+    buildPhotoEvidencePrompt(parsed.photos, parsed.photoRelationship, parsed.selectedPart, asksForMarking(parsed.userMessage), detailFirst),
     "For a component, first describe visible shape, connections and mounting points. Compare the closest lookalike and name a distinguishing feature. If the distinguishing area is hidden, keep the identification tentative and ask for one specific view. Keep primaryPart and partName consistent.",
     parsed.selectedPart ? "For this visual identification, suggest only a passive view of already visible features or a professional inspection. Do not request operating, probing, moving or removing parts. Keep each evidence list short." : "",
     formatVehicleContext(parsed.vehicleContext ?? undefined),
