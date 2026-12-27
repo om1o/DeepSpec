@@ -55,6 +55,8 @@ Both suites run the built frontend on a temporary loopback server and execute th
 
 Each case uses a fresh browser context. The runner restarts the browser at each screen size. Camera permission is denied deliberately. The camera recovery cases inject a 1280 × 960 video stream and verify the resolution of the reopened original. The suites simulate model responses and disable cloud sync. They cannot establish live sync, model accuracy, real camera quality or payment processing.
 
+On Windows each WebKit screen size runs in its own worker. After all 30 cases have finished and their results are on disk, the worker has 30 seconds to close. A slow shutdown produces a warning and ends only that worker. Missing results still fail the run, and the deadline does not change the timeout for any browser action.
+
 The separately enabled staging provider check uses the same local session and submits only the repository's engine photo. The server permits one identification request to the configured Gemini endpoint and rejects retries, extra photos and redirects. The staging database check runs separately with two real test accounts.
 
 Each run records `walkthroughs.jsonl` as cases finish, `walkthroughs.json` on completion and `status.json` with the preflight and outcomes. The daily website reports are under `320/`, `390/` and `430/`. The full suite captures screenshots on failure and traces the 390 px reduced-motion guest and shop journeys on each engine, plus the Chromium camera journey at that size. Choose a new `QA_ARTIFACT_DIR` for each run to keep the evidence separate.

@@ -107,7 +107,7 @@ async function browserChecks(mode, startedAt) {
     } else {
       const { runWalkthroughs } = await import("./daily-cloud-walkthrough.mjs");
       const matrix = mode === "matrix";
-      const rows = await runWalkthroughs(origin, qaDir, { mode, withinWindow });
+      const rows = await runWalkthroughs(origin, qaDir, { mode, withinWindow, browserEnv: env });
       for (const row of rows) {
         if (!matrix) {
           for (const step of row.steps) results.push({ ...step, name: row.width + "px " + row.journey + " " + step.name });
