@@ -108,7 +108,7 @@ describe("cloudSync", () => {
     expect(JSON.stringify(lookup)).toBe(original);
   });
 
-  it.each(["saved", "missing-column", "failed-cutout"])("saves all photo/selection evidence separately from AI: %s", async (outcome) => {
+  it.each(["saved", "saved-after-correction", "missing-column", "failed-cutout"])("saves all photo/selection evidence separately from AI: %s", async (outcome) => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
     const upload = vi.fn().mockResolvedValue({ error: null });
@@ -125,7 +125,8 @@ describe("cloudSync", () => {
     lookup.photoRelationship = "independent";
     const box = { x: 0.1, y: 0.1, width: 0.3, height: 0.4, confidence: 0.8 };
     lookup.photos = [{ ...lookup.frame, id: "overview", label: "overview" }, { ...lookup.frame, id: "detail", label: "close_up", imageBase64: "data:image/jpeg;base64,Ynll" }];
-    lookup.selectedPart = { photoId: "overview", rectangle: { x: box.x, y: box.y, width: box.width, height: box.height }, cropPhotoId: "detail" };
+    lookup.selectedPart = { photoId: "overview", rectangle: { x: box.x, y: box.y, width: box.width, height: box.height },
+      ...(outcome === "saved-after-correction" ? { previousCropPhotoId: "detail" } : { cropPhotoId: "detail" }) };
     lookup.isolatedObjects = [
       { name: "Primary", category: "engine", primary: true, focusBox: box, isolatedImageBase64: "data:image/png;base64,YQ==" },
       { name: "Secondary", category: "electrical", primary: false, focusBox: box, isolatedImageBase64: "data:image/png;base64,Yg==" },
@@ -136,8 +137,9 @@ describe("cloudSync", () => {
     const savedAiResult = getLookup(lookup.id)?.result;
     const { syncLookupToCloud } = await import("./cloudSync");
     const result = await syncLookupToCloud(lookup);
-    expect(result.ok).toBe(outcome === "saved");
-    expect(getLookup(lookup.id)?.cloudSave?.status).toBe(outcome === "saved" ? "acknowledged" : "failed");
+    const saved = outcome === "saved" || outcome === "saved-after-correction";
+    expect(result.ok).toBe(saved);
+    expect(getLookup(lookup.id)?.cloudSave?.status).toBe(saved ? "acknowledged" : "failed");
     expect(upload.mock.calls.every(([path, , options]) => path.startsWith("user-1/lookup-1/") && options.upsert === false)).toBe(true);
     if (outcome === "failed-cutout") { expect(scanWrite).not.toHaveBeenCalled(); return; }
     const row = scanWrite.mock.calls[0][0];

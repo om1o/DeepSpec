@@ -70,7 +70,7 @@ export function parseInspectionPhotos(body: Record<string, unknown>, required = 
     photos.push({ id: input.id, label: input.label, ...image });
   }
   const selectedPart = body.selectedPart === undefined ? undefined : normalizeSelectedPart(body.selectedPart, photos.map((photo) => photo.id));
-  if (selectedPart === null) return invalid("The selected part must reference a valid region of the first original photo and an available, distinct crop when supplied.");
+  if (selectedPart === null || selectedPart?.previousCropPhotoId || selectedPart?.correctedAt) return invalid("The selected part must reference a valid region of the first original photo and an available, distinct crop when supplied.");
   return { photos, photoRelationship, ...(selectedPart ? { selectedPart } : {}) };
 }
 

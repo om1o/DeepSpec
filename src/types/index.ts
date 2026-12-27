@@ -369,6 +369,10 @@ export type SelectedPartReference = {
   photoId: string;
   rectangle: { x: number; y: number; width: number; height: number };
   cropPhotoId?: string;
+  /** Retained for inspection after the user moved the box. Never current model input. */
+  previousCropPhotoId?: string;
+  /** Time of the last manual change, including edits without a crop. */
+  correctedAt?: string;
 };
 
 export type ScanAnalysisState = {

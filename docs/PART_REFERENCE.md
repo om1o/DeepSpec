@@ -87,6 +87,12 @@ For a selected upload with one original and one linked detail, the first screen 
 
 On December 27 all four simulated browser checks passed. The same checks ran with real Gemini responses in Chromium at 320, 390 and 430 pixels and WebKit at 390 pixels. All four showed the title within the first screen, returned focus, reopened both images and preserved the next step without another request. The first live preview identified all four families. On the revised screen Gemini matched the alternator, dipstick handle and brake caliper but called the selected Mustang grille a front bumper. The harness stopped at the miss, then ran the two remaining cases separately. The caliper answer correctly kept a hub observation separate. These repeated public examples are development checks.
 
+### Keep corrections separate
+
+Moving the box leaves the earlier crop and conversation available for review. The next scan or follow-up excludes the old crop, answer and earlier messages. This also applies when four originals left no room for a crop. A new answer or message for the edited area remains usable. An unchanged box keeps its original crop.
+
+On December 27 the correction flow passed four simulated browser checks including reload. The associated scanner, results, chat, storage and server checks passed 802 tests in 14 suites. These checks used local fixtures.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

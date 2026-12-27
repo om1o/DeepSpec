@@ -1,4 +1,4 @@
-import type { SelectedPartReference } from "../types/index.js";
+import type { Lookup, SelectedPartReference } from "../types/index.js";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -19,8 +19,26 @@ export function normalizeSelectedPart(value: unknown, photoIds: string[]): Selec
     || !value.photoId.trim() || value.photoId.length > 80 || new Set(photoIds).size !== photoIds.length) return null;
   const rectangle = normalizePartRectangle(value.rectangle);
   if (!rectangle) return null;
-  if (value.cropPhotoId !== undefined && (typeof value.cropPhotoId !== "string" || value.cropPhotoId === value.photoId
-    || !photoIds.includes(value.cropPhotoId))) return null;
+  if (value.cropPhotoId !== undefined && value.previousCropPhotoId !== undefined) return null;
+  if (value.correctedAt !== undefined && (typeof value.correctedAt !== "string" || !Number.isFinite(Date.parse(value.correctedAt)))) return null;
+  const crop = value.cropPhotoId !== undefined ? value.cropPhotoId : value.previousCropPhotoId;
+  if (crop !== undefined && (typeof crop !== "string" || !crop.trim() || crop === value.photoId || !photoIds.includes(crop))) return null;
   return { photoId: value.photoId, rectangle,
-    ...(typeof value.cropPhotoId === "string" ? { cropPhotoId: value.cropPhotoId } : {}) };
+    ...(typeof value.cropPhotoId === "string" ? { cropPhotoId: value.cropPhotoId } : {}),
+    ...(typeof value.previousCropPhotoId === "string" ? { previousCropPhotoId: value.previousCropPhotoId } : {}),
+    ...(typeof value.correctedAt === "string" ? { correctedAt: value.correctedAt } : {}) };
+}
+
+/** Moving the box cannot move an earlier answer or conversation with it. */
+export function answerPredatesSelection(scan: Pick<Lookup, "analyzedAt" | "selectedPart">) {
+  const edited = scan.selectedPart?.correctedAt;
+  if (!edited) return Boolean(scan.selectedPart?.previousCropPhotoId);
+  return !(Date.parse(scan.analyzedAt ?? "") > Date.parse(edited));
+}
+
+export function currentSelectionChat(scan: Pick<Lookup, "chatHistory" | "selectedPart">) {
+  const edited = scan.selectedPart?.correctedAt;
+  if (!edited) return scan.selectedPart?.previousCropPhotoId ? [] : scan.chatHistory;
+  const after = Date.parse(edited);
+  return scan.chatHistory.filter(message => Date.parse(message.timestamp) > after);
 }

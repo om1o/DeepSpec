@@ -9,9 +9,17 @@ describe("selected-part source reference", () => {
     expect(normalizeSelectedPart(selected, ["original", "other-original", "crop"])).toEqual(selected);
     expect(normalizeSelectedPart({ photoId: "photo-1", rectangle }, ["photo-1"])).toEqual({ photoId: "photo-1", rectangle });
   });
+  it("keeps a detached detail for review without making it current evidence", () => {
+    const changed = { photoId: "original", rectangle, previousCropPhotoId: "crop" };
+    expect(normalizeSelectedPart(changed, ["original", "crop"])).toEqual(changed);
+    expect(normalizeSelectedPart(changed, ["original"])).toBeNull();
+    expect(normalizeSelectedPart({ ...changed, previousCropPhotoId: "original" }, ["original", "crop"])).toBeNull();
+    expect(normalizeSelectedPart({ ...selected, previousCropPhotoId: "crop" }, ["original", "crop"])).toBeNull();
+  });
   it.each([
     undefined, null, [], {}, { ...selected, photoId: "crop" }, { ...selected, photoId: "missing" },
     { ...selected, cropPhotoId: "original" }, { ...selected, cropPhotoId: "missing" }, { ...selected, cropPhotoId: null },
+    { ...selected, correctedAt: "yesterday" }, { ...selected, correctedAt: 0 },
     ...[NaN, Infinity, "0.2", -0.1].map((x) => ({ ...selected, rectangle: { ...rectangle, x } })),
     { ...selected, rectangle: { ...rectangle, width: 0 } },
     { ...selected, rectangle: { ...rectangle, width: 0.9 } },

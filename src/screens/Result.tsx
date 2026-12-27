@@ -495,6 +495,7 @@ function ResultView({ id }: { id: string | undefined }) {
               frame={frame}
               photos={scanState.photos}
               photoRelationship={scanState.photoRelationship}
+              selectedPart={scanState.selectedPart}
               lookup={locallySavedLookup ? lookup : null}
               vehicleContext={lookup?.vehicleContext ?? scanState.vehicleContext}
               onRetryBusyChange={setRetryInProgress}
@@ -1007,6 +1008,7 @@ function AnalysisError({
   frame,
   photos,
   photoRelationship,
+  selectedPart,
   lookup,
   message,
   vehicleContext,
@@ -1020,6 +1022,7 @@ function AnalysisError({
   frame: CapturedFrame | null | undefined;
   photos?: ScanAnalysisState["photos"];
   photoRelationship?: ScanAnalysisState["photoRelationship"];
+  selectedPart?: ScanAnalysisState["selectedPart"];
   lookup: Lookup | null;
   vehicleContext?: Lookup["vehicleContext"];
   message: string;
@@ -1070,7 +1073,7 @@ function AnalysisError({
       if (!isCurrentRetry()) return;
       const result = applyShopFitmentContext(await identifyCapturedFrame(identificationFrame, undefined, undefined, {
         vehicleContext, photos: lookup?.photos ?? photos, photoRelationship: lookup ? lookup.photoRelationship : photoRelationship,
-        selectedPart: lookup?.selectedPart,
+        selectedPart: lookup ? lookup.selectedPart : selectedPart,
       }), vehicleContext);
       if (!isCurrentRetry()) return;
       if (lookup) {
@@ -1088,6 +1091,7 @@ function AnalysisError({
           frame: identificationFrame,
           photos,
           photoRelationship,
+          selectedPart,
           result,
           analysisAttemptId: attemptId,
           vehicleContext,

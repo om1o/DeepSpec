@@ -1375,7 +1375,8 @@ describe("Result", () => {
       { ...frame, id: "first", label: "overview" as const },
       { ...frame, id: "second", label: "other" as const, imageBase64: "data:image/jpeg;base64,c2Vjb25k" },
     ];
-    const failure: ScanAnalysisState = { frame, photos, photoRelationship: "independent", errorCode: "network", errorMessage: "Network error" };
+    const selectedPart = { photoId: "first", rectangle: { x: .25, y: .12, width: .24, height: .34 }, correctedAt: "2026-11-17T00:00:00.000Z" };
+    const failure: ScanAnalysisState = { frame, photos, photoRelationship: "independent", selectedPart, errorCode: "network", errorMessage: "Network error" };
     const identify = vi.spyOn(aiService, "identifyCapturedFrame").mockResolvedValue(successfulScan.result!);
     if (source === "device") {
       const saved = makeLookup({ ...failure, result: undefined });
@@ -1384,10 +1385,10 @@ describe("Result", () => {
     } else renderResult(failure);
     expect(screen.getByText(/Independent examples — do not assume/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(identify).toHaveBeenCalledExactlyOnceWith(frame, undefined, undefined, expect.objectContaining({ photos, photoRelationship: "independent" }));
+    expect(identify).toHaveBeenCalledExactlyOnceWith(frame, undefined, undefined, expect.objectContaining({ photos, photoRelationship: "independent", selectedPart }));
     if (source === "unsaved") await userEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
     expect(getLookups()).toHaveLength(1);
-    expect(getLookups()[0]).toMatchObject({ photos, photoRelationship: "independent" });
+    expect(getLookups()[0]).toMatchObject({ photos, photoRelationship: "independent", selectedPart });
   });
 
   it("retries a failed cloud-only HTTPS photo with a data URL and retains vehicle context and identity", async () => {

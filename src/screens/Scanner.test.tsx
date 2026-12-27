@@ -1611,6 +1611,15 @@ describe("Scanner", () => {
       await userEvent.click(screen.getByRole("button", { name: "Back to answer" }));
       expect(screen.getByRole("button", { name: "1. Overview" })).toHaveFocus();
       expect(screen.queryByRole("button", { name: "Zoom in photo" })).not.toBeInTheDocument();
+      await userEvent.keyboard("{Enter}");
+      await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
+      fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "44" } });
+      await userEvent.click(screen.getByRole("button", { name: "Apply area" }));
+      await userEvent.click(screen.getByRole("button", { name: "Back to answer" }));
+      expect(screen.getByRole("button", { name: "2. Earlier crop" })).toBeVisible();
+      expect(screen.getByText(/Moving the box does not update the saved answer/)).toBeVisible();
+      expect(getLookups()[0].selectedPart).toMatchObject({ previousCropPhotoId: options.selectedPart!.cropPhotoId, rectangle: { x: 0.44 } });
+      expect(getLookups()[0].photos).toEqual(options.photos);
       expect(identifyCapturedFrame).toHaveBeenCalledTimes(1);
     } else if (count === 2) {
       expect(screen.getByText(/Photo 3 is a crop of Photo 1/)).toBeVisible();

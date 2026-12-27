@@ -52,6 +52,21 @@ describe("ScanEvidencePanel", () => {
     expect(screen.getByTestId("chat-focus-target")).toHaveStyle({ left: "10%", top: "60%" });
   });
 
+  it("shows a corrected target on the original and labels its prior detail as an earlier crop", async () => {
+    const onDraft = vi.fn();
+    renderPanel({ ...lookup, photos: [
+      { ...lookup.frame, id: "bay", label: "overview" },
+      { ...lookup.frame, imageBase64: "data:image/png;base64,Y3JvcA==", id: "piece", label: "close_up" },
+    ], selectedPart: { photoId: "bay", previousCropPhotoId: "piece", correctedAt: "2026-11-17T00:00:00.000Z", rectangle: { x: 0.3, y: 0.6, width: 0.2, height: 0.3 } } }, onDraft);
+    expect(screen.getByTestId("chat-focus-target")).toHaveStyle({ left: "30%", top: "60%" });
+    expect(screen.getByRole("button", { name: "2. Earlier crop" })).toBeVisible();
+    expect(screen.getByText(/Moving the box does not update the saved answer/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Ask about updated area" }));
+    expect(onDraft).toHaveBeenCalledWith("What part is in the updated area?");
+    expect(screen.getByTestId("chat-focus-target")).not.toHaveTextContent("Alternator");
+    expect(screen.queryByText(/Relationship unknown/)).not.toBeInTheDocument();
+  });
+
   it("shows the saved selected part instead of a later display-mask box", () => {
     renderPanel({ ...lookup, selectedPart: { photoId: "photo-1", rectangle: { x: 0.1, y: 0.6, width: 0.2, height: 0.3 } } });
     expect(screen.getByTestId("chat-focus-target")).toHaveStyle({ left: "10%", top: "60%", width: "20%", height: "30%" });

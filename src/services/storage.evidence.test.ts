@@ -83,6 +83,11 @@ describe("durable visual evidence", () => {
     expect(saveExistingLookup(saved, retry).ok).toBe(false);
     expect(localStorage.getItem(accountStorageKey(LOOKUPS_STORAGE_KEY))).toBe(raw);
   });
+  it("keeps the linked detail when the main rectangle is applied without moving it", () => {
+    const saved = createLookup({ ...state, selectedPart, result: identification }).value;
+    expect(updateLookupVisualSelection(saved.id, box, null, saved).ok).toBe(true);
+    expect(getLookup(saved.id)?.selectedPart).toEqual(selectedPart);
+  });
   it("corrects the main target rectangle, detaches its old crop, and leaves the saved answer intact", () => {
     const saved = createLookup({ ...state, selectedPart, result: identification }).value;
     const originalResult = getLookup(saved.id)!.result;
@@ -90,6 +95,21 @@ describe("durable visual evidence", () => {
     expect(updateLookupVisualSelection(saved.id, nextBox, 0, saved).ok).toBe(true);
     expect(scanStateFromLookup(getLookup(saved.id)!)).toMatchObject({ selectedPart: { photoId: "p0", rectangle: { x: 0.4, y: box.y, width: box.width, height: box.height } }, result: originalResult, photos: state.photos });
     expect(getLookup(saved.id)?.selectedPart).not.toHaveProperty("cropPhotoId");
+    const corrected = getLookup(saved.id)!;
+    expect(corrected.selectedPart?.previousCropPhotoId).toBe("p1");
+    expect(Date.parse(corrected.selectedPart!.correctedAt!)).toBeGreaterThan(0);
+    expect(updateLookupVisualSelection(saved.id, { ...box, x: 0.25 }, null, corrected).ok).toBe(true);
+    expect(getLookup(saved.id)?.selectedPart?.previousCropPhotoId).toBe("p1");
+    expect(getLookup(saved.id)?.photos).toEqual(state.photos);
+  });
+  it("records the edit even if the original scan had no crop", () => {
+    const selected = { photoId: "p0", rectangle: selectedPart.rectangle };
+    const saved = createLookup({ ...state, selectedPart: selected, result: identification }).value;
+    expect(updateLookupVisualSelection(saved.id, { ...box, x: 0.4 }, null, saved).ok).toBe(true);
+    const current = getLookup(saved.id)!;
+    expect(current.photos).toEqual(state.photos);
+    expect(current.selectedPart?.correctedAt).toEqual(expect.any(String));
+    expect(current.selectedPart?.previousCropPhotoId).toBeUndefined();
   });
   it("preserves the main selected part when correcting a secondary object and detects a stale target", () => {
     const saved = createLookup({ ...state, selectedPart, result: identification }).value;

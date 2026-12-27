@@ -102,7 +102,7 @@ const ACCOUNT_SCOPE_CHECK_MS = 50;
 
 // The reusable upload draft contains only the user's originals.
 function uploadOriginals(scan: Pick<ScanAnalysisState, "photos" | "selectedPart">) {
-  const cropId = scan.selectedPart?.cropPhotoId;
+  const cropId = scan.selectedPart?.cropPhotoId ?? scan.selectedPart?.previousCropPhotoId;
   return cropId ? scan.photos?.filter(photo => photo.id !== cropId) : scan.photos;
 }
 
@@ -258,8 +258,9 @@ export default function Scanner() {
   const [photoReviewViewRequest, setPhotoReviewViewRequest] = useState(0);
   const selectedPhoto = scanReview?.scanState.photos?.find((photo) => photo.id === selectedPhotoId);
   const isOverviewPhoto = !selectedPhoto || selectedPhoto.id === scanReview?.scanState.photos?.[0]?.id;
+  const target = scanReview?.scanState.selectedPart;
   const uploadPair = scanReview?.scanState.provenance?.captureMode === "upload" && scanReview.scanState.result
-    && scanReview.scanState.photos?.length === 2 && scanReview.scanState.selectedPart?.cropPhotoId === scanReview.scanState.photos[1].id;
+    && scanReview.scanState.photos?.length === 2 && (target?.cropPhotoId ?? target?.previousCropPhotoId) === scanReview.scanState.photos[1].id;
   const previewSelection = uploadPair && !selectedPhoto;
   const [scanSave, setScanSave] = useState<{ lookupId: string; status: "pending" | "saved" | "local" | "failed" } | null>(null);
   const scanSaveGenerationRef = useRef(0);

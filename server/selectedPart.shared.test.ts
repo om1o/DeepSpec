@@ -377,6 +377,8 @@ describe("selected-part provider transport", () => {
     { ...selectedPart, photoId: "missing" },
     { ...selectedPart, cropPhotoId: "original" },
     { ...selectedPart, cropPhotoId: "missing" },
+    { ...selectedPart, cropPhotoId: undefined, previousCropPhotoId: selectedPart.cropPhotoId },
+    { ...selectedPart, correctedAt: "2026-11-20T00:00:00.000Z" },
     { ...selectedPart, rectangle: { ...selectedPart.rectangle, width: 0 } },
     { ...selectedPart, rectangle: { ...selectedPart.rectangle, x: -0.1 } },
     { ...selectedPart, rectangle: { ...selectedPart.rectangle, x: 0.9 } },

@@ -12,7 +12,7 @@ import { withSafeGuidance } from "../lib/safetyGuidance";
 import { providerVehicleContext } from "../lib/vehicleContext";
 import { hasFirstPhotoIdentityScopePipeline, isPhotoRelationship } from "../lib/photoRelationship";
 import { isAIRequestId } from "../lib/aiRequestId";
-import { normalizeSelectedPart } from "../lib/selectedPart";
+import { answerPredatesSelection, currentSelectionChat, normalizeSelectedPart } from "../lib/selectedPart";
 import {
   SCAN_CATEGORIES,
   type AIInput,
@@ -143,7 +143,7 @@ export async function runAI(input: AIInput, options: AIRequestOptions = {}): Pro
   if (input.type === "vision") {
     if (input.photos) {
       const scope = getAccountScope();
-      const photos = await preparePhotoGroupForRequest(input.photos, options.signal);
+      const photos = await preparePhotoGroupForRequest(activePhotos(input.photos, input.selectedPart), options.signal);
       const body = await postAI<IdentifyApiSuccess>("/api/identify", {
         photos,
         photoRelationship,
@@ -158,6 +158,7 @@ export async function runAI(input: AIInput, options: AIRequestOptions = {}): Pro
         photos.map((photo) => photo.id),
       );
     }
+    if (input.selectedPart?.previousCropPhotoId) throw new AIServiceError("invalid_input", "Reopen the original photos before retrying a changed selection.");
     if (!input.imageBase64) {
       throw new AIServiceError("invalid_input", "No captured image was provided.");
     }
@@ -208,7 +209,12 @@ function selectedPartForRequest(value: unknown, photoIds: string[]): SelectedPar
   if (value === undefined) return undefined;
   const selectedPart = normalizeSelectedPart(value, photoIds);
   if (!selectedPart) throw new AIServiceError("invalid_input", "The selected part no longer matches these photos. Reopen the scan and select its area again.");
-  return selectedPart;
+  const { photoId, rectangle, cropPhotoId } = selectedPart;
+  return { photoId, rectangle, ...(cropPhotoId ? { cropPhotoId } : {}) };
+}
+
+function activePhotos(photos: ScanPhoto[], selection?: SelectedPartReference) {
+  return selection?.previousCropPhotoId ? photos.filter(photo => photo.id !== selection.previousCropPhotoId) : photos;
 }
 
 async function postAI<TSuccess extends object>(
@@ -352,8 +358,8 @@ export async function identifyCapturedFrame(
     throw error;
   });
 
-  return assertIdentificationResult(result, options.photos?.map((photo) => photo.id)
-    ?? (secondFrame ? ["photo-1", "photo-2"] : ["photo-1"]));
+  return assertIdentificationResult(result, options.photos ? activePhotos(options.photos, options.selectedPart).map(photo => photo.id)
+    : (secondFrame ? ["photo-1", "photo-2"] : ["photo-1"]));
 }
 
 function getIdentifyClientTimeoutMs() {
@@ -470,7 +476,8 @@ export async function sendFollowUpDetails(lookup: Lookup, question: string, opti
   } : undefined), photoIds);
   const hasFirstPhotoIdentityScope = hasFirstPhotoIdentityScopePipeline(lookup.result?.modelRun?.pipelineVersion)
     && ((lookup.photos?.length ?? 1) <= 1 || photoRelationship !== "same_part_or_area");
-  const savedIdentityScope = !lookup.result ? "none"
+  const changedSelection = answerPredatesSelection(lookup);
+  const savedIdentityScope = !lookup.result || changedSelection ? "none"
     : hasFirstPhotoIdentityScope ? "first_photo" : "unrecorded";
   const trimmedQuestion = question.trim().slice(0, 500);
   if (!trimmedQuestion) {
@@ -484,11 +491,12 @@ export async function sendFollowUpDetails(lookup: Lookup, question: string, opti
   // exclude customer, registration and technician metadata at the transport edge.
   const vehicleContext = providerVehicleContext(lookup.vehicleContext);
   if (lookup.photos?.length) {
-    const photos = await preparePhotoGroupForRequest(lookup.photos);
-    const photoReview = photoReviewForRelationship(normalizePhotoReview(lookup.result?.photoReview, photos.map((photo) => photo.id)), photoRelationship);
-    const conditionAssessment = normalizeConditionAssessment(lookup.result?.conditionAssessment, photos.map((photo) => photo.id));
+    const photos = await preparePhotoGroupForRequest(activePhotos(lookup.photos, lookup.selectedPart));
+    const photoReview = changedSelection ? undefined : photoReviewForRelationship(normalizePhotoReview(lookup.result?.photoReview, photos.map((photo) => photo.id)), photoRelationship);
+    const conditionAssessment = changedSelection ? undefined : normalizeConditionAssessment(lookup.result?.conditionAssessment, photos.map((photo) => photo.id));
     const result = await postAI<ChatApiSuccess>("/api/chat", {
-      userMessage: buildFollowUpContext(lookup, trimmedQuestion), photos, photoRelationship, savedIdentityScope,
+      userMessage: buildFollowUpContext(lookup, trimmedQuestion),
+      photos, photoRelationship, savedIdentityScope,
       currentQuestion: trimmedQuestion,
       savedSafetyCritical,
       ...(selectedPart ? { selectedPart } : {}),
@@ -512,8 +520,8 @@ export async function sendFollowUpDetails(lookup: Lookup, question: string, opti
   }
   const attachPhoto = imageBase64.length <= 4_000_000 && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(imageBase64) && imageBase64.split(",")[1].length % 4 === 0;
   if (!attachPhoto) throw new AIServiceError("invalid_input", "The saved photo must be a JPEG, PNG, or WebP image small enough for chat. Reopen the scan or use a smaller photo.");
-  const photoReview = photoReviewForRelationship(normalizePhotoReview(lookup.result?.photoReview, ["photo-1"]), photoRelationship);
-  const conditionAssessment = normalizeConditionAssessment(lookup.result?.conditionAssessment, ["photo-1"]);
+  const photoReview = changedSelection ? undefined : photoReviewForRelationship(normalizePhotoReview(lookup.result?.photoReview, ["photo-1"]), photoRelationship);
+  const conditionAssessment = changedSelection ? undefined : normalizeConditionAssessment(lookup.result?.conditionAssessment, ["photo-1"]);
   const result = await postAI<ChatApiSuccess>("/api/chat", {
     userMessage: buildFollowUpContext(lookup, trimmedQuestion),
     currentQuestion: trimmedQuestion,
@@ -852,7 +860,7 @@ function buildFollowUpContext(lookup: Lookup, question: string) {
     ? `${lookup.inspection.functionalStatus.replaceAll("_", " ")} (self-reported inspection)`
     : condition.functionStatus;
   const questionLine = `User question: ${question}`;
-  const facts = [
+  const facts = answerPredatesSelection(lookup) ? "The user moved the selection. Inspect the current box afresh." : [
     `Saved scan category: ${lookup.scanCategory}`,
     `Training label: ${lookup.trainingLabel}`,
     result ? `Part name: ${result.partName}` : "Part name: unknown",
@@ -878,7 +886,7 @@ function buildFollowUpContext(lookup: Lookup, question: string) {
 
   // Older saved conversations can end with an unanswered question being retried.
   // Compare collapsed whitespace so that question is not included twice in the prompt.
-  const history = lookup.chatHistory.slice(-7);
+  const history = currentSelectionChat(lookup).slice(-7);
   const last = history[history.length - 1];
   if (last?.role === "user" && collapseWhitespace(last.content) === collapseWhitespace(question)) {
     history.pop();

@@ -1,5 +1,6 @@
 import { accountStorageKey, getAccountScope, isAccountScopeCurrent } from "../lib/accountScope";
 import { mergeCloudLookup } from "../lib/lookupMerge";
+import { answerPredatesSelection, currentSelectionChat } from "../lib/selectedPart";
 import { PROFESSIONAL_SAFETY_ACTION, safeChatContent, withSafeGuidance } from "../lib/safetyGuidance";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -192,6 +193,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
     try {
       const currentAtSend = getLookup(lookup.id);
       if (!currentAtSend?.result) throw new AIServiceError("invalid_input", "This saved scan changed or was removed. Reopen saved scans.");
+      if (!sameTarget(lookup, currentAtSend)) throw new AIServiceError("invalid_input", AREA_CHANGED);
       let requestLookup = currentAtSend;
       if (hasCloudPhotos(currentAtSend)) {
         let refreshed = cloudEvidenceRef.current;
@@ -205,6 +207,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
         }
         const current = getLookup(lookup.id);
         if (!current) throw new AIServiceError("invalid_input", "This saved scan was removed. Reopen saved scans.");
+        if (!sameTarget(lookup, current)) throw new AIServiceError("invalid_input", AREA_CHANGED);
         requestLookup = mergeChatPhotoReferences(current, refreshed.lookup);
         cloudEvidenceRef.current = refreshed;
         setLookup(requestLookup);
@@ -215,6 +218,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
       if (!isCurrentConversation()) return;
       const currentAfterReply = getLookup(lookup.id);
       if (!currentAfterReply?.result) throw new AIServiceError("invalid_input", "This saved scan changed or was removed. Reopen saved scans.");
+      if (!sameTarget(requestLookup, currentAfterReply)) throw new AIServiceError("invalid_input", AREA_CHANGED);
       const safetyCritical = withSafeGuidance(currentAfterReply.result).isSafetyCritical;
       setLookup(cloudEvidenceRef.current
         ? mergeChatPhotoReferences(currentAfterReply, cloudEvidenceRef.current.lookup)
@@ -247,8 +251,8 @@ function ChatConversation({ id }: { id: string | undefined }) {
   function persistExchange(messages: ChatMessage[]) {
     if (!isCurrentConversation() || !lookup || isChatDisabled || isCloudSyncing) return;
     const current = getLookup(lookup.id);
-    if (!current?.result) {
-      setError("This saved scan changed or was removed. Reopen saved scans.");
+    if (!current?.result || !sameTarget(lookup, current)) {
+      setError(current?.result ? AREA_CHANGED : "This saved scan changed or was removed. Reopen saved scans.");
       setErrorCode("storage");
       return;
     }
@@ -373,7 +377,8 @@ function ChatConversation({ id }: { id: string | undefined }) {
   const canRetryLastQuestion = Boolean(error && !["feature_disabled", "rate_limited", "response_blocked", "too_many_photos"].includes(errorCode ?? "") && !pendingExchange && (pendingQuestion || lastUnansweredUserMessage) && canChat && !isSending);
   const visibleMessages = [...lookup.chatHistory, ...(pendingExchange ?? []).filter((message) => !lookup.chatHistory.some((saved) => saved.id === message.id))];
 
-  const partName = lookup.result?.partName ?? "";
+  const changed = answerPredatesSelection(lookup);
+  const partName = changed ? "" : lookup.result?.partName ?? "";
   const videoQuery = [lookup.vehicleContext?.year, lookup.vehicleContext?.make, lookup.vehicleContext?.model, partName].filter(Boolean).join(" ");
   const learningVideo = [
     { matches: /\balternator\b/i, title: "How an Alternator Works", publisher: "RealPars", url: "https://www.youtube.com/watch?v=QXlOSRjJT8g" },
@@ -388,7 +393,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
           <div>
             <BrandLockup variant="mark" />
             <div className="ds-chat-heading">
-              <p className="ds-eyebrow">{lookup.result?.partName ?? "Saved scan"}</p>
+              <p className="ds-eyebrow">{changed ? "Updated area" : partName || "Saved scan"}</p>
               <h1 className="text-2xl font-bold tracking-tight">Ask DeepSpec</h1>
             </div>
           </div>
@@ -417,7 +422,9 @@ function ChatConversation({ id }: { id: string | undefined }) {
                     key={message.id}
                     className={message.role === "user" ? "ds-chat-message ds-chat-message-user ml-auto" : "ds-chat-message ds-chat-message-assistant mr-auto"}
                   >
-                    <p className="mb-1 text-xs font-bold opacity-80">{message.role === "user" ? "You" : "DeepSpec"}</p>
+                    <p className="mb-1 text-xs font-bold opacity-80">{message.role === "user" ? "You" : "DeepSpec"}
+                      {lookup.selectedPart?.correctedAt && Date.parse(message.timestamp) <= Date.parse(lookup.selectedPart.correctedAt) ? " · Earlier selection" : null}
+                    </p>
                     <ChatMessageContent content={showSafetyWarning && message.role === "assistant" ? safeChatContent(message.content) : message.content} markdown={message.role === "assistant"} />
                     {!showSafetyWarning && message.role === "assistant" && message.sources?.length ? <ScanSources sources={message.sources} title="Sources used for this answer" /> : null}
                     {!showSafetyWarning && searchSuggestionsByMessage[message.id] ? (
@@ -558,7 +565,13 @@ function mergeChatPhotoReferences(local: Lookup, remote: Lookup): Lookup {
   return merged;
 }
 
+const AREA_CHANGED = "The selected area changed. Reopen the scan before asking about the new area.";
+
+function sameTarget(a: Lookup, b: Lookup) {
+  return JSON.stringify(a.selectedPart) === JSON.stringify(b.selectedPart);
+}
+
 function getLastUnansweredUserMessage(lookup: Lookup) {
-  const lastMessage = lookup.chatHistory.at(-1);
+  const lastMessage = currentSelectionChat(lookup).at(-1);
   return lastMessage?.role === "user" ? lastMessage : null;
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { IdentificationResult, Lookup, VisualFocusBox } from "../../types";
+import { answerPredatesSelection } from "../../lib/selectedPart";
 import { ScanSources } from "../result/ScanSources";
 import ScanThumb from "../ui/ScanThumb";
 import { getTrustedFocusBox } from "./scanEvidenceGeometry";
@@ -22,7 +23,8 @@ type ScanEvidencePanelProps = {
 };
 
 export function ScanEvidencePanel({ lookup, onDraftQuestion }: ScanEvidencePanelProps) {
-  const result = lookup.result;
+  const changed = answerPredatesSelection(lookup);
+  const result = changed ? undefined : lookup.result;
   const items = useMemo(() => result ? buildEvidenceItems(result) : [], [result]);
   const [selectedId, setSelectedId] = useState<EvidenceItem["id"]>("identity");
   const [viewedPhotoId, setSelectedPhotoId] = useState<string>();
@@ -32,7 +34,7 @@ export function ScanEvidencePanel({ lookup, onDraftQuestion }: ScanEvidencePanel
   const selected = items.find((item) => item.id === selectedId) ?? items[0];
   const trustedFocus = !selectedPhoto || selectedPhoto.id === (lookup.selectedPart?.photoId ?? lookup.photos?.[0]?.id)
     ? lookup.selectedPart?.rectangle ?? getTrustedFocusBox(lookup.focusBox) : null;
-  const partName = result?.partName ?? "Captured frame";
+  const partName = changed ? "Updated area" : result?.partName ?? "Captured frame";
   const modelRun = result?.modelRun;
 
   return (
@@ -45,17 +47,17 @@ export function ScanEvidencePanel({ lookup, onDraftQuestion }: ScanEvidencePanel
         <Link to={`/result/${lookup.id}`} className="ds-evidence-open">Full result</Link>
       </header>
 
-      <PhotoEvidenceStrip photos={lookup.photos} photoRelationship={lookup.photoRelationship} pipelineVersion={lookup.result ? lookup.result.modelRun?.pipelineVersion : null} selectedId={selectedPhotoId} onSelect={setSelectedPhotoId} />
+      <PhotoEvidenceStrip photos={lookup.photos} selectedPart={lookup.selectedPart} photoRelationship={lookup.photoRelationship} pipelineVersion={lookup.result ? lookup.result.modelRun?.pipelineVersion : null} selectedId={selectedPhotoId} onSelect={setSelectedPhotoId} />
 
       <div className="ds-evidence-stage" data-has-locked-target={trustedFocus ? "true" : "false"}>
         <ScanThumb alt={`Saved photo of ${partName}`} className="ds-evidence-photo" src={selectedPhoto?.imageBase64 ?? lookup.frame.imageBase64} />
         {trustedFocus ? (
           <button
-            aria-label={`Inspect detected ${partName}`}
+            aria-label={changed ? "Ask about updated area" : `Inspect detected ${partName}`}
             aria-pressed={selected?.id === "identity"}
             className="ds-evidence-target"
             data-testid="chat-focus-target"
-            onClick={() => setSelectedId("identity")}
+            onClick={() => changed ? onDraftQuestion("What part is in the updated area?") : setSelectedId("identity")}
             style={percentBox(trustedFocus)}
             type="button"
           >
@@ -72,7 +74,7 @@ export function ScanEvidencePanel({ lookup, onDraftQuestion }: ScanEvidencePanel
         </p>
       ) : null}
 
-      <PhotoReviewPanel scan={lookup} onSelectPhoto={setSelectedPhotoId} />
+      {!changed ? <PhotoReviewPanel scan={lookup} onSelectPhoto={setSelectedPhotoId} /> : null}
 
       {selected ? (
         <>

@@ -110,6 +110,21 @@ describe("Chat", () => {
     expect(getLookup(lookup.id)?.chatHistory.at(-1)?.content).toBe(PROFESSIONAL_SAFETY_ACTION);
   });
 
+  it("does not attach a late answer to a selection moved in another tab", async () => {
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([lookup]));
+    let finishReply!: (value: string) => void;
+    sendFollowUpMock.mockReturnValueOnce(new Promise(resolve => { finishReply = resolve; }));
+    renderChat(`/result/${lookup.id}/chat`);
+    await userEvent.type(screen.getByLabelText("Ask a follow-up question"), "Which area?");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    const changed = { ...lookup, selectedPart: { photoId: "photo-1", rectangle: { x: .05, y: .05, width: .4, height: .5 } } };
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([changed]));
+    await act(async () => { finishReply("Answer for an earlier box"); });
+    expect(screen.queryByText("Answer for an earlier box")).not.toBeInTheDocument();
+    expect(getLookup(lookup.id)?.chatHistory).toEqual(lookup.chatHistory);
+    expect(screen.getByText(/selected area changed/i)).toBeVisible();
+  });
+
   it("replaces an in-flight provider reply when another tab marks the scan critical", async () => {
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([lookup]));
     let finishReply!: (value: string) => void;

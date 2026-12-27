@@ -77,11 +77,18 @@ export function correctScanSelection<T extends ScanAnalysisState>(state: T, box:
     : Number.isInteger(objectIndex) && objectIndex >= 0 ? orderSceneObjects(state.isolatedObjects ?? [])[objectIndex] : undefined;
   if (objectIndex !== null && !selected) throw new Error("The selected part is no longer available. Reopen the scan.");
   const updatePrimary = objectIndex === null || selected?.primary;
+  const previousCropPhotoId = state.selectedPart?.cropPhotoId ?? state.selectedPart?.previousCropPhotoId;
+  const old = state.selectedPart?.rectangle;
+  const changed = !old || old.x !== focusBox.x || old.y !== focusBox.y || old.width !== focusBox.width || old.height !== focusBox.height;
+  const correctedAt = new Date().toISOString();
   return { ...state,
     ...(updatePrimary ? { focusBox, focusMode: "crop", isolatedImageBase64: "",
-      selectedPart: { photoId: state.photos?.[0]?.id ?? "photo-1", rectangle: { x: focusBox.x, y: focusBox.y, width: focusBox.width, height: focusBox.height } },
+      selectedPart: changed ? { photoId: state.photos?.[0]?.id ?? "photo-1", correctedAt,
+        rectangle: { x: focusBox.x, y: focusBox.y, width: focusBox.width, height: focusBox.height },
+        ...(previousCropPhotoId ? { previousCropPhotoId } : {}),
+      } : state.selectedPart,
     } : {}),
     ...(selected ? { isolatedObjects: state.isolatedObjects!.map((o) => o === selected
-      ? { ...o, focusBox, focusMode: "crop" as const, isolatedImageBase64: "", correctedAt: new Date().toISOString() } : o) } : {}),
+      ? { ...o, focusBox, focusMode: "crop" as const, isolatedImageBase64: "", correctedAt } : o) } : {}),
   };
 }
