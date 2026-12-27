@@ -1,0 +1,27 @@
+# Component and vehicle evidence
+
+DeepSpec sends the original image, the selected rectangle and any declared crop through the existing provider request. The model should distinguish visible features from hypotheses and compare the nearest lookalike. A plain image scan starts without suggested part names. When the question names a component, the server can supply up to three short guides for comparison. Follow-up chat can also use the saved part name when identity belongs to the first photo. These hints do not become observations, score boosts, source links or proof of fitment.
+
+If an uncertain scan names a known component and supplies only a generic retake instruction, the result can ask for a more specific angle. Safety, condition evidence, a selected label request and existing specific guidance have priority. This does not add another model call. See [the guide lookup](../server/partReference.ts) and [integration checks](../server/partReference.test.ts).
+
+## Coverage
+
+- The [mechanical](../server/mechanicalParts.ts) and [vehicle](../server/vehicleParts.ts) guides contain 195 original descriptions, 375 aliases and 595 possible visual cues. Actual designs vary. They are descriptive aids, not a manufacturer catalog. Terminology references include [DENSO](https://www.denso-am.eu/products/engine-management-systems/mass-air-flow-sensors), [Bosch](https://www.bosch-mobility.com/en/solutions/fuel-supply/fuel-rail-di/), [DOE](https://afdc.energy.gov/vehicles/how-do-all-electric-cars-work) and [MOOG](https://www.moogparts.com/parts-matter/all-about-tie-rods.html).
+- The [EPA vehicle extract](../datasets/verified/epa-vehicles.json) is derived from the [OpenDataSoft mirror](https://public.opendatasoft.com/explore/dataset/all-vehicles-model/information/) of US EPA data. [Metadata](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model) identifies the June 3, 2024 snapshot as public domain. See the [EPA data license](https://edg.epa.gov/EPA_Data_License.htm) and [field descriptions](https://www.fueleconomy.gov/feg/ws/). No agency endorsement is implied.
+- The extract has 47,523 source IDs across 23,988 normalized year, make and model keys for model years 1984 through partial 2025. The 43,839 grouped descriptions use displacement, cylinders, alternative powertrain type or primary fuel, drive and transmission where available. Source IDs stay in the index to trace merged records. A description is not a trim, an engine code or a unique vehicle. Coverage is incomplete, including omissions mentioned in the source metadata. No emissions, price, MPG or replacement claims are derived from it.
+- The server uses only a confirmed year, make and model for lookup. It matches exact normalized keys, never fuzzy model names. A missing match leaves the existing flow intact. Where more than six configurations exist the prompt requests clarification. The server does not send a VIN to this dataset or make a network request for this lookup.
+- [Three licensed photos](../server/fixtures/parts/README.md) exercise five selections. The tests send the actual bytes to a mocked provider and check the request. Model answers are fixtures. These photos are excluded from training and held-out evaluation. Follow the [selected-part comparison protocol](SELECTED_PART_COMPARISON.md) for real scoring.
+
+## Rebuild and verify
+
+From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.
+
+```powershell
+New-Item -ItemType Directory -Force artifacts/pilot/parts
+curl.exe -fsSL https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv -o artifacts/pilot/parts/all.csv
+python scripts/build-epa-reference.py artifacts/pilot/parts/all.csv
+git diff --exit-code -- datasets/verified/epa-vehicles.json
+npm test -- server/partReference.test.ts server/selectedPart.shared.test.ts server/vercel-layout.test.ts src/services/selectedPartFlow.test.ts
+```
+
+The builder rejects changed CSV bytes. Before refreshing, check license, schema, sample rows, ID uniqueness, coverage and any changed ordering. Update the checksum, snapshot date, coverage assertions and documentation together. No application requests depend on the mirror being available.

@@ -1,4 +1,5 @@
 import { MAX_SCENE_COMPONENTS, normalizePartRectangle } from "../src/lib/selectedPart.js";
+import { partHints, referenceFor, vehicleOptions } from "./partReference.js";
 import { SCENE_COMPONENT_PROMPT, CONDITION_ASSESSMENT_PROMPT, PHOTO_REVIEW_PROMPT, IDENTIFY_PROMPT, IDENTIFY_PROMPT_VERSION, IDENTIFY_PIPELINE_VERSION } from "../src/services/systemPrompts.js";
 import { normalizeConditionAssessment } from "../src/lib/conditionAssessment.js";
 import { normalizePhotoReview } from "../src/lib/photoReview.js";
@@ -99,6 +100,7 @@ const CREDENTIALED_PROVIDER_HOSTS: Record<"gemini" | "groq" | "huggingface" | "h
   huggingface_ocr: new Set(["api-inference.huggingface.co"]),
 };
 
+const CATALOG_FALLBACK = "Use the visible identification as a starting point; check the exact replacement in an authorized parts catalog.";
 const GEMINI_IDENTIFY_PROMPT = [
   "Identify the main visible vehicle part or damage from the photo.",
   `Return only JSON with: partName, confidence, confidenceScore, confidenceRange, confirmationNeed, scanCategory, whatItDoes, visibleObservations, evidence, evidenceRegions, sceneObjects, concerns, conditionAssessment, photoReview, candidateMatches, primaryPart, candidateParts, possibleVehicleContexts, measurements, requiredNextEvidence, fitmentConfidence, safetyTriage, isSafetyCritical, nextAction, needsBetterPhoto, sourceLinks.`,
@@ -1217,7 +1219,7 @@ function fetchGeminiIdentify(
             ...geminiPhotoParts(parsed.photos),
             ...(ocr?.text ? [{ text: buildOcrContext(ocr.text) }] : []),
             ...(sourceContext ? [{ text: sourceContext }] : []),
-            ...(buildIdentifyContextPrompt(parsed) ? [{ text: buildIdentifyContextPrompt(parsed) }] : []),
+            { text: buildIdentifyContextPrompt(parsed) },
             { text: parsed.userMessage },
           ],
         },
@@ -1365,7 +1367,13 @@ function parseIdentifyRequest(body: unknown): ParsedIdentifyRequest | { error: I
 }
 
 function buildIdentifyContextPrompt(parsed: ParsedIdentifyRequest) {
-  const sections = [buildPhotoEvidencePrompt(parsed.photos, parsed.photoRelationship, parsed.selectedPart), formatVehicleContext(parsed.vehicleContext ?? undefined)];
+  const sections = [
+    buildPhotoEvidencePrompt(parsed.photos, parsed.photoRelationship, parsed.selectedPart),
+    "For a component, first describe visible shape, connections and mounting points. Compare the closest lookalike and name a distinguishing feature. If the distinguishing area is hidden, keep the identification tentative and ask for one specific view. Keep primaryPart and partName consistent.",
+    formatVehicleContext(parsed.vehicleContext ?? undefined),
+    vehicleOptions(parsed.vehicleContext ?? undefined),
+    partHints(parsed.userMessage),
+  ].filter(Boolean);
 
   if (parsed.measurementContext) {
     const context = parsed.measurementContext;
@@ -1574,7 +1582,7 @@ function toIdentificationResult(value: unknown, allowedPhotoIds: readonly string
     ? value.nextAction
     : typeof base.nextAction === "string" && base.nextAction.trim()
       ? base.nextAction
-    : "Use the visible identification as a starting point; check the exact replacement in an authorized parts catalog.";
+      : CATALOG_FALLBACK;
 
   return {
     partName,
@@ -2163,8 +2171,13 @@ function normalizeIdentificationResult(
   const evidenceRegions = normalizeEvidenceRegions(result.evidenceRegions, visibleObservations, cleanEvidence, partName);
   const sourceLinks = normalizeSourceLinks(result.sourceLinks, datasetMatches, partName);
   const conditionEvidenceRequest = result.conditionAssessment?.nextEvidence?.request;
-  const requiredNextEvidence = normalizeRequiredNextEvidence(result.requiredNextEvidence, confirmationNeed, needsBetterPhoto);
-  const nextAction = normalizeNextAction(result.nextAction, safety.safetyTriage, needsBetterPhoto, partName);
+  const genericAction = result.nextAction === CATALOG_FALLBACK
+    || /^(?:(?:please )?(?:take |send |upload )?(?:a |one )?(?:clearer |better |another |new )?(?:photo|picture|image)(?: from another angle)?[.!]?)?$/i.test(result.nextAction.trim());
+  const guidePhoto = genericAction && needsBetterPhoto && !safety.isSafetyCritical && !selectedIdentity?.needsCloseUp
+    && !conditionEvidenceRequest && !result.requiredNextEvidence?.length && confirmationNeed !== "reference_needed"
+    ? referenceFor(partName)?.photo : undefined;
+  const requiredNextEvidence = guidePhoto ? [guidePhoto] : normalizeRequiredNextEvidence(result.requiredNextEvidence, confirmationNeed, needsBetterPhoto);
+  const nextAction = guidePhoto ?? normalizeNextAction(result.nextAction, safety.safetyTriage, needsBetterPhoto, partName);
   const orderedNextEvidence = conditionEvidenceRequest
     ? selectedIdentity?.needsCloseUp
       ? [...requiredNextEvidence.filter((item) => item !== conditionEvidenceRequest), conditionEvidenceRequest]

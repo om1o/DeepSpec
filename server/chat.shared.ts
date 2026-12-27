@@ -1,6 +1,7 @@
 import { CHAT_USER_MESSAGE_MAX_CHARS, FOLLOWUP_PROMPT } from "../src/services/systemPrompts.js";
 import type { PhotoRelationship, PhotoReview, SelectedPartReference, SourceLink, VehicleContext } from "../src/types/index.js";
 import { formatVehicleContext, providerVehicleContext } from "../src/lib/vehicleContext.js";
+import { partHints, vehicleOptions } from "./partReference.js";
 import { SAFETY_CHAT_ACTION, SAFETY_FITMENT_ACTION, UNVERIFIED_FITMENT_BOUNDARY } from "../src/lib/safetyGuidance.js";
 import { INDEPENDENT_PHOTO_COMPARISON_MESSAGE, normalizePhotoReview, photoReviewForRelationship } from "../src/lib/photoReview.js";
 import { buildConditionCoverage, formatConditionCoverage, UNLINKED_CONDITION_FLAGS_MESSAGE } from "../src/lib/conditionCoverage.js";
@@ -210,9 +211,13 @@ function uniqueStrings(values: string[]) {
 }
 
 function chatEvidencePrompt(request: ChatRequest, researchContext = "") {
+  const savedPart = request.savedIdentityScope === "first_photo"
+    ? /^Part name: ([^\r\n]{1,100})$/m.exec(request.userMessage)?.[1] : undefined;
   return [
     request.userMessage,
     formatVehicleContext(request.vehicleContext),
+    vehicleOptions(request.vehicleContext),
+    partHints(request.currentQuestion, savedPart),
     researchContext,
     buildPhotoEvidencePrompt(request.photos, request.photoRelationship, request.selectedPart),
     savedIdentityScopePrompt(request.savedIdentityScope),

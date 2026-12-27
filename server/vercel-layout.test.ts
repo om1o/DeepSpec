@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { matchesGlob, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import accountEntitlement from "../api/account-entitlement";
 import billingCheckout from "../api/billing-checkout";
@@ -73,10 +73,16 @@ describe("Vercel Hobby deployment layout", () => {
     expect(files.length).toBeLessThanOrEqual(12);
   });
 
-  it("ships the existing verified source index with identification", () => {
+  it("ships the verified source index and both vehicle reference lookups", () => {
     const config = JSON.parse(readFileSync(resolve(process.cwd(), "vercel.json"), "utf8"));
-    const indexPath = config.functions["api/identify.ts"].includeFiles;
-    expect(indexPath).toBe("datasets/verified/hf-automotive-sources-v1/records.jsonl");
+    const indexPath = "datasets/verified/hf-automotive-sources-v1/records.jsonl";
+    const vehiclePath = "datasets/verified/epa-vehicles.json";
+    expect(matchesGlob(indexPath, config.functions["api/identify.ts"].includeFiles)).toBe(true);
+    for (const route of ["api/identify.ts", "api/chat.ts"]) {
+      expect(matchesGlob(vehiclePath, config.functions[route].includeFiles)).toBe(true);
+    }
+    const vehicles = JSON.parse(readFileSync(resolve(process.cwd(), vehiclePath), "utf8"));
+    expect(Object.keys(vehicles)).toHaveLength(23988);
     const records = readFileSync(resolve(process.cwd(), indexPath), "utf8")
       .trim().split(/\r?\n/).map((line) => JSON.parse(line));
     expect(records.length).toBeGreaterThan(0);
