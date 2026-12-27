@@ -58,9 +58,48 @@ describe("selected image evidence", () => {
     expect(JSON.stringify(result)).not.toContain("M-15");
   });
 
+  it.each([
+    "In the selected crop, the selected part label clearly reads 'USE ONLY D.D. DOT 3 OR DOT 4 BRAKE FLUID' on the black cap.",
+    "In the selected crop, the selected part label clearly reads '5 00 M-15'.",
+    "In the selected crop, the selected part label clearly reads 81190-7.",
+    "The label on the cap says PREMIUM ONLY.",
+    "The fluid specification is DOT 4.",
+    "Marked SAE 5W-30.",
+    "Inflate to 36 PSI.",
+  ])("does not volunteer unverified service specifications or text on a plain scan: %s", async reading => {
+    const result = await identify({ ...scan, evidence: [cue, reading], visibleObservations: [cue, reading],
+      primaryPart: { ...primary, evidence: [cue, reading] }, whatItDoes: reading });
+    expect(result.evidence).toEqual([cue]);
+    expect(result.visibleObservations).toEqual([cue]);
+    expect(result.primaryPart?.evidence).toEqual([cue]);
+    expect(result.needsBetterPhoto).toBe(false);
+    expect(JSON.stringify(result)).not.toMatch(/PREMIUM|USE ONLY|DOT [34]|M-15|81190-7|5W-30|36 PSI/);
+    expect(String(vi.mocked(fetch).mock.calls[0][1]?.body)).toContain("Do not transcribe");
+  });
+
+  it("removes an unverified fluid grade from the title and all alternatives", async () => {
+    const name = "Brake fluid reservoir (DOT 4)";
+    const main = { ...primary, partName: name, scanCategory: "brakes" };
+    const result = await identify({ ...scan, partName: name, scanCategory: "brakes", primaryPart: main, candidateParts: [main] });
+    expect(result.partName).toBe("Brake fluid reservoir");
+    expect(result.primaryPart?.partName).toBe(result.partName);
+    expect(result.isSafetyCritical).toBe(true);
+    expect(JSON.stringify(result)).not.toContain("DOT 4");
+  });
+
+  it("keeps photo references distinct from identifiers printed on a component", async () => {
+    const text = "Photo detail-123 shows two metal ears on the cap.";
+    const result = await identify({ ...scan, evidence: [text], visibleObservations: [text], primaryPart: { ...primary, evidence: [text] } },
+      { photos: [photos[0], { ...photos[1], id: "detail-123" }], selectedPart: { ...selectedPart, cropPhotoId: "detail-123" } });
+    expect(result.evidence).toEqual([text]);
+    expect(result.needsBetterPhoto).toBe(false);
+  });
+
   it("still allows a visible label on a single original with no crop to conflict with", async () => {
     const evidence = ["The selected part label clearly reads AB-123."];
-    const result = await identify({ ...scan, evidence }, { photos: photos.slice(0, 1), selectedPart: { photoId: "original", rectangle } });
+    const result = await identify({ ...scan, evidence }, {
+      photos: photos.slice(0, 1), selectedPart: { photoId: "original", rectangle }, userMessage: "Read the selected marking.",
+    });
     expect(result.evidence).toEqual(evidence);
   });
 

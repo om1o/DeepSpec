@@ -2,7 +2,7 @@ import { CHAT_USER_MESSAGE_MAX_CHARS, FOLLOWUP_PROMPT } from "../src/services/sy
 import type { PhotoRelationship, PhotoReview, SelectedPartReference, SourceLink, VehicleContext } from "../src/types/index.js";
 import { formatVehicleContext, providerVehicleContext } from "../src/lib/vehicleContext.js";
 import { partHints, vehicleOptions } from "./partReference.js";
-import { asksForMarking, formatMarkingAnswer, markingCodes, selectedTranscriptions } from "./selectedMarking.js";
+import { asksForMarking, claimsReading, formatMarkingAnswer, markingCodes, selectedTranscriptions } from "./selectedMarking.js";
 import { SAFETY_CHAT_ACTION, SAFETY_FITMENT_ACTION, UNVERIFIED_FITMENT_BOUNDARY } from "../src/lib/safetyGuidance.js";
 import { INDEPENDENT_PHOTO_COMPARISON_MESSAGE, normalizePhotoReview, photoReviewForRelationship } from "../src/lib/photoReview.js";
 import { buildConditionCoverage, formatConditionCoverage, UNLINKED_CONDITION_FLAGS_MESSAGE } from "../src/lib/conditionCoverage.js";
@@ -241,7 +241,7 @@ function chatEvidencePrompt(request: ChatRequest, researchContext = "") {
     vehicleOptions(request.vehicleContext),
     partHints(request.currentQuestion, savedPart),
     researchContext,
-    buildPhotoEvidencePrompt(request.photos, request.photoRelationship, request.selectedPart),
+    buildPhotoEvidencePrompt(request.photos, request.photoRelationship, request.selectedPart, asksForMarking(request.currentQuestion)),
     savedIdentityScopePrompt(request.savedIdentityScope),
     savedConditionPrompt(request),
     savedPhotoReviewPrompt(request),
@@ -558,6 +558,10 @@ function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest
     .replace(/\bx\s*[:=]\s*0\.\d+\s*,\s*y\s*[:=]\s*0\.\d+\b/gi, "");
   const codes = markingCodes(answer);
   const requested = asksForMarking(request.currentQuestion);
+  if (!requested && (codes.length || claimsReading(answer))) {
+    const kept = answer.split(/(?<=[.!?])\s+|[;\n]+/).filter(line => !markingCodes(line).length && !claimsReading(line));
+    return formatMarkingAnswer(kept.join(" ").trim()) || REQUEST_SELECTED_LABEL;
+  }
   const display = formatMarkingAnswer(message) || REQUEST_SELECTED_LABEL;
   if (!codes.length) {
     if (!requested || statesIdentifierLimit(message)) return display;
@@ -567,10 +571,6 @@ function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest
   const requireCrop = Boolean(request.selectedPart.cropPhotoId && !markingCrop(request));
   const readable = textOnly ? new Set<string>() : selectedTranscriptions([answer], requireCrop);
   if (codes.every(value => readable.has(value))) return display;
-  if (!requested) {
-    const kept = answer.split(/(?<=[.!?])\s+|[;\n]+/).filter(clause => markingCodes(clause).every(value => readable.has(value)));
-    return formatMarkingAnswer(kept.join(" ").trim()) || REQUEST_SELECTED_LABEL;
-  }
   return REQUEST_SELECTED_LABEL;
 }
 

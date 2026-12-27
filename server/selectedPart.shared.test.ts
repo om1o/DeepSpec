@@ -104,6 +104,16 @@ describe("selected-part provider transport", () => {
     expect(response).toMatchObject({ status: 200, body: { message: clue } });
   });
 
+  it("keeps only the visible shape when ordinary chat volunteers a fluid specification", async () => {
+    const clue = "The container is translucent with a dark cap.";
+    const message = clue + " In the selected crop, the selected part label clearly reads DOT 4.";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
+    }));
+    await expect(createChatResponse({ userMessage: "Why that part?", photos, selectedPart }, { GEMINI_API_KEY: "test-key" }))
+      .resolves.toMatchObject({ status: 200, body: { message: clue } });
+  });
+
   it("preserves a fuse rating without naming it as a part number", async () => {
     const message = 'The selected part label clearly reads "30A". This is a current rating.';
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
@@ -159,7 +169,6 @@ describe("selected-part provider transport", () => {
       expect(parts[4].text).toContain("center");
       expect(parts[5].inline_data.data).toBe("aGVsbG8=");
       expect(parts[2].text).not.toContain("Selected detail");
-      expect(sent).toContain("In the selected crop, the selected part label clearly reads");
       expect(sent).not.toMatch(/\balternator\b/i);
       expect(sent).toContain("Consider every other original photo separately");
       expect(sent).toContain("sole exception to instructions separating independent or unknown photos");
@@ -317,7 +326,7 @@ describe("selected-part provider transport", () => {
       }) }] } }],
     }), { status: 200, headers: { "Content-Type": "application/json" } }));
 
-    const response = await createIdentifyResponse({ photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    const response = await createIdentifyResponse({ photos, selectedPart, userMessage: "Read the label." }, { GEMINI_API_KEY: "test-key" });
     expect(response.status).toBe(200);
     if (response.status !== 200) return;
     expect(response.body.result.partName).toBe("Alternator");
@@ -464,7 +473,7 @@ describe("selected-part provider transport", () => {
   });
 
   it("retains a readable selected-label transcription as evidence without treating it as verified fitment", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+    const provider = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
       candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({
         ...identification,
         partName: "Alternator 104210-1230",
@@ -474,9 +483,10 @@ describe("selected-part provider transport", () => {
       }) }] } }],
     }), { status: 200, headers: { "Content-Type": "application/json" } }));
 
-    const response = await createIdentifyResponse({ photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    const response = await createIdentifyResponse({ photos, selectedPart, userMessage: "Read this label." }, { GEMINI_API_KEY: "test-key" });
     expect(response.status).toBe(200);
     if (response.status !== 200) return;
+    expect(String(provider.mock.calls[0][1]?.body)).toContain("In the selected crop, the selected part label clearly reads");
     expect(response.body.result.partName).toBe("Alternator");
     expect(response.body.result.evidence).toContain("In the selected crop, the clearly readable label on the selected part says 104210-1230.");
     expect(response.body.result.fitmentConfidence).toBe("needs_vehicle_context");

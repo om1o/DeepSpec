@@ -31,7 +31,8 @@ export function hasFirstPhotoIdentityScopePipeline(version?: string | null): boo
     || version === "identify-pipeline-2026-12-26-part-reference-v1"
     || version === "identify-pipeline-2026-12-27-selected-evidence-v1"
     || version === "identify-pipeline-2026-12-27-selected-evidence-v2"
-    || version === "identify-pipeline-2026-12-27-selected-evidence-v3";
+    || version === "identify-pipeline-2026-12-27-selected-evidence-v3"
+    || version === "identify-pipeline-2026-12-27-selected-evidence-v4";
 }
 
 /** null means no identification result; undefined means its pipeline was not recorded. */

@@ -103,7 +103,7 @@ function selectionBox({ x, y, width, height }: SelectedPartReference["rectangle"
   return [Math.floor(y * 1000), Math.floor(x * 1000), Math.ceil((y + height) * 1000), Math.ceil((x + width) * 1000)];
 }
 
-export function buildPhotoEvidencePrompt(photos: InspectionPhoto[], relationship: PhotoRelationship = "unknown", selectedPart?: SelectedPartReference) {
+export function buildPhotoEvidencePrompt(photos: InspectionPhoto[], relationship: PhotoRelationship = "unknown", selectedPart?: SelectedPartReference, readMarkings = false) {
   if (!photos.length) return "";
   return [
     ...(photos.length === 1 ? [
@@ -132,9 +132,11 @@ export function buildPhotoEvidencePrompt(photos: InspectionPhoto[], relationship
       ...(selectedPart.cropPhotoId ? ["The cropPhotoId image is a declared derived crop of that region, not a new camera angle or an independent example. It is the sole exception to instructions separating independent or unknown photos: use it only to inspect the same selected part, including its visibly readable markings. All other originals retain their stated relationship. Keep identity and geometry anchored to the first original photo, never the crop coordinate system."] : []),
       "For a simple identification question, lead with the visible part family and a distinguishing clue. Omit selection coordinates from prose. Only ask for more evidence if needed for the user's question. Never suggest a view that requires removal or disassembly.",
       "Keep markings on the object that visibly bears them. Before quoting text, trace the marking to the selected object. Never copy a neighbor's number or infer an exact number from shape. Keep part names free of codes. Literal text is not verified OEM identity, fitment or compatibility. If the user asks for a number that is unreadable, say so and request one straight-on close-up of that part's label with the text filling the frame and in focus.",
-      selectedPart.cropPhotoId
-        ? "Quote a code only if legible on the target inside the crop itself. Use a separate evidence sentence for each, beginning 'In the selected crop, the selected part label clearly reads'. Ignore markings visible only in the overview."
-        : "Only for text clearly legible inside the selection, write a separate evidence sentence for each code beginning 'The selected part label clearly reads'.",
+      !readMarkings
+        ? "Do not transcribe labels, numbers, fluid grades or service specifications in a visual identification. Describe the physical shape, connections and visible symbols. Never fill in text from a familiar design."
+        : selectedPart.cropPhotoId
+          ? "Quote a code only if legible on the target inside the crop itself. Use a separate evidence sentence for each, beginning 'In the selected crop, the selected part label clearly reads'. Ignore markings visible only in the overview."
+          : "Only for text clearly legible inside the selection, write a separate evidence sentence for each code beginning 'The selected part label clearly reads'.",
     ] : []),
   ].join("\n");
 }

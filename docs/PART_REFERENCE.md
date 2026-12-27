@@ -123,6 +123,10 @@ The v3 prompt marks the detail immediately before its image. A selected answer w
 
 In the first live engine-room run on v3, five of six names matched. The cap answer now described the metal ears. On the timing chain selection the answer named the adjacent camshaft sprocket with high confidence. It also claimed to read a fluid specification on the reservoir cap. A side-by-side inspection of the detail did not support that transcription. Location words alone cannot validate a reading. The first six-case exterior run stopped after the alternator and follow-up when both dipstick attempts received 503 responses.
 
+In v4 an ordinary selected scan asks for visible features without transcribing text. The server filters unsolicited readings and common service specifications. A deliberate marking question is separate. This reduces one source of false claims and cannot validate every reading. The repeated engine check again matched five of six families, still missing the timing chain. The reservoir answer described the container and cap without a fluid specification. One 503 recovered.
+
+The next battery follow-up preserved the visual clue about the red terminal cover. Its scan said “12-volt vehicle battery”, outside the predefined exact name list. It was a family match on inspection, but the photo did not verify the voltage. The automated score remains a miss for that run. The air filter housing attempt and its retry received 503 responses. Four later cases were not reached.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

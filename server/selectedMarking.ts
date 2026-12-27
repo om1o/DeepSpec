@@ -1,6 +1,7 @@
 // An identifier-like string is never proof of compatibility or of a catalog match.
 const code = /\b(?:\d{1,2}[ .]\d{2}\s*[A-Za-z]{1,2}[- ]\d{2}|\d{3}\/\d{2}\s*Z?R\d{2}|(?:[A-Za-z]+[-/])?[A-Za-z]*\d[A-Za-z0-9-]{2,})\b/gi;
 const unit = /^\d{1,4}-?(?:v|volts?|a|amps?|ah|w|watts?|kw|mm|cm|psi|rpm|speed)$/i;
+const serviceSpec = /\b(?:DOT\s*[345](?:\.1)?|(?:SAE\s*)?\d{1,2}W[- ]?\d{2}|\d+(?:\.\d+)?\s*(?:PSI|bar|N[· ]?m|ft[- ]?lbs?))\b/gi;
 
 function isIdentifier(value: string) {
   return !unit.test(value) && !/^(?:2WD|4WD|4x4)$/i.test(value);
@@ -13,8 +14,15 @@ export function markingCodes(text: string) {
     ? codes : codes.filter(value => !/^(?:19|20)\d{2}$/.test(value));
 }
 
+// A fluent quote from an unreadable cap is still a guess. Keep ordinary
+// identification separate from requests to transcribe a specific marking.
+export function claimsReading(text: string) {
+  return /\b(?:label|cap|stamp|sticker|marking|tag|text|inscription)\b.{0,40}\b(?:reads|says|states|spells|clearly shows)\b/i.test(text)
+    || text.search(serviceSpec) >= 0;
+}
+
 export function withoutMarkingCodes(name: string) {
-  const family = name.replace(code, value => isIdentifier(value) ? "" : value);
+  const family = name.replace(serviceSpec, "").replace(code, value => isIdentifier(value) ? "" : value);
   return family === name ? name : family.replace(/\(\s*\)/g, "").replace(/^[\s/:,-]+|[\s/:,-]+$/g, "").replace(/\s+/g, " ");
 }
 

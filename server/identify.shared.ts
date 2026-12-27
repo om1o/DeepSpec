@@ -1,6 +1,6 @@
 import { MAX_SCENE_COMPONENTS, normalizePartRectangle } from "../src/lib/selectedPart.js";
 import { partHints, referenceFor, vehicleOptions } from "./partReference.js";
-import { markingCodes, mentionsExactIdentifier, selectedTranscriptions, withoutMarkingCodes } from "./selectedMarking.js";
+import { asksForMarking, claimsReading, markingCodes, mentionsExactIdentifier, selectedTranscriptions, withoutMarkingCodes } from "./selectedMarking.js";
 import { SCENE_COMPONENT_PROMPT, CONDITION_ASSESSMENT_PROMPT, PHOTO_REVIEW_PROMPT, IDENTIFY_PROMPT, IDENTIFY_PROMPT_VERSION, IDENTIFY_PIPELINE_VERSION } from "../src/services/systemPrompts.js";
 import { normalizeConditionAssessment } from "../src/lib/conditionAssessment.js";
 import { normalizePhotoReview } from "../src/lib/photoReview.js";
@@ -462,7 +462,7 @@ async function createGeminiIdentifyAttempt(
     return { model, response: invalidResponse, rateLimited: false };
   }
 
-  const normalizedResult = normalizeIdentificationResult(result, ocr?.text ?? null, env, parsed.measurementContext, parsed.selectedPart, parsed.vehicleContext);
+  const normalizedResult = normalizeIdentificationResult(result, ocr?.text ?? null, env, parsed);
   const latencyMs = Date.now() - startedAt;
 
   console.info("[DeepSpec AI]", {
@@ -554,7 +554,7 @@ async function createGeminiRescueIdentifyResponse(
     return invalidResponse;
   }
 
-  const normalizedResult = normalizeIdentificationResult(result, ocr?.text ?? null, env, parsed.measurementContext, parsed.selectedPart, parsed.vehicleContext);
+  const normalizedResult = normalizeIdentificationResult(result, ocr?.text ?? null, env, parsed);
   const latencyMs = Date.now() - startedAt;
 
   console.info("[DeepSpec AI]", {
@@ -787,7 +787,7 @@ async function createBackendIdentifyResponse(
     return invalidResponse;
   }
 
-  const normalizedResult = normalizeIdentificationResult(result, ocr?.text ?? null, env, parsed.measurementContext, parsed.selectedPart, parsed.vehicleContext);
+  const normalizedResult = normalizeIdentificationResult(result, ocr?.text ?? null, env, parsed);
   const latencyMs = Date.now() - startedAt;
 
   console.info("[DeepSpec AI]", {
@@ -1073,7 +1073,7 @@ async function createOllamaIdentifyResponse(
     return invalidResponse;
   }
 
-  const normalizedResult = normalizeIdentificationResult(result, ocr?.text ?? null, env, parsed.measurementContext, parsed.selectedPart, parsed.vehicleContext);
+  const normalizedResult = normalizeIdentificationResult(result, ocr?.text ?? null, env, parsed);
   const latencyMs = Date.now() - startedAt;
 
   console.info("[DeepSpec AI]", {
@@ -1372,7 +1372,7 @@ function parseIdentifyRequest(body: unknown): ParsedIdentifyRequest | { error: I
 
 function buildIdentifyContextPrompt(parsed: ParsedIdentifyRequest) {
   const sections = [
-    buildPhotoEvidencePrompt(parsed.photos, parsed.photoRelationship, parsed.selectedPart),
+    buildPhotoEvidencePrompt(parsed.photos, parsed.photoRelationship, parsed.selectedPart, asksForMarking(parsed.userMessage)),
     "For a component, first describe visible shape, connections and mounting points. Compare the closest lookalike and name a distinguishing feature. If the distinguishing area is hidden, keep the identification tentative and ask for one specific view. Keep primaryPart and partName consistent.",
     parsed.selectedPart ? "For this visual identification, suggest only a passive view of already visible features or a professional inspection. Do not request operating, probing, moving or removing parts. Keep each evidence list short." : "",
     formatVehicleContext(parsed.vehicleContext ?? undefined),
@@ -2140,16 +2140,15 @@ function describeRecognizedPart(partName: string, scanCategory: ScanCategory) {
 
 function normalizeIdentificationResult(
   result: IdentificationResult,
-  ocrText: string | null = null,
-  env: Record<string, string | undefined> = {},
-  measurementContext: MeasurementContext | null = null,
-  selectedPart?: SelectedPartReference,
-  vehicleContext?: VehicleContext | null,
+  ocrText: string | null,
+  env: Record<string, string | undefined>,
+  parsed: ParsedIdentifyRequest,
 ): IdentificationResult {
+  const { measurementContext, selectedPart, vehicleContext } = parsed;
   // Removing an unsupported marking must never erase the only warning in a sentence.
   const selectedSafety = selectedPart && (result.conditionAssessment?.nextEvidence?.kind === "professional_inspection"
     || normalizeSafetyFlags(result, getTrustedCategory(result)).isSafetyCritical);
-  const selectedIdentity = selectedPart ? guardSelectedPartIdentity(guardSelectedActions(result), Boolean(selectedPart.cropPhotoId)) : null;
+  const selectedIdentity = selectedPart ? guardSelectedPartIdentity(guardSelectedActions(result), parsed) : null;
   if (selectedIdentity) result = selectedIdentity.result;
   // Whole-scene keywords have no coordinates and cannot corroborate a selected component.
   const datasetMatches = selectedPart ? [] : findDatasetMatches(result, env);
@@ -2238,19 +2237,24 @@ function guardSelectedActions(result: IdentificationResult): IdentificationResul
   };
 }
 
-function guardSelectedPartIdentity(result: IdentificationResult, requireCrop: boolean): { result: IdentificationResult; needsCloseUp: boolean } {
+function guardSelectedPartIdentity(result: IdentificationResult, parsed: ParsedIdentifyRequest): { result: IdentificationResult; needsCloseUp: boolean } {
+  const requireCrop = Boolean(parsed.selectedPart?.cropPhotoId);
+  const readMarkings = asksForMarking(parsed.userMessage);
   const evidence = [...result.evidence, ...result.visibleObservations, ...(result.primaryPart?.evidence ?? [])];
   const clauses = (line: string) => line.split(/[;\n]|(?<=[.!?])\s+/).map(item => item.trim()).filter(Boolean);
   const claims = [...evidence, result.whatItDoes, result.nextAction, ...(result.requiredNextEvidence ?? []), ...result.concerns]
     .flatMap(clauses).filter(mentionsExactIdentifier);
   const primaryCodes = [result.partName, result.primaryPart?.partName ?? "", ...claims].flatMap(markingCodes);
-  const readable = selectedTranscriptions(evidence, requireCrop);
+  const readable = readMarkings ? selectedTranscriptions(evidence, requireCrop) : new Set<string>();
   const needsCloseUp = primaryCodes.some(code => !readable.has(code));
   // A literal belongs in its evidence sentence only. It cannot authenticate a
   // candidate, an order number, an unrelated photo or a recommended action.
-  const keepEvidence = (item: string) => !markingCodes(item).length;
+  const keepEvidence = (item: string) => {
+    const text = item.replace(/\bphoto\s+['"‘“]?([\w-]+)/gi, (match, id) => parsed.photos.some(photo => photo.id === id) ? "" : match);
+    return !markingCodes(text).length && !claimsReading(text);
+  };
   const filterEvidence = (items: string[], allowReading = false) => items.flatMap(item => keepEvidence(item) ? [item]
-    : clauses(item).filter(clause => keepEvidence(clause) || (allowReading && selectedTranscriptions([clause], requireCrop).size > 0)));
+    : clauses(item).filter(clause => keepEvidence(clause) || (readMarkings && allowReading && selectedTranscriptions([clause], requireCrop).size > 0)));
   const cleanSummary = (text: string) => filterEvidence([text]).join(" ");
   const clues = filterEvidence(result.evidence, true);
   const observations = filterEvidence(result.visibleObservations, true);
@@ -2277,7 +2281,7 @@ function guardSelectedPartIdentity(result: IdentificationResult, requireCrop: bo
       ...part, partName: withoutMarkingCodes(part.partName), evidence: filterEvidence(part.evidence),
       whyNotPrimary: keepEvidence(part.whyNotPrimary ?? "") ? part.whyNotPrimary : undefined,
     })),
-    candidateMatches: result.candidateMatches.filter(match => !markingCodes(match.partName).length && keepEvidence(match.reason)),
+    candidateMatches: result.candidateMatches.filter(match => keepEvidence(match.partName) && keepEvidence(match.reason)),
     evidence: clues.length ? clues : primaryEvidence.length ? primaryEvidence : observations,
     visibleObservations: observations,
     concerns: filterEvidence(result.concerns),
