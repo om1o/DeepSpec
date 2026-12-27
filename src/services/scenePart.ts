@@ -1,4 +1,6 @@
 import { createAnalysisAttemptId } from "../lib/analysisAttempt";
+import { getAccountScope, isAccountScopeCurrent } from "../lib/accountScope";
+import { answerPredatesSelection } from "../lib/selectedPart";
 import { createFocusedScanCrop } from "../lib/focusCrop";
 import { normalizeVehicleContext } from "../lib/vehicleContext";
 import { prepareRetryFrame } from "../lib/retryFrame";
@@ -33,8 +35,13 @@ type ScenePartAnalysis = {
   lookupId?: string;
 };
 
-export async function analyzeScenePart(scan: ScanAnalysisState, object: IsolatedObject, stillCurrent: () => boolean,
+// Navigation can replace the card while the same scan is still running.
+const analyzing = new Map<string, Promise<IdentificationResult>>();
+
+export async function analyzeScenePart(scan: ScanAnalysisState, object: IsolatedObject, activeView: () => boolean,
   parentId?: string): Promise<ScenePartAnalysis | null> {
+  const scope = getAccountScope();
+  const stillCurrent = () => activeView() && isAccountScopeCurrent(scope);
   if (!stillCurrent()) return null;
   if (!validFocusBox(object.focusBox)) throw new Error("Select a valid area in the original photo.");
   const original = await prepareRetryFrame(scan.frame);
@@ -60,7 +67,15 @@ export async function analyzeScenePart(scan: ScanAnalysisState, object: Isolated
       existing = restored.value;
     }
   }
-  if (existing?.result) return { reservedId, lookupId: existing.id, result: existing.result, scanState: scanStateFromLookup(existing) };
+  if (existing?.result) {
+    const part = existing.selectedPart;
+    if (!part || part.photoId !== photoId || answerPredatesSelection(existing)
+      || part.rectangle.x !== rectangle.x || part.rectangle.y !== rectangle.y
+      || part.rectangle.width !== rectangle.width || part.rectangle.height !== rectangle.height) {
+      throw new Error("This saved area changed. Open the edited result in Saved scans to review it before using another scan.");
+    }
+    return { reservedId, lookupId: existing.id, result: existing.result, scanState: scanStateFromLookup(existing) };
+  }
   const imageBase64 = await getScenePartPicture(original, object);
   if (!stillCurrent()) return null;
   if (!imageData(imageBase64) || !imageData(original.imageBase64)) {
@@ -71,8 +86,14 @@ export async function analyzeScenePart(scan: ScanAnalysisState, object: Isolated
     { imageBase64, capturedAt: original.capturedAt, id: cropPhotoId, label: "close_up" },
   ];
   const analysisAttemptId = createAnalysisAttemptId();
-  const result = await identifyCapturedFrame(original, photos[1], undefined, { selectedPart, vehicleContext: scan.vehicleContext,
-    photos, photoRelationship: "unknown" });
+  const key = scope.generation + ":" + reservedId;
+  let request = analyzing.get(key);
+  if (!request) {
+    request = identifyCapturedFrame(original, photos[1], undefined, { selectedPart, vehicleContext: scan.vehicleContext,
+      photos, photoRelationship: "unknown" }).finally(() => analyzing.delete(key));
+    analyzing.set(key, request);
+  }
+  const result = await request;
   if (!stillCurrent()) return null;
   const analyzedAt = new Date().toISOString();
   return { result, reservedId, scanState: { frame: original, photos, photoRelationship: "unknown", selectedPart,

@@ -93,6 +93,10 @@ Moving the box leaves the earlier crop and conversation available for review. Th
 
 On December 27 the correction flow passed four simulated browser checks including reload. The associated scanner, results, chat, storage and server checks passed 802 tests in 14 suites. These checks used local fixtures.
 
+After a change, **Scan updated area** brings the exact new crop into view. The first request uses one scan and saves a separate answer with the original and fresh crop. Returning to that area reopens the saved answer. An edited child stays in Saved scans and cannot silently stand in for the original area. Leaving and reopening a part while a request is pending shares that request only within the same account session.
+
+The new action passed 515 tests in ten local suites. With simulated responses, Playwright checked focus after a change, reload, crop replacement, separate results and reopening without a third request in Chromium at 320, 390 and 430 pixels and WebKit at 390 pixels. Each check had zero page errors.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

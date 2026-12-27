@@ -7,6 +7,7 @@ import { afterEach, vi } from "vitest";
 import Result from "./Result";
 import Chat from "./Chat";
 import * as aiService from "../services/aiService";
+import * as focusCrop from "../lib/focusCrop";
 import * as reportService from "../services/report";
 import * as cloudSync from "../services/cloudSync";
 import { getLookup, getLookups, LOOKUPS_STORAGE_KEY, updateLookup } from "../services/storage";
@@ -330,6 +331,25 @@ describe("Result", () => {
     });
     expect(screen.getByTestId("result-focus-frame")).toHaveAttribute("data-focus-mode", "crop");
     expect(screen.getByText("Selection saved on this device. Cloud sync is off.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Scan updated area" })).toHaveFocus());
+  });
+
+  it("offers the new crop immediately after moving the primary area in a multi-part photo", async () => {
+    const focusBox = { x: 0.1, y: 0.2, width: 0.3, height: 0.3, confidence: 0.8 };
+    const local = makeLookup({ focusBox, isolatedObjects: [
+      { name: "Alternator", category: "electrical", primary: true, focusBox, isolatedImageBase64: "" },
+      { name: "Bracket", category: "engine", primary: false, focusBox: { ...focusBox, x: 0.55 }, isolatedImageBase64: "" },
+    ] });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    renderResult(null, "/result/" + local.id);
+    await userEvent.click(screen.getByRole("button", { name: "Select Alternator" }));
+    await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
+    fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "33" } });
+    await userEvent.click(screen.getByRole("button", { name: "Apply area" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Scan updated area" })).toHaveFocus());
+    expect(screen.getByRole("button", { name: "Select Bracket" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Select Alternator" })).toBeNull();
+    expect(screen.getByText("Earlier answer")).toBeVisible();
   });
 
   it.each(["Disc Brake Caliper", "Unknown"])("qualifies a neighboring hub observation once when reopening a selected %s", partName => {
@@ -957,6 +977,49 @@ describe("Result", () => {
     await open();
     expect(identify).toHaveBeenCalledTimes(1);
     expect(getLookups()).toHaveLength(2);
+  });
+
+  it("scans an edited area only on request and reopens the separate answer without using a second scan", async () => {
+    const rectangle = { x: 0.55, y: 0.22, width: 0.3, height: 0.33 };
+    const local = makeLookup({
+      focusBox: { ...rectangle, confidence: 0 }, focusMode: "crop",
+      photos: [{ ...frame, id: "overview", label: "overview" },
+        { ...frame, id: "old", label: "close_up", imageBase64: "data:image/jpeg;base64,b2xk" }],
+      selectedPart: { photoId: "overview", previousCropPhotoId: "old", rectangle },
+    });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    const crop = vi.spyOn(focusCrop, "createFocusedScanCrop").mockResolvedValue("data:image/jpeg;base64,bmV3");
+    const identify = vi.spyOn(aiService, "identifyCapturedFrame").mockResolvedValue({ ...successfulScan.result!, partName: "Air filter housing" });
+    const first = renderResult(null, "/result/" + local.id);
+    expect(screen.getByTestId("focused-part-label")).not.toHaveTextContent("Alternator");
+    expect(screen.getByText(/Uses one scan the first time/)).toBeVisible();
+    expect(identify).not.toHaveBeenCalled();
+    const open = async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "Scan updated area" }));
+      await screen.findByRole("heading", { level: 2, name: "Air filter housing" }, { timeout: 5000 });
+    };
+    await open();
+    expect(crop).toHaveBeenCalledWith(frame.imageBase64, expect.objectContaining(rectangle), "selection");
+    const child = getLookups().find(item => item.id !== local.id)!;
+    expect(child.selectedPart).toEqual({ photoId: "overview", rectangle, cropPhotoId: child.photos![1].id });
+    expect(child.photos?.map(p => p.imageBase64)).toEqual([frame.imageBase64, "data:image/jpeg;base64,bmV3"]);
+    expect(getLookup(local.id)?.result?.partName).toBe("Alternator");
+    expect(getLookup(local.id)?.photos).toEqual(local.photos);
+    first.unmount();
+    renderResult(null, "/result/" + local.id);
+    await open();
+    expect(identify).toHaveBeenCalledTimes(1);
+    expect(getLookups()).toHaveLength(2);
+  });
+
+  it("requests a smaller area instead of offering a scan that cannot create a crop", () => {
+    const rectangle = { x: 0, y: 0, width: 1, height: 1 };
+    const local = makeLookup({ selectedPart: { photoId: "photo-1", correctedAt: "2026-05-17T12:00:00Z", rectangle },
+      focusBox: { ...rectangle, confidence: 0 }, focusMode: "crop" });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    renderResult(null, "/result/" + local.id);
+    expect(screen.queryByRole("button", { name: "Scan updated area" })).toBeNull();
+    expect(screen.getByText(/Choose a smaller area/)).toBeVisible();
   });
 
   it("saves an unsaved result before opening chat", async () => {

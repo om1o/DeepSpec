@@ -1,5 +1,6 @@
 import { orderSceneObjects } from "../components/result/isolatedPartViewGeometry";
-import type { ScanAnalysisState, VisualFocusBox } from "../types";
+import type { IsolatedObject, ScanAnalysisState, VisualFocusBox } from "../types";
+import { answerPredatesSelection } from "./selectedPart";
 import { isOwnedEvidencePath, isOwnedOriginalPath, normalizeVisualEvidence, validFocusBox } from "../services/visualEvidence";
 import { getAccountScope, isAccountScopeCurrent, type AccountScope } from "./accountScope";
 import { photoRelationshipOrUnknown } from "./photoRelationship";
@@ -66,6 +67,14 @@ export function visualSelectionSourceMatches(current: ScanAnalysisState, expecte
     && sameList(currentEvidence.isolatedObjects, expectedEvidence.isolatedObjects, (a, b) => a.name === b.name
       && a.category === b.category && a.primary === b.primary && sameBox(a.focusBox, b.focusBox)
       && a.focusMode === b.focusMode && a.correctedAt === b.correctedAt && sameImageReference(a.isolatedImageBase64, b.isolatedImageBase64, context, "cutout"));
+}
+
+/** A name inferred for the old rectangle is not a label for the new one. */
+export function editedTarget(scan?: ScanAnalysisState | null): IsolatedObject | undefined {
+  if (!scan?.selectedPart || !scan.result || !answerPredatesSelection(scan)) return undefined;
+  return { name: "Updated area", category: "unknown", primary: true,
+    focusBox: { ...scan.selectedPart.rectangle, confidence: 0 }, correctedAt: scan.selectedPart.correctedAt,
+    isolatedImageBase64: "", focusMode: "crop" };
 }
 
 /** Change human-selected geometry without changing the captured image or AI result. */

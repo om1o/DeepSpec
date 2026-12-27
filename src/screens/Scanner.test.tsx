@@ -1615,8 +1615,10 @@ describe("Scanner", () => {
       await userEvent.click(screen.getByRole("button", { name: "Correct area" }));
       fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "44" } });
       await userEvent.click(screen.getByRole("button", { name: "Apply area" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Scan updated area" })).toHaveFocus());
       await userEvent.click(screen.getByRole("button", { name: "Back to answer" }));
       expect(screen.getByRole("button", { name: "2. Earlier crop" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Scan updated area" })).toBeEnabled();
       expect(screen.getByText(/Moving the box does not update the saved answer/)).toBeVisible();
       expect(getLookups()[0].selectedPart).toMatchObject({ previousCropPhotoId: options.selectedPart!.cropPhotoId, rectangle: { x: 0.44 } });
       expect(getLookups()[0].photos).toEqual(options.photos);

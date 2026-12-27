@@ -4,7 +4,7 @@ import { getAccountScope, isAccountScopeCurrent } from "../../lib/accountScope";
 import type { IsolatedObject } from "../../types";
 
 /** Keep the original aspect ratio, including when the rest of the frame is clipped away. */
-export function SelectedPartPicture({ source, object }: { source: string; object: IsolatedObject }) {
+export function SelectedPartPicture({ source, object, preview }: { source: string; object: IsolatedObject; preview?: boolean }) {
   const clipId = useId();
   const [failedMask, setFailedMask] = useState<string>();
   const [photo, setPhoto] = useState<{ src: string; width: number; height: number }>();
@@ -50,7 +50,7 @@ export function SelectedPartPicture({ source, object }: { source: string; object
           <image href={source} width={frame.width} height={frame.height} clipPath={`url(#${clipId})`} />
         </svg> : <span className="text-xs">{photo?.src === source || !source ? "Photo unavailable" : "Opening photo…"}</span>}
     </div>
-    {!mask && source && <div className="mt-2">
+    {!preview && !mask && source && <div className="mt-2">
       <button type="button" className="min-h-11 rounded-lg border border-white/30 px-3 text-sm font-bold"
         disabled={current?.phase === "working"} onClick={() => void isolatePart()}>
         {current?.phase === "working" ? "Isolating part…" : "Isolate selected part"}

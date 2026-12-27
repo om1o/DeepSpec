@@ -8,7 +8,7 @@ import { AIServiceError, getAIErrorDetails, getAIErrorMessage, identifyCapturedF
 import { readCloudLookup } from "../services/cloudHistory";
 import { getCloudSyncStatus, syncAnalysisFailuresToCloud, syncLookupToCloud } from "../services/cloudSync";
 import { isCloudSyncEnabled } from "../services/cloudSyncPolicy";
-import { correctScanSelection, visualSelectionSourceMatches } from "../lib/visualSelection";
+import { correctScanSelection, editedTarget, visualSelectionSourceMatches } from "../lib/visualSelection";
 import Button from "../components/ui/Button";
 import { ResultScenePartCard } from "../components/result/ResultScenePartCard";
 import { sceneSelectionInputs } from "../lib/sceneSelectionInputs";
@@ -74,6 +74,7 @@ function ResultView({ id }: { id: string | undefined }) {
   const [requestedMeasurementIntent, setRequestedMeasurementIntent] = useState<{ id: number; lookup: Lookup }>();
   const [observationAreaSelection, setObservationAreaSelection] = useState<ObservationAreaSelection>();
   const photoCanvasRef = useRef<HTMLDivElement>(null);
+  const updatedAction = useRef<HTMLButtonElement>(null);
   const [selectionStatus, setSelectionStatus] = useState<string | null>(null);
   const [selectionRetry, setSelectionRetry] = useState<Lookup | null>(null);
   const selectionSyncGenerationRef = useRef(0);
@@ -95,9 +96,11 @@ function ResultView({ id }: { id: string | undefined }) {
   const selectedPhoto = scanState?.photos?.find((photo) => photo.id === activePhotoId);
   const displayFrame = selectedPhoto ?? frame;
   const isOverviewPhoto = !selectedPhoto || selectedPhoto.id === scanState?.photos?.[0]?.id;
+  const updatedArea = editedTarget(scanState);
   const storedObjects = scanState?.isolatedObjects;
-  const sceneObjects = storedObjects?.length ? storedObjects
+  const savedObjects = storedObjects?.length ? storedObjects
     : scanState?.result ? createSceneCropFallbacks(sceneSelectionInputs(scanState.result, scanState.focusBox)) : [];
+  const sceneObjects = updatedArea ? savedObjects.map(object => object.primary ? updatedArea : object) : savedObjects;
   const focusedObject = isOverviewPhoto && focusedObjectIndex !== null ? orderSceneObjects(sceneObjects)[focusedObjectIndex] : undefined;
   const capturedAt = frame?.capturedAt ? new Date(frame.capturedAt).toLocaleString() : null;
   const storageWarning = scanState?.storageWarning;
@@ -395,6 +398,10 @@ function ResultView({ id }: { id: string | undefined }) {
       if (!saved.value) { setSelectionStatus("Selection was not saved. This saved scan was not found."); return; }
       setLookup(saved.value);
       setLiveScanState(null);
+      if (saved.value.selectedPart?.correctedAt !== scanState.selectedPart?.correctedAt) {
+        setFocusedObjectIndex(null);
+        requestAnimationFrame(() => updatedAction.current?.focus());
+      }
       saveLatestScanState(scanStateFromLookup(saved.value));
       void syncSelection(saved.value);
     } catch (error) {
@@ -424,9 +431,9 @@ function ResultView({ id }: { id: string | undefined }) {
                 isolatedImageBase64={isOverviewPhoto ? scanState?.isolatedImageBase64 : undefined}
                 focusBox={isOverviewPhoto ? scanState?.focusBox : undefined}
                 focusMode={isOverviewPhoto ? (scanState?.focusMode ?? "full_frame") : "full_frame"}
-                label={simpleSummary?.title ?? "Captured frame"}
-                issue={isOverviewPhoto && scanState?.result ? deriveIssue(scanState.result) : null}
-                sceneChips={isOverviewPhoto && scanState?.result ? getSceneChips(scanState.result) : undefined}
+                label={(isOverviewPhoto ? updatedArea?.name : undefined) ?? simpleSummary?.title ?? "Captured frame"}
+                issue={!updatedArea && isOverviewPhoto && scanState?.result ? deriveIssue(scanState.result) : null}
+                sceneChips={!updatedArea && isOverviewPhoto && scanState?.result ? getSceneChips(scanState.result) : undefined}
                 objects={isOverviewPhoto ? sceneObjects : undefined}
                 onCorrectFocus={isOverviewPhoto && !hasPendingRetryResult && (storedObjects?.length || !sceneObjects.length) ? handleCorrectFocus : undefined}
                 focusedObjectIndex={focusedObjectIndex}
@@ -451,6 +458,9 @@ function ResultView({ id }: { id: string | undefined }) {
           {saveError ? <StorageWarning message={saveError} /> : null}
           {selectionStatus ? <p role="status" className="rounded-xl border p-3 text-sm">{selectionStatus}{selectionRetry ? <button type="button" className="ml-2 underline" onClick={() => void syncSelection(selectionRetry)}>Retry cloud selection save</button> : null}</p> : null}
           {shopJob ? <ShopJobBanner job={shopJob} /> : null}
+          {updatedArea && scanState && !focusedObject ? <ResultScenePartCard updated actionRef={updatedAction}
+            key={JSON.stringify([lookup?.id, frame?.capturedAt, updatedArea.focusBox])}
+            object={updatedArea} scan={scanState} parentId={lookup?.id} disabled={retryInProgress || hasPendingRetryResult} /> : null}
           {focusedObject && scanState ? (
             <ResultScenePartCard key={JSON.stringify([frame?.capturedAt, focusedObject.name, focusedObject.focusBox, focusedObject.correctedAt])}
               object={focusedObject} scan={scanState} parentId={lookup?.id} disabled={retryInProgress || hasPendingRetryResult}
@@ -466,6 +476,7 @@ function ResultView({ id }: { id: string | undefined }) {
               {object.name}
             </button>)}</div>
           </section> : null}
+          {updatedArea ? <h2 className="mt-4 font-bold">Earlier answer</h2> : null}
           {scanState?.result ? (
             <AnalysisResult
               result={scanState.result}

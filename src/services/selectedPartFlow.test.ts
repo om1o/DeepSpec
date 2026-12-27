@@ -5,9 +5,13 @@ import { createIdentifyResponse } from "../../server/identify.shared";
 import { createChatResponse } from "../../server/chat.shared";
 import { setActiveAccount } from "../lib/accountScope";
 import { identifyCapturedFrame, sendFollowUpDetails } from "./aiService";
-import { appendChatMessages, createChatMessage, createLookup, getLookup } from "./storage";
+import { appendChatMessages, createChatMessage, createLookup, getLookup, updateLookupVisualSelection } from "./storage";
+import { analyzeScenePart } from "./scenePart";
+import * as aiService from "./aiService";
+import * as focusCrop from "../lib/focusCrop";
+import type { IdentificationResult, IsolatedObject } from "../types";
 
-const fixtureResult = {
+const fixtureResult: IdentificationResult = {
   partName: "Alternator", confidence: "medium", scanCategory: "electrical", candidateMatches: [],
   whatItDoes: "Charges the battery.", visibleObservations: ["Vented housing is visible."], evidenceRegions: [], concerns: [],
   safetyTriage: "can_help", isSafetyCritical: false, nextAction: "Photograph the alternator label straight on.",
@@ -15,6 +19,62 @@ const fixtureResult = {
 };
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
+
+function sceneFixture() {
+  vi.stubEnv("VITE_ENABLE_CLOUD_SYNC", "false");
+  localStorage.clear();
+  setActiveAccount("scene-fixture");
+  const frame = { imageBase64: "data:image/jpeg;base64,YWJj", capturedAt: "2026-11-16T00:00:00.000Z" };
+  const object: IsolatedObject = { name: "Updated area", primary: true, category: "unknown", focusMode: "crop",
+    isolatedImageBase64: "", focusBox: { x: 0.2, y: 0.3, width: 0.2, height: 0.3, confidence: 0 } };
+  const identify = vi.spyOn(aiService, "identifyCapturedFrame").mockResolvedValue(fixtureResult);
+  const crop = vi.spyOn(focusCrop, "createFocusedScanCrop").mockResolvedValue("data:image/jpeg;base64,Y3JvcA==");
+  const open = (current = () => true) => analyzeScenePart({ frame }, object, current, "parent");
+  return { open, object, identify, crop };
+}
+
+it("does not replay an edited child as the answer for the original area or silently use another scan", async () => {
+  const { open, object, identify } = sceneFixture();
+  const child = (await open())!;
+  const stored = createLookup(child.scanState, child.reservedId);
+  expect(stored.ok).toBe(true);
+  expect((await open())?.lookupId).toBe(child.reservedId);
+  const moved = { ...object.focusBox, x: 0.7 };
+  expect(updateLookupVisualSelection(child.reservedId, moved, null, stored.value).ok).toBe(true);
+  await expect(open()).rejects.toThrow(/area changed.*Saved scans/);
+  expect(getLookup(child.reservedId)?.selectedPart?.rectangle.x).toBe(0.7);
+  expect(identify).toHaveBeenCalledTimes(1);
+});
+
+it("shares an unfinished request after leaving and reopening the same area, without navigating the stale view", async () => {
+  const { open, identify, crop } = sceneFixture();
+  let finish!: (result: IdentificationResult) => void;
+  identify.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  let current = true;
+  const first = open(() => current);
+  await vi.waitFor(() => expect(identify).toHaveBeenCalledOnce());
+  current = false;
+  const returned = open();
+  await vi.waitFor(() => expect(crop).toHaveBeenCalledTimes(2));
+  finish(fixtureResult);
+  expect(await first).toBeNull();
+  expect((await returned)?.result.partName).toBe("Alternator");
+  expect(identify).toHaveBeenCalledTimes(1);
+});
+
+it("does not share an unfinished request across account changes", async () => {
+  const { open, identify } = sceneFixture();
+  let release!: (result: IdentificationResult) => void;
+  identify.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+  const first = open();
+  await vi.waitFor(() => expect(identify).toHaveBeenCalledOnce());
+  setActiveAccount("other-scene-fixture");
+  const second = open();
+  await vi.waitFor(() => expect(identify).toHaveBeenCalledTimes(2));
+  release({ ...fixtureResult, partName: "Private first result" });
+  expect(await first).toBeNull();
+  expect((await second)?.result.partName).toBe("Alternator");
+});
 
 it("locally carries the fixture selection through a saved/reopened scan and both actual provider request builders", async () => {
   // This is request verification with a permitted generated fixture, not model-quality evidence.

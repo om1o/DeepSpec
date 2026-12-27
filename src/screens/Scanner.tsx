@@ -23,7 +23,8 @@ import { IsolatedPartView } from "../components/result/IsolatedPartView";
 import { PhotoEvidenceStrip } from "../components/result/PhotoEvidenceStrip";
 import { PhotoReviewPanel } from "../components/result/PhotoReviewPanel";
 import { photoRelationshipOrUnknown } from "../lib/photoRelationship";
-import { correctScanSelection } from "../lib/visualSelection";
+import { correctScanSelection, editedTarget } from "../lib/visualSelection";
+import { ResultScenePartCard } from "../components/result/ResultScenePartCard";
 import { orderSceneObjects } from "../components/result/isolatedPartViewGeometry";
 import { ScanDebugOverlay } from "../components/result/ScanDebugOverlay";
 import { ScanSources } from "../components/result/ScanSources";
@@ -256,6 +257,7 @@ export default function Scanner() {
   const [scanReview, setScanReview] = useState<ScanReviewState | null>(null);
   const [selectedPhotoId, setSelectedPhotoId] = useState<string>();
   const [photoReviewViewRequest, setPhotoReviewViewRequest] = useState(0);
+  const updatedAction = useRef<HTMLButtonElement>(null);
   const selectedPhoto = scanReview?.scanState.photos?.find((photo) => photo.id === selectedPhotoId);
   const isOverviewPhoto = !selectedPhoto || selectedPhoto.id === scanReview?.scanState.photos?.[0]?.id;
   const target = scanReview?.scanState.selectedPart;
@@ -1317,9 +1319,10 @@ export default function Scanner() {
 
   // Selecting or correcting a component is local. A separate explicit action analyzes its area.
   // Focus + analyses reset on each scan and close so stale indices cannot cross scans.
-  const orderedObjects = scanReview?.scanState.isolatedObjects
-    ? orderSceneObjects(scanReview.scanState.isolatedObjects)
-    : [];
+  const updatedArea = editedTarget(scanReview?.scanState);
+  const objects = scanReview?.scanState.isolatedObjects;
+  const displayedObjects = updatedArea ? objects?.map(object => object.primary ? updatedArea : object) : objects;
+  const orderedObjects = orderSceneObjects(displayedObjects ?? []);
   const focusedObject = focusedObjectIndex !== null ? orderedObjects[focusedObjectIndex] : undefined;
   const primaryObjectLabel = scanReview?.scanState.result
     ? getSimpleResultSummary(scanReview.scanState.result).title
@@ -1374,9 +1377,8 @@ export default function Scanner() {
       delete next[focusedObjectIndex];
       return next;
     });
-    const objects = scanReview?.scanState.isolatedObjects;
-    runObjectAnalysis(focusedObjectIndex, objects ? orderSceneObjects(objects)[focusedObjectIndex] : undefined);
-  }, [focusedObjectIndex, scanReview, runObjectAnalysis]);
+    runObjectAnalysis(focusedObjectIndex, focusedObject);
+  }, [focusedObjectIndex, focusedObject, runObjectAnalysis]);
 
   // Google Lens–style manual crop box (feature-flagged, ships dark). When on, it replaces the
   // auto-target reticle + default shutter and feeds its region into the same identify pipeline.
@@ -1542,10 +1544,10 @@ export default function Scanner() {
                 isolatedImageBase64={isOverviewPhoto ? scanReview.scanState.isolatedImageBase64 : undefined}
                 focusBox={isOverviewPhoto ? scanReview.scanState.focusBox : undefined}
                 focusMode={isOverviewPhoto ? (scanReview.scanState.focusMode ?? (scanReview.isolatedFrame ? "crop" : "full_frame")) : "full_frame"}
-                label={scanReview.scanState.result ? getSimpleResultSummary(scanReview.scanState.result).title : "Item captured"}
-                issue={isOverviewPhoto && scanReview.scanState.result ? deriveIssue(scanReview.scanState.result) : null}
-                sceneChips={isOverviewPhoto && scanReview.scanState.result ? getSceneChips(scanReview.scanState.result) : undefined}
-                objects={isOverviewPhoto ? scanReview.scanState.isolatedObjects : undefined}
+                label={(isOverviewPhoto ? updatedArea?.name : undefined) ?? (scanReview.scanState.result ? primaryObjectLabel : "Item captured")}
+                issue={!updatedArea && isOverviewPhoto && scanReview.scanState.result ? deriveIssue(scanReview.scanState.result) : null}
+                sceneChips={!updatedArea && isOverviewPhoto && scanReview.scanState.result ? getSceneChips(scanReview.scanState.result) : undefined}
+                objects={isOverviewPhoto ? displayedObjects : undefined}
                 variant="scanner"
                 focusedObjectIndex={focusedObjectIndex}
                 onFocusObject={handleFocusObject}
@@ -1565,12 +1567,20 @@ export default function Scanner() {
                     }
                     startedObjectAnalysisRef.current = new Set();
                     setObjectAnalyses({});
+                    if (corrected.selectedPart?.correctedAt !== scanReview.scanState.selectedPart?.correctedAt) {
+                      setFocusedObjectIndex(null);
+                      requestAnimationFrame(() => updatedAction.current?.focus());
+                    }
                     saveLatestScanState(corrected);
                   } catch (error) { setScanCardStatusMessage(error instanceof Error ? error.message : "Could not save selection."); }
                 } : undefined}
               />
             </div> : null}
             <div data-testid="scan-workspace-overview" className="min-h-0 overflow-y-auto border-t border-white/10 bg-[var(--ds-page)] lg:border-l lg:border-t-0">
+              {updatedArea && !focusedObject ? <ResultScenePartCard updated actionRef={updatedAction}
+                key={JSON.stringify([scanReview.lookup?.id, scanReview.scanState.frame.capturedAt, updatedArea.focusBox])}
+                object={updatedArea} scan={scanReview.scanState} parentId={scanReview.lookup?.id} disabled={isAnalyzing} /> : null}
+              {updatedArea && !focusedObject ? <h2 className="px-4 pt-4 font-bold">Earlier answer</h2> : null}
               {focusedObject ? <FocusedObjectCard
                 object={focusedObject}
                 source={scanReview.scanState.frame.imageBase64}
