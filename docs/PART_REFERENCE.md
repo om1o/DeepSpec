@@ -17,7 +17,7 @@ If an uncertain scan names a known component and supplies only a generic retake 
 
 Run `node scripts/check-gemini-photos.mjs --crop` from the repository root to check hashes, browser-generated crops and request validation offline. The command uses the scanner crop function in Playwright Chromium. Omit `--crop` to test the original image and rectangle alone. Both modes retain the normalized original rectangle and include the equivalent [Gemini box coordinates](https://ai.google.dev/gemini-api/docs/image-understanding). Selected-part results exclude whole-scene dataset keyword matches because the labels have no location in the photo.
 
-Only for authorized live tests with a process-scoped `GEMINI_API_KEY`, add `--live`. This sends six selections from three public-domain photos to Gemini through the server identification module. Provider retries can cause additional requests. Add `--with-chat` for one follow-up on the engine photo. The script never supplies the expected name, file path or vehicle metadata to the model. See [vehicle credits and regions](../server/fixtures/parts/exterior/README.md) and [suspension credits](../server/fixtures/parts/README.md).
+Only for authorized live tests with a process-scoped `GEMINI_API_KEY`, add `--live`. This sends six selections from three public-domain photos to Gemini through the server identification module. Provider retries can cause additional requests. Add `--with-chat` for one follow-up on the engine photo. The script keeps its answer key, file path and vehicle metadata out of the request. The app's general instructions may still mention component families. See [vehicle credits and regions](../server/fixtures/parts/exterior/README.md) and [suspension credits](../server/fixtures/parts/README.md).
 
 Use `--inspection` to select a separate set of six targets across three additional [public-domain photos](../server/fixtures/parts/inspection/README.md). The two sets run separately to bound live requests. Chat targets the first selection of the requested set.
 
@@ -47,6 +47,12 @@ The targeted live retest on December 27 identified the alternator in 4,163 ms an
 ### December 27 replay and additional fixtures
 
 Both complete cropped logs passed the new strict check on all six cases. The rectangle-only log passed four. It named the bumper for the grille and gave a compound wheel / wheel cover answer. The earlier four-attempt log and the later one-case retest both failed the completeness check as intended. This replay reuses the above model outputs. The additional engine, dashboard and brake cases passed offline hash, request and Chromium crop checks. No live result is recorded for those six targets. All eight part fixture hashes are excluded from the held-out comparison, including the two offline-only examples.
+
+### Selected markings
+
+The original selection instructions used an alternator beside a hose to illustrate label attribution. That example could have biased the alternator checks above. The December 27 selected-evidence prompt removes the example. It asks for a separate sentence per readable marking and keeps codes out of part names. The server checks each code independently, including when two different numbers appear in the main answer and a ranked alternative. A readable marking in one sentence cannot substantiate a different number in chat.
+
+The checks are conservative text rules. They cannot verify that Gemini actually read the pixels. Unusual code formats and phrasing can still be missed or trigger a retake. Simulated replies reproduced unsupported numbers and contradictory readings before the fix. The updated flow passed 334 local checks across 13 suites. The earlier live runs used the previous wording.
 
 ## Rebuild and verify
 

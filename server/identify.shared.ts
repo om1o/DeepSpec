@@ -1,5 +1,6 @@
 import { MAX_SCENE_COMPONENTS, normalizePartRectangle } from "../src/lib/selectedPart.js";
 import { partHints, referenceFor, vehicleOptions } from "./partReference.js";
+import { markingCodes, mentionsExactIdentifier, selectedTranscriptions, withoutMarkingCodes } from "./selectedMarking.js";
 import { SCENE_COMPONENT_PROMPT, CONDITION_ASSESSMENT_PROMPT, PHOTO_REVIEW_PROMPT, IDENTIFY_PROMPT, IDENTIFY_PROMPT_VERSION, IDENTIFY_PIPELINE_VERSION } from "../src/services/systemPrompts.js";
 import { normalizeConditionAssessment } from "../src/lib/conditionAssessment.js";
 import { normalizePhotoReview } from "../src/lib/photoReview.js";
@@ -2241,40 +2242,43 @@ function guardSelectedActions(result: IdentificationResult): IdentificationResul
 }
 
 function guardSelectedPartIdentity(result: IdentificationResult): { result: IdentificationResult; needsCloseUp: boolean } {
-  const identifierPattern = /\b(?:[A-Za-z]{2,}[-/])?[A-Za-z]*\d[A-Za-z0-9-]{2,}\b|\b\d{4,}\b/;
-  const identifier = identifierPattern.exec(result.partName)?.[0] ?? identifierPattern.exec(result.primaryPart?.partName ?? "")?.[0];
-  if (!identifier) return { result, needsCloseUp: false };
+  const evidence = [...result.evidence, ...result.visibleObservations, ...(result.primaryPart?.evidence ?? [])];
+  const claims = [...evidence, result.whatItDoes, result.nextAction, ...(result.requiredNextEvidence ?? []), ...result.concerns]
+    .flatMap(item => item.split(/[;\n]|(?<=[.!?])\s+/)).filter(mentionsExactIdentifier);
+  const primaryCodes = [result.partName, result.primaryPart?.partName ?? "", ...claims].flatMap(markingCodes);
+  const candidateCodes = [...result.candidateMatches, ...(result.candidateParts ?? [])].flatMap(part => markingCodes(part.partName));
+  if (!primaryCodes.length && !candidateCodes.length) return { result, needsCloseUp: false };
 
-  const partName = result.partName.replace(identifier, "").replace(/\s+/g, " ").trim() || "Unidentified car part";
-  const readableSelectedLabel = [...result.evidence, ...result.visibleObservations, ...(result.primaryPart?.evidence ?? [])]
-    .some((item) => item.split(/[.!?;\n]/).some((clause) =>
-      /(?:selected|this)\s+(?:part|component|alternator)(?:'s|\u2019s)?\s+(?:label|marking|stamp|tag)|(?:label|marking|stamp|tag)\s+(?:on|of)\s+(?:the\s+)?(?:selected|this)\s+(?:part|component|alternator)/i.test(clause)
-      && /\b(?:clearly|visibly)\s+(?:readable|legible|reads?|shows?|says?)\b/i.test(clause)
-      && !/\b(?:unreadable|illegible|not\s+(?:readable|legible|visible))\b/i.test(clause)
-      && clause.includes(identifier)));
-  const keepEvidence = (item: string) => readableSelectedLabel || !item.includes(identifier);
-  const filterEvidence = (items: string[]) => items.flatMap((item) =>
-    readableSelectedLabel ? [item] : item.split(/[;\n]/).map((clause) => clause.trim()).filter((clause) => clause && !clause.includes(identifier)));
+  const readable = selectedTranscriptions(evidence);
+  const needsCloseUp = primaryCodes.some(code => !readable.has(code));
+  const unsupported = new Set([...primaryCodes, ...candidateCodes].filter(code => !readable.has(code)).map(code => code.toUpperCase()));
+  const keepEvidence = (item: string) => !markingCodes(item).some(code => unsupported.has(code.toUpperCase()));
+  const filterEvidence = (items: string[]) => items.flatMap(item => keepEvidence(item) ? [item]
+    : item.split(/[;\n]|(?<=[.!?])\s+/).map(clause => clause.trim()).filter(clause => clause && keepEvidence(clause)));
+  const partName = withoutMarkingCodes(result.partName) || "Unidentified car part";
   const request = "Take one straight-on close-up of the selected part's label with the text filling the frame and in focus.";
 
-  return { needsCloseUp: !readableSelectedLabel, result: {
+  return { needsCloseUp, result: {
     ...result,
     partName,
     primaryPart: result.primaryPart ? {
       ...result.primaryPart,
-      partName: result.primaryPart.partName.replace(identifier, "").replace(/\s+/g, " ").trim() || partName,
+      partName: withoutMarkingCodes(result.primaryPart.partName) || partName,
       evidence: filterEvidence(result.primaryPart.evidence),
+      whyNotPrimary: keepEvidence(result.primaryPart.whyNotPrimary ?? "") ? result.primaryPart.whyNotPrimary : undefined,
     } : undefined,
-    candidateParts: result.candidateParts?.map((part) => part.partName.includes(identifier)
-      ? { ...part, partName: part.partName.replace(identifier, "").trim() || partName, evidence: filterEvidence(part.evidence) }
-      : part),
-    candidateMatches: result.candidateMatches.filter((match) => !match.partName.includes(identifier)),
+    candidateParts: result.candidateParts?.map(part => ({
+      ...part, partName: withoutMarkingCodes(part.partName), evidence: filterEvidence(part.evidence),
+      whyNotPrimary: keepEvidence(part.whyNotPrimary ?? "") ? part.whyNotPrimary : undefined,
+    })),
+    candidateMatches: result.candidateMatches.filter(match => !markingCodes(match.partName).length && keepEvidence(match.reason)),
     evidence: filterEvidence(result.evidence),
     visibleObservations: filterEvidence(result.visibleObservations),
+    concerns: filterEvidence(result.concerns),
     evidenceRegions: result.evidenceRegions.filter((region) => keepEvidence(`${region.label} ${region.observation} ${region.regionLabel}`)),
     sourceLinks: result.sourceLinks.filter((link) => keepEvidence(`${link.label} ${link.url}`)),
-    ...(!readableSelectedLabel ? {
-      whatItDoes: result.whatItDoes.includes(identifier) ? "The visible part family needs confirmation before ordering or repair." : result.whatItDoes,
+    whatItDoes: keepEvidence(result.whatItDoes) ? result.whatItDoes : "The visible part family needs confirmation before ordering or repair.",
+    ...(needsCloseUp ? {
       nextAction: request,
       requiredNextEvidence: [request],
       needsBetterPhoto: true,

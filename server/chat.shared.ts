@@ -2,6 +2,7 @@ import { CHAT_USER_MESSAGE_MAX_CHARS, FOLLOWUP_PROMPT } from "../src/services/sy
 import type { PhotoRelationship, PhotoReview, SelectedPartReference, SourceLink, VehicleContext } from "../src/types/index.js";
 import { formatVehicleContext, providerVehicleContext } from "../src/lib/vehicleContext.js";
 import { partHints, vehicleOptions } from "./partReference.js";
+import { markingCodes, mentionsExactIdentifier, selectedTranscriptions } from "./selectedMarking.js";
 import { SAFETY_CHAT_ACTION, SAFETY_FITMENT_ACTION, UNVERIFIED_FITMENT_BOUNDARY } from "../src/lib/safetyGuidance.js";
 import { INDEPENDENT_PHOTO_COMPARISON_MESSAGE, normalizePhotoReview, photoReviewForRelationship } from "../src/lib/photoReview.js";
 import { buildConditionCoverage, formatConditionCoverage, UNLINKED_CONDITION_FLAGS_MESSAGE } from "../src/lib/conditionCoverage.js";
@@ -236,7 +237,7 @@ async function createGroqChatResponse(request: ChatRequest, apiKey: string): Pro
     let response = await fetchGroqChat(GROQ_CHAT_MODEL, request, apiKey, signal);
     const useSavedEvidence = response.status === 429;
     if (useSavedEvidence) {
-      if (request.selectedPart && asksForExactIdentifier(request.currentQuestion)) {
+      if (request.selectedPart && mentionsExactIdentifier(request.currentQuestion)) {
         return { status: 200, body: { message: `${SAVED_EVIDENCE_ONLY}\n\n${REQUEST_SELECTED_LABEL}` } };
       }
       response = await fetchGroqChat(GROQ_TEXT_CHAT_MODEL, request, apiKey, signal);
@@ -528,19 +529,15 @@ function cleanChatMessage(value: string | null) {
 
 function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest, textOnly = false) {
   if (!request.selectedPart) return message;
-  const hasIdentifier = containsPossibleIdentifier(message);
+  const codes = markingCodes(message);
+  const hasIdentifier = codes.length > 0;
   // A follow-up can repeat a number from an earlier turn without asking for it again.
-  const repeatsIdentifier = hasIdentifier && (asksForExactIdentifier(request.userMessage) || asksForExactIdentifier(message));
-  if (!asksForExactIdentifier(request.currentQuestion) && !repeatsIdentifier) return message;
-  if ((!textOnly && citesReadableSelectedPartMarking(message)) || (statesIdentifierLimit(message) && !hasIdentifier)) {
-    return message;
-  }
-
+  const repeatsIdentifier = hasIdentifier && (mentionsExactIdentifier(request.userMessage) || mentionsExactIdentifier(message));
+  if (!mentionsExactIdentifier(request.currentQuestion) && !repeatsIdentifier) return message;
+  if (!hasIdentifier && statesIdentifierLimit(message)) return message;
+  const readable = selectedTranscriptions([message]);
+  if (!textOnly && hasIdentifier && codes.every(value => readable.has(value))) return message;
   return REQUEST_SELECTED_LABEL;
-}
-
-function asksForExactIdentifier(message: string) {
-  return /\b(?:part(?!\s*#\s*\d{1,2}\b)|serial|model|oem|casting|catalog)\s*(?:#|(?:number|no|code|id|identifier)\b)|\bexact\s+(?:part|serial|model|oem|casting|catalog)\b/i.test(message);
 }
 
 function asksForExactFitment(message: string) {
@@ -552,16 +549,6 @@ function asksForExactFitment(message: string) {
 
 function statesIdentifierLimit(message: string) {
   return /\b(?:can(?:not|'t|\u2019t)|unable)\b.{0,100}\b(?:read|verify|confirm|identify)|\b(?:unreadable|illegible|not\s+(?:clear|legible|readable|visible|verified|confirmed))\b|\b(?:need|take|provide|request)\b.{0,100}\b(?:close[- ]up|label|marking)\b/i.test(message);
-}
-
-function citesReadableSelectedPartMarking(message: string) {
-  const selectedMarking = /\b(?:selected|this)\s+(?:part|component|item|alternator)(?:'s|\u2019s)?\s+(?:label|marking|stamp|tag)\b|\b(?:label|marking|stamp|tag)\s+(?:on|of)\s+(?:the\s+)?(?:selected|this)\s+(?:part|component|item|alternator)\b/i;
-  const readableMarking = /\b(?:clearly|visibly)\s+(?:readable|legible)\b|\b(?:label|marking|stamp|tag)\b.{0,100}\b(?:clearly|visibly)\s+(?:reads?|shows?|says?|states?|transcribes?)\b/i;
-  return message.split(/[.!?;\n]/).some((clause) => selectedMarking.test(clause) && readableMarking.test(clause));
-}
-
-function containsPossibleIdentifier(message: string) {
-  return /\b(?:[A-Za-z]+[-/])?[A-Za-z]*\d[A-Za-z0-9-]{2,}\b|\b\d{4,}\b/.test(message);
 }
 
 function chatTimeoutError() {

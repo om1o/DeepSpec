@@ -48,8 +48,8 @@ describe("selected-part provider transport", () => {
       expect(sent).toContain("not a new camera angle");
       expect(sent).toContain("Keep markings on the object that visibly bears them");
       expect(sent).toContain("box_2d=[200,150,700,550]");
-      expect(sent).toContain("For example, when selecting an alternator beside a hose");
-      expect(sent).not.toContain("not the selected alternator");
+      expect(sent).toContain("trace the marking to the selected object");
+      expect(sent).not.toMatch(/\balternator\b/i);
       expect(sent).toContain("Consider every other original photo separately");
       expect(sent).toContain("sole exception to instructions separating independent or unknown photos");
       expect(sent).toContain("one straight-on close-up of that part's label");
@@ -72,7 +72,8 @@ describe("selected-part provider transport", () => {
       expect(prompt).toContain("Q".repeat(3000));
       expect(prompt).toContain(`Selected part reference: ${JSON.stringify(selectedPart)}`);
       expect(prompt).toContain("Identify and answer about the selected region");
-      expect(prompt).toContain("hose's markings belong to the hose");
+      expect(prompt).toContain("trace the marking to the selected object");
+      expect(prompt).not.toMatch(/\balternator\b/i);
       expect(sent.system_instruction.parts[0].text).toContain("transcribe a clearly readable marking");
     }
   });
@@ -98,6 +99,11 @@ describe("selected-part provider transport", () => {
   it.each([
     "The selected alternator label is unreadable, but its part number is HOSE-123.",
     "The selected alternator is visible. The neighboring hose label clearly says HOSE-123, so the alternator part number is HOSE-123.",
+    "The selected part label is clearly readable. The neighboring hose label says HOSE-123.",
+    "The selected part label is not clearly readable, but the part number is HOSE-123.",
+    "The selected part label clearly reads ALT-456. The part number is HOSE-123.",
+    "The selected part label is clearly readable but the neighboring hose says HOSE-123.",
+    "The selected part label clearly reads ALT-456, not HOSE-123.",
   ])("does not return an unsupported neighboring or contradictory identifier: %s", async (message) => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
       candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
@@ -117,6 +123,7 @@ describe("selected-part provider transport", () => {
 
   it.each([
     "The clearly readable label on the selected part says DENSO 104210-1230; this is a literal transcription, not verified fitment.",
+    "The selected part’s label clearly reads ALT-456. This is not verified fitment.",
     "I can\u2019t read the selected part\u2019s number. Please take a straight-on close-up of its label.",
   ])("keeps a selected-part identifier answer with explicit evidence or abstention: %s", async (message) => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
@@ -156,6 +163,15 @@ describe("selected-part provider transport", () => {
       evidence: ["A vented housing and pulley are visible."],
     },
     {
+      partName: "Alternator ALT-987",
+      primaryPartName: "Alternator HOSE-123",
+      evidence: ["The selected part label is not clearly readable, but I think it says ALT-987."],
+    },
+    {
+      partName: "Alternator ALT-456 / HOSE-123",
+      evidence: ["The selected part label clearly reads ALT-456; the neighboring hose says HOSE-123."],
+    },
+    {
       partName: "Alternator",
       primaryPartName: "Alternator HOSE-123",
       evidence: ["The neighboring hose label says HOSE-123; the alternator label is unreadable."],
@@ -181,6 +197,7 @@ describe("selected-part provider transport", () => {
     if (response.status !== 200) return;
     expect(response.body.result.partName).toBe("Alternator");
     expect(response.body.result.primaryPart?.partName).toBe("Alternator");
+    expect(response.body.result.evidence.join(" ")).not.toContain("HOSE-123");
     expect(response.body.result.needsBetterPhoto).toBe(true);
     expect(response.body.result.fitmentConfidence).toBe("needs_vehicle_context");
     expect(response.body.result.nextAction).toContain("close-up");
@@ -188,6 +205,42 @@ describe("selected-part provider transport", () => {
     if (unsafe.evidence[0].includes("ALT-456")) {
       expect(response.body.result.evidence.some((item) => item.includes("ALT-456"))).toBe(true);
     }
+  });
+
+  it("keeps unsupported numbers out of alternatives when the top answer is already generic", async () => {
+    const candidate = { partName: "Starter motor STR-987", confidence: "low", scanCategory: "electrical" };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({
+        ...identification, needsBetterPhoto: false,
+        candidateMatches: [{ ...candidate, reason: "Similar cylindrical shape." }],
+        candidateParts: [{ ...candidate, evidence: ["A nearby label reads STR-987."] }],
+      }) }] } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const response = await createIdentifyResponse({ photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    expect(response.status).toBe(200);
+    if (response.status !== 200) return;
+    expect(response.body.result.partName).toBe("Alternator");
+    expect(response.body.result.needsBetterPhoto).toBe(false);
+    expect(JSON.stringify(response.body.result)).not.toContain("STR-987");
+  });
+
+  it("does not accept an inferred number only in explanatory text and preserves visible measurements", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({
+        ...identification, needsBetterPhoto: false,
+        evidence: ["The housing is vented. The likely part number is ALT-987."],
+        visibleObservations: ["12V is printed on the casing."],
+        whatItDoes: "The charging unit is sold under the OEM code ALT-987.",
+        nextAction: "Order ALT-987.",
+      }) }] } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const response = await createIdentifyResponse({ photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    expect(response.status).toBe(200);
+    if (response.status !== 200) return;
+    expect(response.body.result.evidence).toContain("The housing is vented.");
+    expect(response.body.result.visibleObservations).toContain("12V is printed on the casing.");
+    expect(response.body.result.nextAction).toContain("close-up");
+    expect(JSON.stringify(response.body.result)).not.toContain("ALT-987");
   });
 
   it("never displays a hands-on instruction labeled as a professional inspection", async () => {
