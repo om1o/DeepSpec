@@ -14,9 +14,11 @@ import { vehicleDetails } from "./vehicleDetails";
 import { partHints, referenceFor, vehicleOptions } from "./partReference";
 
 const camry = { year: "2019", make: "Toyota", model: "Camry" };
-const confirmed = (["make", "year", "model"] as const).reduce(
-  (context, field) => ({ ...context, ...confirmVehicleContextField(context, field, true) }), camry,
+const confirmCar = (car: typeof camry) => (["make", "year", "model"] as const).reduce(
+  (context, field) => ({ ...context, ...confirmVehicleContextField(context, field, true) }), car,
 );
+const confirmed = confirmCar(camry);
+const accord = { year: "2026", make: "Honda", model: "Accord" };
 const env = { GEMINI_API_KEY: "offline-fixture", DEEPSPEC_ENABLE_CHAT: "true" };
 const text = (answer: unknown) => new Response(JSON.stringify({
   candidates: [{ finishReason: "STOP", content: { parts: [{ text: typeof answer === "string" ? answer : JSON.stringify(answer) }] } }],
@@ -100,6 +102,27 @@ describe("visual reference", () => {
     expect(vehicleOptions(confirmed)).toContain("fitment");
     expect(vehicleOptions(confirmed)).not.toMatch(/40606|40609|Toyota|customer/i);
   });
+
+  it("uses recent EPA tests only for a confirmed exact match absent from the primary index", () => {
+    const options = vehicleOptions(confirmCar(accord));
+    expect(options).toContain("EPA test configurations");
+    expect(options).toContain("1.5 L, 4 cyl");
+    expect(options).toContain("2 L, 4 cyl");
+    expect(options).toContain("Continuously Variable");
+    expect(options).toMatch(/retail.*fitment/);
+    expect(vehicleOptions(accord)).toBe("");
+    expect(vehicleOptions({ ...confirmCar(accord), year: "2025" })).toBe("");
+    expect(vehicleOptions(confirmCar({ ...accord, model: "Accord Sport unknown" }))).toBe("");
+    expect(vehicleOptions(confirmCar({ ...accord, year: "2028" }))).toBe("");
+    expect(vehicleOptions(confirmCar({ year: "2025", make: "Acura", model: "Integra" }))).toContain("June 2024");
+    expect(vehicleOptions(confirmCar({ year: "2027", make: "TOYOTA", model: "Camry HEV   AWD LE" }))).toContain("2.487 L");
+  });
+
+  it("does not report placeholder displacements or infer a retail drivetrain from an electric test", () => {
+    const options = vehicleOptions(confirmCar({ year: "2026", make: "Tesla", model: "Cybertruck AWD" }));
+    expect(options).toContain("Electricity test");
+    expect(options).not.toMatch(/\d L\b|\d cyl|\bAWD\b|\b4WD\b|\b2WD\b|\bBEV\b/);
+  });
 });
 
 const result = {
@@ -118,6 +141,19 @@ const targets = [
 ] as const;
 
 describe("offline integration with real photo bytes and simulated model answers", () => {
+  it("uses the same recent test configurations for identification and follow-up without exposing the source row", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(text(result)).mockResolvedValueOnce(text("A part."));
+    const input = { imageBase64: "data:image/jpeg;base64,aGVsbG8=", vehicleContext: { ...confirmCar(accord), plate: "private-plate" } };
+    expect((await createIdentifyResponse(input, env)).status).toBe(200);
+    expect((await createChatResponse({ ...input, userMessage: "What is this part?" }, env)).status).toBe(200);
+    expect(spy).toHaveBeenCalledTimes(2);
+    for (const [, init] of spy.mock.calls) {
+      const body = String(init?.body);
+      expect(body).toContain("EPA test configurations");
+      expect(body).toContain("1.5 L, 4 cyl");
+      expect(body).not.toMatch(/private-plate|testcar-|Sheet1/);
+    }
+  });
   it("keeps text-only dataset associations out of selected part evidence, including rescue replies", async () => {
     const spy = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response("{}", { status: 503 }))

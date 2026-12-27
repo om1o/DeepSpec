@@ -53,24 +53,31 @@ export function partHints(question: string, savedName = "") {
 
 type VehicleIndex = Record<string, Record<string, number[]>>;
 let vehicles: VehicleIndex | undefined;
+let testVehicles: VehicleIndex | undefined;
+
+function loadVehicleIndex(file: string): VehicleIndex {
+  try {
+    return JSON.parse(readFileSync(resolve(process.cwd(), "datasets/verified", file), "utf8"));
+  } catch {
+    // An absent optional index must not prevent a scan or follow-up.
+    console.warn("EPA vehicle reference unavailable", file);
+    return {};
+  }
+}
 
 export function vehicleOptions(context?: VehicleContext) {
   const keys = ["year", "make", "model"] as const;
   if (!context || !keys.every((key) => isVehicleFieldConfirmed(context, key))) return "";
-  if (!vehicles) {
-    try {
-      vehicles = JSON.parse(readFileSync(resolve(process.cwd(), "datasets/verified/epa-vehicles.json"), "utf8"));
-    } catch {
-      // Scan and chat still work when the optional index is absent.
-      vehicles = {};
-      console.warn("EPA vehicle reference unavailable");
-    }
-  }
   const key = keys.map((field) => context[field]!.toLowerCase().trim().replace(/\s+/g, " ")).join("|");
-  const options = Object.keys(vehicles?.[key] ?? {});
+  vehicles ??= loadVehicleIndex("epa-vehicles.json");
+  const useTests = !vehicles[key] && /^202[567]\|/.test(key);
+  if (useTests) testVehicles ??= loadVehicleIndex("epa-test-vehicles.json");
+  const options = Object.keys((useTests ? testVehicles : vehicles)?.[key] ?? {});
   if (!options.length) return "";
   return [
-    "US EPA vehicle options for the supplied year, make and model (June 2024 snapshot, incomplete). These are possibilities only for the first original, never evidence of fitment or the actual engine. If variants matter, ask for confirmation. Never override the photo or confirmed details.",
+    useTests
+      ? "US EPA test configurations for the confirmed year, make and model (2025–2027 Test Car Lists, incomplete). Test fuel and transmission may differ from retail specifications. Never infer drivetrain, actual engine, part identity or fitment from a test. Consider only the first original. Ask for confirmation if variants matter. Never override visible or confirmed details."
+      : "US EPA vehicle options for the supplied year, make and model (June 2024 snapshot, incomplete). These are possibilities only for the first original, never evidence of fitment or the actual engine. If variants matter, ask for confirmation. Never override the photo or confirmed details.",
     options.length <= 6 ? options.join("\n") : "Multiple configurations. Confirm the engine and drivetrain before narrowing.",
   ].join("\n");
 }

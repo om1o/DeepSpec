@@ -56,11 +56,11 @@
   },
   "functions": {
     "api/identify.ts": {
-      "includeFiles": "datasets/verified/{hf-automotive-sources-v1/records.jsonl,epa-vehicles.json}",
+      "includeFiles": "datasets/verified/{hf-automotive-sources-v1/records.jsonl,epa-vehicles.json,epa-test-vehicles.json}",
       "maxDuration": 90
     },
     "api/chat.ts": {
-      "includeFiles": "datasets/verified/epa-vehicles.json",
+      "includeFiles": "datasets/verified/{epa-vehicles.json,epa-test-vehicles.json}",
       "maxDuration": 60
     },
     "api/vehicle-reference.ts": {
