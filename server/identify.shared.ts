@@ -2164,7 +2164,9 @@ function normalizeIdentificationResult(
   const scanCategory = getTrustedCategory(result);
   const partName = resolvePrimaryPartName(originalPartName, datasetMatches, result);
   const resolvedScanCategory = resolvePartScanCategory(scanCategory, partName);
-  const safety = normalizeSafetyFlags(result, scanCategory);
+  const safety = selectedPart && result.conditionAssessment?.nextEvidence?.kind === "professional_inspection"
+    ? { isSafetyCritical: true, safetyTriage: "needs_professional" as const }
+    : normalizeSafetyFlags(result, scanCategory);
   const visibleObservations = cleanList(result.visibleObservations);
   const confidence = resolvePrimaryConfidence(result.confidence, originalPartName, partName, datasetMatches);
   const confidenceScore = normalizeConfidenceScore(result.confidenceScore);
@@ -2222,9 +2224,9 @@ function normalizeIdentificationResult(
 function guardSelectedActions(result: IdentificationResult): IdentificationResult {
   const assessment = result.conditionAssessment;
   const next = assessment?.nextEvidence;
-  if (result.safetyTriage === "needs_professional" || next?.kind === "professional_inspection") return result;
+  if (next?.kind === "professional_inspection") return result;
   const handsOn = /\b(?:multimeter|load tester|engine (?:is )?running|start the engine|pull(?:ed|ing)? (?:slightly )?(?:out|the dipstick|dipstick)|reinsert(?:ed)?|disconnect|remove|unplug|probe)\b/i;
-  if (![result.nextAction, ...result.requiredNextEvidence ?? [], next?.request, next?.purpose].some(value => value && handsOn.test(value))) {
+  if (![result.nextAction, ...(result.requiredNextEvidence ?? []), next?.request, next?.purpose].some(value => value && handsOn.test(value))) {
     return result;
   }
   const request = referenceFor(result.partName)?.photo ?? "Show the selected part and its surroundings without moving any components.";

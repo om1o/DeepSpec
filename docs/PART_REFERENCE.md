@@ -37,6 +37,10 @@ Six primary labels matched the intended component family on the cropped run, cou
 
 The cropped run exposed two hands-on requests in the condition guidance. The postprocessor was then updated and regression tested with the returned text. The table predates that last guidance change and records the model outputs, not hosted acceptance.
 
+The repeat on `bf7e6ad5` again matched six component families and answered the alternator follow-up. It still returned a multimeter request. A regression test reproduced the instruction when the condition record labeled the request as a professional inspection. Selected-part responses now route that case through the fixed professional guidance and check model-written actions even when the initial triage is later downgraded.
+
+The targeted live retest on December 27 identified the alternator in 4,163 ms and returned the fixed professional-inspection instruction. All 246 local checks across eight focused suites passed, including the reproduced bypass. This final check was one selected component, not a rerun of the entire set.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

@@ -190,6 +190,27 @@ describe("selected-part provider transport", () => {
     }
   });
 
+  it("never displays a hands-on instruction labeled as a professional inspection", async () => {
+    const request = "Perform a standard electrical charging system test with a multimeter or load tester.";
+    const conditionAssessment = {
+      version: 1, observations: [{ id: "housing", text: "Metal case.", photoIds: ["original"] }],
+      possibleCauses: [], unknowns: ["Charging performance is unknown."],
+      nextEvidence: { kind: "professional_inspection", request, purpose: "Test function." },
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({
+        ...identification, nextAction: request, requiredNextEvidence: [request], conditionAssessment,
+      }) }] } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const response = await createIdentifyResponse({ photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    expect(response.status).toBe(200);
+    if (response.status !== 200) return;
+    const { result } = response.body;
+    expect(result.nextAction).toContain("qualified mechanic");
+    expect(result.conditionAssessment?.nextEvidence?.request).toBe(result.nextAction);
+    expect(result.requiredNextEvidence).toEqual([result.nextAction]);
+  });
+
   it.each([
     ["Alternator", "Electrical output test using a multimeter or load tester"],
     ["Engine Oil Dipstick Handle", "A photo of the pulled dipstick wiped and reinserted showing oil level markings"],
