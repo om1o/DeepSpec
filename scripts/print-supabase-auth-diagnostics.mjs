@@ -211,6 +211,6 @@ select
 from storage.buckets
 where id = 'scan-images';
 
--- 12. Confirm dedicated verified QA account credentials are configured and anonymous Auth is disabled first, then rerun:
+-- 12. Confirm signup, guest and email sign-in are enabled. Use two distinct confirmed QA accounts to rerun:
 -- npm run verify:supabase
 `);

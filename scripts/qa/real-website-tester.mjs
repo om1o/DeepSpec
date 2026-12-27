@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { assertAuthSettings } from "./confirmed-session.mjs";
 import { assertQaScanAccess } from "./scan-access.mjs";
 import {
   DEEPSPEC_QA_SCENARIOS,
@@ -31,10 +32,14 @@ class QaIssue extends Error {
   }
 }
 
-loadQaEnv();
+const synthetic = process.env.DEEP_SPEC_DAILY_BROWSER === "synthetic";
+if (!synthetic) loadQaEnv();
 
 const parsedArgs = parseQaArgs(process.argv.slice(2));
 const baseUrl = resolveQaBaseUrl(parsedArgs);
+if (synthetic && (!/^http:\/\/127\.0\.0\.1:\d+$/.test(baseUrl) || baseUrl !== process.env.VITE_SUPABASE_URL)) {
+  throw new Error("Synthetic QA requires a single loopback origin for the app and Auth.");
+}
 const artifactDir = resolveQaArtifactDir();
 const screenshotDir = join(artifactDir, "screenshots");
 const htmlDir = join(artifactDir, "html");
@@ -59,6 +64,7 @@ let authEstablished = false;
 let authFailure = null;
 
 const scenarioHandlers = {
+  "daily-responsive": runDailyResponsive,
   "api-cloud-health": runApiCloudHealth,
   "auth-login": runAuthLogin,
   "early-access": runEarlyAccess,
@@ -91,7 +97,7 @@ const scenarioHandlers = {
 
 ensureDir(screenshotDir);
 ensureDir(htmlDir);
-ensureDir(videoDir);
+if (!synthetic) ensureDir(videoDir);
 
 try {
   const { chromium } = await import("playwright");
@@ -99,14 +105,20 @@ try {
 
   browser = await chromium.launch({ headless });
   context = await browser.newContext({
-    recordVideo: {
-      dir: videoDir,
-      size: viewportProfile.viewport,
-    },
+    ...(synthetic && { serviceWorkers: "block", reducedMotion: "reduce" }),
+    recordVideo: synthetic ? undefined : { dir: videoDir, size: viewportProfile.viewport },
     isMobile: viewportProfile.isMobile,
     hasTouch: viewportProfile.hasTouch,
     viewport: viewportProfile.viewport,
   });
+  if (synthetic) {
+    await context.route("**/*", (route) => {
+      const origin = new URL(route.request().url()).origin;
+      if (origin === baseUrl) return route.continue();
+      if (origin === "https://fonts.googleapis.com") return route.fulfill({ contentType: "text/css", body: "" });
+      return route.abort("blockedbyclient");
+    });
+  }
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
   page = await context.newPage();
   attachLoggers(page);
@@ -283,6 +295,33 @@ async function runScenario(scenario) {
   }
 }
 
+async function runDailyResponsive() {
+  if (!synthetic) throw new QaIssue("test_bug", "The daily guest check requires synthetic QA.");
+  const signOut = async () => {
+    await gotoPath("/history");
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await page.waitForURL((url) => url.pathname === "/auth");
+    await page.getByRole("button", { name: "Retry sign out" }).waitFor({ state: "hidden" });
+  };
+  await signOut();
+  const guest = page.getByRole("button", { name: "Continue as guest", exact: true });
+  await guest.focus();
+  const accessible = await guest.evaluate((el) => el.ownerDocument.activeElement === el && el.getBoundingClientRect().height >= 44);
+  if (!accessible) throw new QaIssue("frontend", "Guest login needs a focusable touch target.");
+  const checkWidth = async () => {
+    const fits = await page.evaluate((width) => globalThis.innerWidth === width &&
+      globalThis.document.documentElement.scrollWidth <= width + 1, viewportProfile.viewport.width);
+    if (!fits) throw new QaIssue("frontend", "Unexpected phone width or horizontal overflow.");
+  };
+  await checkWidth();
+  await guest.tap();
+  await page.waitForURL((url) => url.pathname === "/scan");
+  await getUploadPhotoButton().waitFor({ state: "visible" });
+  await checkWidth();
+  await signOut();
+  return { status: "pass", details: "Synthetic guest sign-in, phone layout, focus, scanner and sign-out passed." };
+}
+
 async function runAuthLogin() {
   authAttempted = true;
   await gotoPath("/auth");
@@ -323,7 +362,9 @@ async function runAuthLogin() {
 
   return {
     category: "auth/session",
-    details: "DeepSpec password-authenticated Supabase session reached the protected scanner.",
+    details: synthetic
+      ? "The local password fixture reached the protected scanner."
+      : "DeepSpec password-authenticated Supabase session reached the protected scanner.",
     likelyFiles: ["src/screens/Auth.tsx", "src/services/auth.ts"],
     status: "pass",
   };
@@ -740,8 +781,13 @@ async function runScannerAiEngine() {
       );
     }
 
+    if (synthetic && cloudSync.status !== "disabled") {
+      throw new QaIssue("test_bug", "Synthetic scans must stay on the isolated device.");
+    }
+    const result = synthetic ? "a simulated identification" : "an identification";
+    const save = cloudSync.status === "saved" ? "Cloud save acknowledged." : "Cloud sync was off or unconfigured.";
     return {
-      details: `Engine fixture uploaded through scanner, produced a usable AI result, and completed scan data sync. Fixture=${fixture.source}. ${timingSummary}. Visible result: ${cloudSync.text}`,
+      details: `The scanner displayed ${result}. ${save} Fixture=${fixture.source}. ${timingSummary}. Visible result: ${cloudSync.text}`,
       likelyFiles: ["src/screens/Scanner.tsx", "src/services/aiService.ts", "server/identify.shared.ts", "src/services/cloudSync.ts"],
       status: "pass",
     };
@@ -1488,7 +1534,9 @@ async function runApiCloudHealth() {
 
   return {
     category: "backend",
-    details: "Safe API method guards, Supabase Auth settings, and Supabase REST schema reachability passed.",
+    details: synthetic
+      ? "API method guards and the loopback Auth and REST fixtures responded as expected."
+      : "Safe API method guards, Supabase Auth settings, and Supabase REST schema reachability passed.",
     likelyFiles: ["server/identify.shared.ts", "server/chat.shared.ts", "src/services/cloudSync.ts"],
     status: "pass",
   };
@@ -2022,15 +2070,11 @@ async function fetchSupabaseAuthSettings(supabaseUrl, supabaseKey) {
       headers: { apikey: supabaseKey },
       method: "GET",
     }, 10_000);
-    const body = await response.json().catch(() => null);
-    const emailEnabled = body?.external?.email === true;
-    const anonymousDisabled = body?.external?.anonymous_users !== true;
-
-    return response.ok && emailEnabled && anonymousDisabled
-      ? { ok: true, message: "Supabase email auth is enabled and anonymous sign-ins are disabled." }
-      : { ok: false, message: `Supabase Auth settings do not match the email-only launch gate. HTTP ${response.status}.` };
+    if (!response.ok) return { ok: false, message: `Could not read Supabase Auth settings. HTTP ${response.status}.` };
+    assertAuthSettings(await response.json());
+    return { ok: true, message: "Supabase guest and email sign-ins are enabled." };
   } catch (error) {
-    return { ok: false, message: `Could not read Supabase Auth settings: ${formatError(error)}` };
+    return { ok: false, message: `Supabase Auth check failed. ${formatError(error)}` };
   }
 }
 
@@ -2121,7 +2165,7 @@ async function writeRunReports() {
   writeJson(join(artifactDir, "report.json"), report);
   writeText(join(artifactDir, "report.md"), renderMarkdownReport(report));
 
-  console.log(`Real website QA report: ${join(artifactDir, "report.md")}`);
+  console.log(`${synthetic ? "Synthetic" : "Real website"} QA report: ${join(artifactDir, "report.md")}`);
 
   if (results.some((result) => result.status !== "pass")) {
     process.exitCode = 1;
@@ -2161,7 +2205,8 @@ function buildReport(finishedAt) {
     startedAt,
     suggestedFixes,
     tracePath,
-    videoPath: videoDir,
+    videoPath: synthetic ? null : videoDir,
+    synthetic,
     viewport: viewportProfile,
     failed: results.filter((result) => result.status !== "pass").map((result) => ({
       category: result.category,
@@ -2174,7 +2219,7 @@ function buildReport(finishedAt) {
 
 function renderMarkdownReport(report) {
   return [
-    "# DeepSpec Real Website QA Report",
+    report.synthetic ? "# DeepSpec Synthetic QA Report" : "# DeepSpec Real Website QA Report",
     "",
     `- Report path: ${join(artifactDir, "report.md")}`,
     `- Base URL: ${report.baseUrl}`,
@@ -2183,7 +2228,7 @@ function renderMarkdownReport(report) {
     `- Finished: ${report.finishedAt}`,
     `- Screenshots/evidence path: ${report.evidencePath}`,
     `- Trace path: ${report.tracePath}`,
-    `- Video path: ${report.videoPath}`,
+    report.synthetic ? "- Local Auth and provider fixtures. Live cloud sync is verified separately." : `- Video path: ${report.videoPath}`,
     "",
     "## What Passed",
     renderList(report.passed),
@@ -2232,6 +2277,11 @@ function collectProblems(category) {
 }
 
 function resolveViewportProfile(args) {
+  if (synthetic) {
+    const width = Number(process.env.DEEP_SPEC_DAILY_WIDTH);
+    if (![320, 390, 430].includes(width)) throw new Error("Unexpected daily phone width.");
+    return { hasTouch: true, isMobile: true, name: "synthetic-phone", viewport: { width, height: width === 320 ? 700 : 844 } };
+  }
   const requested = (args.viewport || process.env.QA_VIEWPORT || "desktop").trim().toLowerCase();
   if (requested === "mobile" || requested === "phone") {
     return {

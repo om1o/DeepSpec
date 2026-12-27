@@ -9,7 +9,7 @@ export function fetchCloudVerification(input, options = {}) {
 export async function assertInspectionSchema(client) {
   const result = await client.from("scan_lookups").select("inspection_json").limit(0);
   if (result.error && (result.error.code === "42703" || result.error.code === "PGRST204")) {
-    throw new Error("Inspection cloud verification blocked: inspection_json is missing. Apply supabase/migrations/20260920000100_part_inspection.sql through the normal deployment process, then rerun. No scan fixtures were written.");
+    throw new Error("Inspection cloud verification blocked: inspection_json is missing. Apply supabase/migrations/20260926185704_part_inspection.sql through the normal deployment process, then rerun. No scan fixtures were written.");
   }
   checked(result, "Inspection schema preflight");
 }

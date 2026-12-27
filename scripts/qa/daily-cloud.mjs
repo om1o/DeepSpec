@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { writeJson } from "./qa-utils.mjs";
+import { DEEPSPEC_QA_SCENARIOS, writeJson } from "./qa-utils.mjs";
+import { fixtureCredentials } from "./daily-synthetic.mjs";
 
 const timeZone = "America/New_York";
 const easternClock = new Intl.DateTimeFormat("en-US", {
@@ -55,8 +56,11 @@ async function browserChecks(mode, startedAt) {
     return;
   }
 
+  // Only the staging server gets an explicitly supplied provider key.
+  const synthetic = mode === "synthetic";
+  const systemKeys = ["PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "PLAYWRIGHT_BROWSERS_PATH", "CI"];
   const env = {
-    ...process.env,
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => systemKeys.includes(key.toUpperCase()))),
     DEEP_SPEC_DAILY_BROWSER: mode,
     VITE_SUPABASE_URL: mockSupabase,
     VITE_SUPABASE_PUBLISHABLE_KEY: "daily-qa-browser-fixture",
@@ -67,52 +71,46 @@ async function browserChecks(mode, startedAt) {
     HF_TOKEN: "",
     VITE_ENABLE_ON_DEVICE_FALLBACK: "false",
     DAILY_QA_GEMINI_KEY: "",
-    DEEPSPEC_AUTH_TEST_EMAIL: "", DEEPSPEC_AUTH_TEST_PASSWORD: "",
     SUPABASE_URL: mockSupabase, SUPABASE_SECRET_KEY: "sb_secret_qa",
     SUPABASE_SERVICE_ROLE_KEY: "", VITE_ENABLE_CLOUD_SYNC: "false", DEEPSPEC_ENABLE_CHAT: "true",
   };
-  const server = spawn(process.execPath, [import.meta.filename, "serve-fixture"], {
+  const server = spawn(process.execPath, [import.meta.filename, synthetic ? "serve" : "serve-fixture"], {
     env,
     stdio: ["ignore", mode === "live" ? "ignore" : "inherit", mode === "live" ? "ignore" : "inherit", "ipc"],
   });
   const results = [];
 
   try {
-    env.QA_BASE_URL = "http://127.0.0.1:" + await waitForApp(server);
-    const doctorEnv = {
-      ...env,
-      DEEPSPEC_QA_BASE_URL: env.QA_BASE_URL,
+    const origin = "http://127.0.0.1:" + await waitForApp(server);
+    Object.assign(env, {
+      QA_BASE_URL: origin, DEEPSPEC_QA_BASE_URL: origin, VITE_SUPABASE_URL: origin, SUPABASE_URL: origin,
+      DEEPSPEC_AUTH_TEST_EMAIL: fixtureCredentials.email, DEEPSPEC_AUTH_TEST_PASSWORD: fixtureCredentials.password,
       GEMINI_API_KEY: "",
-      VITE_SUPABASE_URL: "",
-      VITE_SUPABASE_PUBLISHABLE_KEY: "",
-      QA_ARTIFACT_DIR: join(qaDir, "doctor"),
-    };
-    await runNode("scripts/qa/qa-doctor.mjs", [], doctorEnv, 90_000);
+    });
+    await runNode("scripts/qa/qa-doctor.mjs", [], { ...env, QA_ARTIFACT_DIR: join(qaDir, "doctor") }, 90_000);
     const report = readJson(join(qaDir, "doctor", "qa-doctor.json"));
-    const doctor = report?.baseUrl === env.QA_BASE_URL ? report : null;
-    const failed = doctor?.checks.filter((check) => check.status === "failed" && check.classification !== "missing env") ?? [];
-    const doctorStatus = !doctor || failed.length ? "blocked" : doctor.overall === "passed" ? "pass" : "blocked";
+    const ready = report?.baseUrl === origin && report.overall === "passed";
     results.push({
       name: "qa-doctor",
-      status: doctorStatus,
-      details: !doctor || failed.length
-        ? "Preflight found a browser or environment problem. See the QA doctor report."
-        : "Loopback and browser preflight ran. Live auth and database configuration are verified separately.",
+      status: ready ? "pass" : "blocked",
+      details: ready
+        ? "Loopback account and browser preflight passed. Live auth and database configuration are verified separately."
+        : "Preflight found a browser or environment problem. See the QA doctor report.",
     });
 
     const withinWindow = () => !process.env.GITHUB_ACTIONS || process.env.GITHUB_EVENT_NAME === "pull_request"
       || phaseWindow("qa", new Date(), startedAt).minutes >= 5;
-    if (!doctor || failed.length) {
+    if (!ready) {
       results.push({ name: "browser", status: "blocked", details: "Inspect the failed QA preflight." });
     } else if (!withinWindow()) {
       results.push({ name: "browser", status: "not run", details: "Eastern cutoff reached." });
     } else {
       const { runWalkthroughs } = await import("./daily-cloud-walkthrough.mjs");
       const matrix = mode === "matrix";
-      const rows = await runWalkthroughs(env.QA_BASE_URL, qaDir, { mode, withinWindow });
+      const rows = await runWalkthroughs(origin, qaDir, { mode, withinWindow });
       for (const row of rows) {
         if (!matrix) {
-          for (const step of row.steps) results.push({ ...step, name: row.width + "px " + step.name });
+          for (const step of row.steps) results.push({ ...step, name: row.width + "px " + row.journey + " " + step.name });
         }
         if (matrix || row.status === "fail") {
           results.push({ name: row.id, status: row.status, details: row.failure ?? row.steps.at(-1).details });
@@ -120,6 +118,28 @@ async function browserChecks(mode, startedAt) {
       }
       const expected = matrix ? 920 : mode === "live" ? 1 : 3;
       if (rows.length !== expected) results.push({ name: "remaining walkthroughs", status: "not run", details: "Incomplete browser matrix." });
+      if (synthetic) {
+        const scenarios = [...DEEPSPEC_QA_SCENARIOS, "daily-responsive"];
+        for (const width of [320, 390, 430]) {
+          const evidenceDir = join(qaDir, String(width));
+          const mayRun = withinWindow();
+          if (mayRun) {
+            await runNode("scripts/qa/real-website-tester.mjs", [
+              "--headless", ...scenarios.flatMap((scenario) => ["--scenario", scenario]),
+            ], { ...env, DEEP_SPEC_DAILY_WIDTH: String(width), QA_ARTIFACT_DIR: evidenceDir }, 240_000);
+          }
+          const website = mayRun ? readJson(join(evidenceDir, "report.json")) : null;
+          const account = website?.synthetic && website.baseUrl === origin ? website : null;
+          for (const scenario of scenarios) {
+            const result = account?.results.find(candidate => candidate.name === scenario);
+            results.push({
+              name: `${width}px ${scenario}`,
+              status: result?.status ?? (mayRun ? "blocked" : "not run"),
+              details: result?.details ?? (mayRun ? "Missing browser result. Inspect the run log." : "Eastern cutoff reached."),
+            });
+          }
+        }
+      }
     }
   } catch (error) {
     results.push({ name: "browser setup", status: "blocked", details: error.message });
@@ -129,7 +149,7 @@ async function browserChecks(mode, startedAt) {
     console.log("Browser QA evidence:", qaDir);
     writeJson(join(qaDir, "status.json"), results);
   }
-  if (results.some((result) => result.status === "fail" || (result.status === "blocked" && result.name !== "qa-doctor"))) {
+  if (results.some((result) => result.status === "fail" || result.status === "blocked")) {
     process.exitCode = 1;
   } else if (results.some((result) => result.status === "not run")) {
     process.exitCode = 2;
@@ -157,6 +177,9 @@ const startedAt = new Date(process.env.DAILY_CLOUD_STARTED_AT || Date.now());
 if (command === "serve-fixture") {
   const { serveFixtureApp } = await import("./daily-cloud-fixtures.mjs");
   await serveFixtureApp();
+} else if (command === "serve" && process.env.DEEP_SPEC_DAILY_BROWSER === "synthetic") {
+  const { serveSynthetic } = await import("./daily-synthetic.mjs");
+  await serveSynthetic();
 } else if (command === "window") {
   const now = testTime ? new Date(testTime) : new Date();
   const phase = phaseWindow(option, now, process.env.DAILY_CLOUD_STARTED_AT ? startedAt : now);

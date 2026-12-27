@@ -64,12 +64,28 @@ begin
     raise exception 'Wrong-scan outcome consent accepted';
   exception when check_violation then null; end;
   perform set_config('request.jwt.claim.sub', owner_id::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'is_anonymous', true)::text, true);
   perform set_config('role', 'authenticated', true);
   if auth.uid() is distinct from owner_id or not exists (
     select 1 from public.human_service_records where user_id = owner_id and id = followup_id
   ) then raise exception 'Owner service row not visible to authenticated role: uid %, role %', auth.uid(), current_user; end if;
+  -- Guest sessions also have the authenticated role. Test with the same owner
+  -- so the owner predicate alone cannot hide a missing guest restriction.
+  begin
+    insert into public.service_outcome_consents(user_id, scan_local_id, record_id, evaluation_consent, policy_version)
+      values (owner_id, scan_id, followup_id, true, '2026-11-26-v1');
+    raise exception 'Guest session granted service outcome consent';
+  exception when insufficient_privilege then null; end;
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'is_anonymous', false)::text, true);
   insert into public.service_outcome_consents(user_id, scan_local_id, record_id, evaluation_consent, policy_version)
     values (owner_id, scan_id, followup_id, false, '2026-11-26-v1');
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'is_anonymous', true)::text, true);
+  if exists (select 1 from public.service_outcome_consents where record_id = followup_id) then
+    raise exception 'Guest session read service outcome consent';
+  end if;
+  update public.service_outcome_consents set evaluation_consent = true where record_id = followup_id;
+  if found then raise exception 'Guest session changed service outcome consent'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'is_anonymous', false)::text, true);
   perform set_config('role', 'postgres', true);
   select md5(jsonb_agg(record_json order by id)::text) into history_hash from public.human_service_records
     where user_id = owner_id and lookup_id = scan_id;
@@ -98,6 +114,7 @@ begin
     raise exception 'Private service fields exposed by outcome queue';
   end if;
   perform set_config('request.jwt.claim.sub', other_id::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', other_id, 'is_anonymous', false)::text, true);
   perform set_config('role', 'authenticated', true);
   begin
     insert into public.service_outcome_consents(user_id, scan_local_id, record_id, evaluation_consent, policy_version)

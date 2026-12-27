@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { resolve } from "node:path";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { handleApiRequest, handleStaticRequest } from "./serve-production.mjs";
+import { handleFixtureRequest } from "./daily-synthetic.mjs";
 
 // Only the dedicated loopback QA server imports these upstream substitutes.
 export const authOrigin = "https://daily-qa.invalid";
@@ -192,6 +193,8 @@ export async function serveFixtureApp() {
       if (url.pathname.startsWith("/api/")) {
         request.headers["x-forwarded-for"] = "127.0.0.1";
         await context.run(request.headers["x-qa-scenario"], () => handleApiRequest(vite, request, response, url.pathname));
+      } else if (/^\/(auth|rest|storage)\/v1\//.test(url.pathname)) {
+        await handleFixtureRequest(url, request, response);
       } else {
         await handleStaticRequest(url, response, directory);
       }

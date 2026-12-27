@@ -15,7 +15,10 @@ const sql = migrationFiles
 console.log("DeepSpec Supabase migration SQL");
 console.log("================================");
 console.log("");
-console.log("Paste the SQL below into Supabase Dashboard -> SQL Editor, run it in order, then rerun:");
+console.log("This is the full migration history for a fresh project. Printing it changes nothing.");
+console.log("For an existing project, check supabase/diagnostics/backend_inventory.sql and reconcile migration history first.");
+console.log("Do not replay the full history on an initialized database.");
+console.log("For a two-account sync check that writes QA fixtures, see docs/BACKEND_AND_TOOLS.md before running:");
 console.log("");
 console.log("  npm run verify:supabase");
 console.log("");

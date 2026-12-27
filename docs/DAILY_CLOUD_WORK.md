@@ -6,7 +6,7 @@ The GitHub-hosted workflow starts at 6:00 a.m. America/New_York every day. It st
 
 1. Review and merge the workflow through the normal GitHub process. GitHub starts its schedule only after the file reaches the default branch.
 2. In **Actions → Daily DeepSpec Cloud**, run the workflow with optional work off during the Eastern work window. Check the lint/test/build step, the 320, 390, and 430 px browser reports, and the handoff. Review the first scheduled run the same way. Use **Disable workflow** to pause future runs.
-3. Start with the default QA-only mode. It runs three guest walkthroughs on Chromium at 320, 390 and 430 px with reduced motion. Each checks nine steps including camera denial, upload, analysis, saved history, photo recovery, chat, early access and five API method guards. It saves screenshots, traces and status counts. Physical phones are tracked separately.
+3. Start with the default QA-only mode. It runs Chromium at 320, 390 and 430 px with reduced motion. Each width gets a nine-step guest walkthrough and 22 website scenarios. The guest checks include camera denial, upload, analysis, saved history, photo recovery, chat, early access and five API method guards. The website checks cover a test account, shop jobs, billing safeguards and a switch to guest access. It saves screenshots, traces and status counts. Physical phones are tracked separately.
 
 ## Optional staging and Codex work
 
@@ -34,7 +34,7 @@ npm run check
 node scripts/qa/daily-cloud.mjs browser synthetic
 ```
 
-The last command prints the report directory under `artifacts/qa/`. The QA doctor can report missing live settings as blocked in this isolated run. Any browser failure or failed preflight outside those missing settings still fails the check. Use the handoff and run artifacts to distinguish browser checks from the staging database and provider results.
+The last command prints the report directory under `artifacts/qa/`. The QA doctor must pass against the local account and database fixtures before the browser tests start. A failed preflight fails the run. Use the handoff and run artifacts to distinguish browser checks from the staging database and provider results.
 
 ## Full walkthrough suite
 
@@ -57,4 +57,4 @@ Each case uses a fresh browser context. The runner restarts the browser at each 
 
 The separately enabled staging provider check uses the same local session and submits only the repository's engine photo. The server permits one identification request to the configured Gemini endpoint and rejects retries, extra photos and redirects. The staging database check runs separately with two real test accounts.
 
-Each run records `walkthroughs.jsonl` as cases finish, `walkthroughs.json` on completion and `status.json` with the preflight and outcomes. The full suite captures screenshots on failure and traces the 390 px reduced-motion guest and shop journeys on each engine, plus the Chromium camera journey at that size. Choose a new `QA_ARTIFACT_DIR` for each run to keep the evidence separate.
+Each run records `walkthroughs.jsonl` as cases finish, `walkthroughs.json` on completion and `status.json` with the preflight and outcomes. The daily website reports are under `320/`, `390/` and `430/`. The full suite captures screenshots on failure and traces the 390 px reduced-motion guest and shop journeys on each engine, plus the Chromium camera journey at that size. Choose a new `QA_ARTIFACT_DIR` for each run to keep the evidence separate.
