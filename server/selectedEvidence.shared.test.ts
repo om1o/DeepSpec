@@ -8,6 +8,9 @@ const photos = ["original", "detail"].map((id, i) => ({
 const selectedPart = { photoId: "original", rectangle, cropPhotoId: "detail" };
 const cue = "Two metal tabs project from the round rim.";
 const primary = { partName: "Radiator cap", scanCategory: "engine", confidence: "high", evidence: [cue] };
+const assessment = {
+  version: 2, observations: [{ id: "rim", text: cue, photoIds: ["original"] }], possibleCauses: [], unknowns: [],
+};
 const scan = {
   ...primary, primaryPart: primary, confidenceScore: 98, confidenceRange: { low: 94, high: 99 },
   whatItDoes: "Seals the filler neck.", visibleObservations: [cue], evidenceRegions: [],
@@ -27,6 +30,120 @@ async function identify(output: unknown, request: unknown = { photos, selectedPa
 afterEach(() => vi.restoreAllMocks());
 
 describe("selected image evidence", () => {
+  it.each([
+    ["Spark plug shell ring", "Inspect threads directly if re-installation is planned."],
+    ["Headlamp unit", "Verify proper headlamp alignment and beam output during nighttime operation."],
+    ["Unknown connector", "Photograph the threads after reinstalling."],
+    ["Unknown connector", "Show the bracket edge. Start the car."],
+  ])("uses a passive view for %s instead of operating instructions: %s", async (title, request) => {
+    const result = await identify({ ...scan, partName: title, primaryPart: { ...primary, partName: title },
+      nextAction: request, requiredNextEvidence: [request],
+    });
+    expect(result.nextAction).toMatch(/show|photo/i);
+    expect(result.nextAction).not.toBe(request);
+    expect(result.requiredNextEvidence).toEqual([result.nextAction]);
+  });
+
+  it.each(["request", "purpose", "second"])("keeps operating instructions out of a selected follow-up %s", async field => {
+    const instruction = "Turn the wheel and check the beam.";
+    const request = "Photograph the mounting bracket from the side.";
+    const result = await identify({
+      ...scan, partName: "Unknown housing", primaryPart: undefined, nextAction: request,
+      requiredNextEvidence: field === "second" ? [request, instruction] : [request],
+      conditionAssessment: { ...assessment, nextEvidence: {
+        kind: "photo", request: field === "request" ? instruction : request,
+        purpose: field === "purpose" ? instruction : "Show the bracket edge.",
+      } },
+    });
+    expect(JSON.stringify(result)).not.toContain(instruction);
+    expect(result.conditionAssessment?.nextEvidence?.request).toBe(result.nextAction);
+    expect(result.requiredNextEvidence).toEqual([result.nextAction]);
+  });
+
+  it("preserves a passive view of a specific detail when the part has no guide", async () => {
+    const request = "Photograph the mounting bracket from the side.";
+    const result = await identify({ ...scan, partName: "Unknown housing", primaryPart: undefined, nextAction: request });
+    expect(result.nextAction).toBe(request);
+  });
+
+  it.each([
+    ["Alternator", "A/C compressor"],
+    ["Grille", "Front bumper"],
+    ["Headlamp", "Fog light"],
+    ["Deep Spec Alternator", "AC compressor"],
+  ])("withholds a confident title when the primary family disagrees: %s and %s", async (title, ranked) => {
+    const result = await identify({
+      ...scan, partName: title, primaryPart: { ...primary, partName: ranked },
+      whatItDoes: "Provides air conditioning.", candidateParts: [{ ...primary, partName: ranked }],
+      visibleObservations: ["A compressor fills the selection."],
+      candidateMatches: [{ partName: title, confidence: "high", scanCategory: "engine", reason: "A housing." }],
+      requiredNextEvidence: ["Show the compressor line."],
+      conditionAssessment: {
+        ...assessment,
+        nextEvidence: { kind: "photo", request: "Show the compressor line.", purpose: "Check compressor routing." },
+      },
+    });
+    expect(result).toMatchObject({
+      partName: "Unidentified car part", primaryPart: { partName: "Unidentified car part", confidence: "low" },
+      confidence: "low", needsBetterPhoto: true, confirmationNeed: "one_more_angle", candidateMatches: [],
+    });
+    expect(result.confidenceScore).toBeUndefined();
+    expect(result.confidenceRange).toBeUndefined();
+    expect(result.candidateParts?.map(part => part.partName)).toEqual(["Unidentified car part"]);
+    expect(result.whatItDoes).toMatch(/disagree|conflict/);
+    expect(result.visibleObservations).not.toContain("A compressor fills the selection.");
+    expect(result.nextAction).toMatch(/selected area/i);
+    expect(result.requiredNextEvidence).toEqual([result.nextAction]);
+    expect(result.conditionAssessment?.nextEvidence?.request).toBe(result.nextAction);
+    expect(result.conditionAssessment?.nextEvidence?.purpose).not.toContain("compressor");
+  });
+
+  it("applies the same conflict check to a loosely formatted conflicting selected result", async () => {
+    const result = await identify({ partName: "Alternator", primaryPart: { ...primary, partName: "A/C compressor" } });
+    expect(result.partName).toBe("Unidentified car part");
+    expect(result.primaryPart?.partName).toBe(result.partName);
+    expect(result.confidence).toBe("low");
+  });
+
+  it("keeps professional guidance for conflicting identity fields with different safety categories", async () => {
+    const result = await identify({
+      ...scan, partName: "Wheel", scanCategory: "body",
+      primaryPart: { ...primary, partName: "Brake caliper", scanCategory: "brakes" },
+      conditionAssessment: { ...assessment,
+        nextEvidence: { kind: "photo", request: "Show the bolt.", purpose: "Check visibility." } },
+    });
+    expect(result.partName).toBe("Unidentified car part");
+    expect(result.isSafetyCritical).toBe(true);
+    expect(result.nextAction).toMatch(/qualified mechanic/);
+    expect(result.requiredNextEvidence).toEqual([result.nextAction]);
+    expect(result.conditionAssessment?.nextEvidence).toMatchObject({ kind: "professional_inspection", request: result.nextAction });
+  });
+
+  it("retains a label request on a conflicting selected result with an unsupported number", async () => {
+    const result = await identify({ ...scan, partName: "Alternator ALT-789", primaryPart: { ...primary, partName: "A/C compressor" } });
+    expect(result.partName).toBe("Unidentified car part");
+    expect(result.nextAction).toMatch(/label/i);
+    expect(result.requiredNextEvidence).toEqual([result.nextAction]);
+    expect(JSON.stringify(result)).not.toContain("ALT-789");
+  });
+
+  it("keeps matching aliases despite a different ranked alternative or scene object", async () => {
+    const result = await identify({
+      ...scan, partName: "Tire", primaryPart: { ...primary, partName: "Front tyre" },
+      candidateMatches: [{ partName: "Wheel", confidence: "low", scanCategory: "body", reason: "It borders the sidewall." }],
+      sceneObjects: [{ name: "Wheel", category: "body", primary: true, focusBox: { ...rectangle, confidence: .8 } }],
+    });
+    expect(result.partName).toBe("Tire");
+    expect(result.primaryPart?.partName).toBe("Front tyre");
+    expect(result.confidenceScore).toBe(98);
+  });
+
+  it("leaves different hypothesis fields alone in an ordinary scan", async () => {
+    const result = await identify({ ...scan, partName: "Alternator", primaryPart: { ...primary, partName: "A/C compressor" } }, { photos });
+    expect(result.partName).toBe("Alternator");
+    expect(result.primaryPart?.partName).toBe("A/C compressor");
+  });
+
   it("uses the actual primary observation when the outer fields are missing", async () => {
     const result = await identify({ partName: "Radiator cap", primaryPart: primary });
     expect(result.evidence).toContain(cue);

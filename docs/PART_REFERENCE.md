@@ -164,6 +164,12 @@ Selected photos now get a short, bounded pause on [Gemini HTTP 503](https://ai.g
 
 The next six live marking requests all succeeded on their first attempts, including the handle abstention. Automated tests simulate the busy response, verify the same selected pixels on retry and check the request limits. This live repeat did not exercise a 503.
 
+### When two names disagree
+
+The selected-part pipeline now compares the title with the primary choice after cleaning unsupported codes. If both names resolve to different guide entries, the app withholds the match and asks for another view. A missing label takes priority. A safety warning still calls for a qualified mechanic. A different alternative or neighboring object does not veto the selection. This check cannot detect two matching wrong answers or resolve an unfamiliar phrase.
+
+In development, one stamped plug follow-up suggested inspecting threads before reinstallation. Another recommended checking headlamp operation at night. For names outside the guide, the server now keeps only simple photo requests and otherwise asks for a view with the surroundings. Regression tests cover both replies and instructions hidden in secondary actions.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

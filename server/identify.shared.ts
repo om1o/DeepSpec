@@ -2160,10 +2160,29 @@ function normalizeIdentificationResult(
 ): IdentificationResult {
   const { measurementContext, selectedPart, vehicleContext } = parsed;
   // Removing an unsupported marking must never erase the only warning in a sentence.
-  const selectedSafety = selectedPart && (result.conditionAssessment?.nextEvidence?.kind === "professional_inspection"
+  let selectedSafety = selectedPart && (result.conditionAssessment?.nextEvidence?.kind === "professional_inspection"
     || normalizeSafetyFlags(result, getTrustedCategory(result)).isSafetyCritical);
   const selectedIdentity = selectedPart ? guardSelectedPartIdentity(guardSelectedActions(result), parsed) : null;
-  if (selectedIdentity) result = selectedIdentity.result;
+  if (selectedIdentity) {
+    result = selectedIdentity.result;
+    const primary = result.primaryPart;
+    const titleGuide = referenceFor(stripDeepSpecPartPrefix(result.partName));
+    const primaryGuide = primary && referenceFor(stripDeepSpecPartPrefix(primary.partName));
+    // The title and primary both claim to name the selection. Alternatives and
+    // nearby objects can legitimately differ. Never guess based on a substring.
+    if (primary && titleGuide && primaryGuide && titleGuide !== primaryGuide) {
+      selectedSafety ||= isSafetyCriticalCategory(getTrustedCandidateCategory(primary.scanCategory, primary.partName));
+      const request = selectedIdentity.needsCloseUp ? result.nextAction
+        : "Show the selected area in one wider photo with its visible edges and connections.";
+      result = withSelectedRequest({
+        ...result,
+        partName: "Unidentified car part", primaryPart: undefined, candidateParts: [], candidateMatches: [],
+        visibleObservations: [], whatItDoes: "The scan returned conflicting names for the selected area.",
+        confidence: "low", confidenceScore: undefined, confidenceRange: undefined,
+        needsBetterPhoto: true, confirmationNeed: selectedIdentity.needsCloseUp ? "reference_needed" : "one_more_angle",
+      }, request, selectedIdentity.needsCloseUp);
+    }
+  }
   // Whole-scene keywords have no coordinates and cannot corroborate a selected component.
   const datasetMatches = selectedPart ? [] : findDatasetMatches(result, env);
   const cleanEvidence = appendDatasetEvidence(appendOcrEvidence(cleanList(result.evidence), ocrText), datasetMatches);
@@ -2230,22 +2249,30 @@ function normalizeIdentificationResult(
 // Known subjects use a passive guide even when a model hides a procedure in
 // a request for a photo. A condition request can override nextAction downstream.
 function guardSelectedActions(result: IdentificationResult): IdentificationResult {
-  const assessment = result.conditionAssessment;
-  const next = assessment?.nextEvidence;
+  const next = result.conditionAssessment?.nextEvidence;
   if (next?.kind === "professional_inspection") return result;
   const guide = referenceFor(result.primaryPart?.partName ?? result.partName);
   const actions = [result.nextAction, ...(result.requiredNextEvidence ?? []), next?.request, next?.purpose];
   const handsOn = /\b(?:multimeter|load tester|engine (?:is )?running|start the engine|pull\w*|extract\w*|re[- ]?insert\w*|wip(?:e|ed|ing)|loosen\w*|disconnect\w*|remov(?:e|ed|ing|al)|disassembl\w*|unplug\w*|probe|underside)\b/i;
   const unsafe = actions.some(value => value && handsOn.test(value));
-  if (!guide && !unsafe) return result;
+  // A new or unusually specific name can lack a guide. Keep only a simple
+  // request for a visible feature, never a procedure appended to that request.
+  const passiveView = /^(?:show|photograph|take a (?:photo|close-up) of) (?:the |a )?(?:[a-z-]+ )?(?:part|area|bracket|edge|edges|connections?|connectors?|label|marking|stamp|housing|mounts?|mounting points?)(?: from the side| straight on| in focus)?[.!]?$/i;
+  if (!guide && !unsafe && (!next || next.kind === "photo" || next.kind === "marking")
+    && actions.every(value => !value || passiveView.test(value.trim()))) return result;
   const marking = !unsafe && (next?.kind === "marking" || /\b(?:label|sticker|stamp|part number)\b/i.test(next?.request ?? result.nextAction));
   const request = marking ? "Show the selected part’s visible label straight on, with the text in focus."
     : guide?.photo ?? "Show the selected part and its surroundings without moving any components.";
+  return withSelectedRequest(result, request, marking);
+}
+
+function withSelectedRequest(result: IdentificationResult, request: string, marking: boolean): IdentificationResult {
+  const assessment = result.conditionAssessment;
   return {
     ...result,
     nextAction: request,
     requiredNextEvidence: [request],
-    ...(assessment && next ? { conditionAssessment: {
+    ...(assessment?.nextEvidence ? { conditionAssessment: {
       ...assessment, nextEvidence: { kind: marking ? "marking" as const : "photo" as const, request, purpose: "Check the visible features of the selected part." },
     } } : {}),
   };
