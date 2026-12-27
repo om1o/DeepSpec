@@ -111,6 +111,10 @@ These commands validate input and crop generation offline. For an authorized Gem
 
 The first contrast run on December 27 identified all six families. The server replaced a useful battery follow-up with an unrelated label request. The first engine-room run stopped on a 503 and a failed retry, before any answer. Unreturned cases stay in the total.
 
+For a direct reading in ordinary chat, the server now sends only the declared crop and current question when that crop is available. This avoids carrying in text from the overview, a different part or a saved guess. General questions about the part keep their context. A voltage or fuse rating can be useful without being an orderable identifier. No OCR result verifies fitment.
+
+Before that change the marking check returned four of six expected results. Two subsequent live runs each returned the three expected readings (`CR9EK`, `30A`, `43R-000981`) and declined to assign a number in all three blank areas. The check covers those target strings only, not every character on the glass. These are repeated development cases. One later contrast run stopped on two 503 responses. The next one returned the battery family before chat received a 503. Neither run completed.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

@@ -18,6 +18,111 @@ const providerAnswer = () => new Response(JSON.stringify({ candidates: [{ finish
 afterEach(() => vi.restoreAllMocks());
 
 describe("selected-part provider transport", () => {
+  it.each([
+    ["What do the yellow markings mean?", "This cap has a yellow warning."],
+    ["Which part covers the 100 mm opening?", "The air box covers a 100 mm opening."],
+    ["Is this the 2023 model year?", "The 2023 model year is unconfirmed."],
+    ["What is the fault code for a wiring problem?", "A diagnostic scan is needed to read trouble codes."],
+    ["Which component has a label?", "The battery has a printed label."],
+    ["What exact part is in the photo?", "It appears to be a starter motor."],
+    ["Where can I find the part number?", "Check the existing view for a flat stamped pad."],
+    ["How do I find the serial number?", "Look for a tag on a flat face in your photo."],
+    ["What does that part number mean?", "A part number identifies a catalog entry."],
+  ])("does not suppress an ordinary explanation or hide its context: %s", async (userMessage, message) => {
+    const provider = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
+    }));
+    await expect(createChatResponse({ userMessage, photos, selectedPart }, { GEMINI_API_KEY: "test-key" }))
+      .resolves.toMatchObject({ status: 200, body: { message } });
+    expect(String(provider.mock.calls[0][1]?.body)).toContain("another-original");
+  });
+
+  it.each(["30A", "12V", "CR9EK"])("never treats the visible literal %s as a verified OEM number", async value => {
+    const line = "The selected part label clearly reads " + value + ".";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: line + " Its verified OEM part number is " + value + "." }] } }],
+    }));
+    const result = await createChatResponse({ userMessage: "Read the label.", photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    expect(result).toMatchObject({ status: 200, body: { message: line } });
+  });
+
+  it("displays a multi-line transcription once without six repeated introductions", async () => {
+    const values = ["TEMPERED GF", "DOT-36 AS2 M127", "43R-000981"];
+    const message = values.map(value => "The selected part label clearly reads " + value + ".").join("\n");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
+    }));
+    const response = await createChatResponse({ userMessage: "What does this label say?", photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    expect(response.status).toBe(200);
+    if (response.status !== 200) return;
+    for (const value of values) expect(response.body.message).toContain(value);
+    expect(response.body.message.match(/clearly reads/g)?.length ?? 0).toBeLessThan(2);
+    expect(response.body.message).toContain("Visible text");
+  });
+
+  it.each(["12-volt", "12V", "12 V", "24-volt", "48V"])("keeps a battery clue with a %s rating and a fitment disclaimer", async voltage => {
+    const message = "The " + voltage + " vehicle battery has a red terminal cover. Check the exact part number before ordering.";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
+    }));
+    await expect(createChatResponse({
+      userMessage: "Which component is in the selected region? Give one distinguishing visual clue.",
+      photos, selectedPart,
+    }, { GEMINI_API_KEY: "test-key" })).resolves.toMatchObject({ status: 200, body: { message } });
+  });
+
+  it.each(["gemini", "groq"])("limits a transcription request to the actual crop on %s", async provider => {
+    const currentQuestion = "Read the selected marking. What text is visible?";
+    const message = 'The selected part label clearly reads "CR9EK". This is a transcription only.';
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(provider === "gemini"
+      ? { candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }] }
+      : { choices: [{ finish_reason: "stop", message: { content: message } }] }));
+    const withCrop = photos.map(photo => photo.id === "selected-crop"
+      ? { ...photo, imageBase64: "data:image/png;base64,Y3JvcA==" } : photo);
+    const response = await createChatResponse({
+      userMessage: "Recent chat: A neighboring label says WRONG-123.\nUser question: " + currentQuestion,
+      currentQuestion, photos: withCrop, selectedPart,
+    }, provider === "gemini" ? { GEMINI_API_KEY: "test-key" } : { GROQ_API_KEY: "test-key" });
+    expect(response).toMatchObject({ status: 200, body: { message } });
+    const sent = String(spy.mock.calls[0][1]?.body);
+    expect(sent).toContain(currentQuestion);
+    expect(sent).toContain("Y3JvcA==");
+    expect(sent).not.toMatch(/WRONG-123|aGVsbG8=|another-original/);
+  });
+
+  it.each([
+    "The selected part label clearly reads '5 00 M-15' outside the crop.",
+    "The marking on the adjacent part is CR9EK.",
+    "The selected part label clearly reads ALT-456 in the overview only.",
+    "The handle is marked 43R-000981.",
+  ])("keeps the ordinary visible clue without the ungrounded marking: %s", async extra => {
+    const clue = "The housing has a ribbed edge.";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: clue + " " + extra }] } }],
+    }));
+    const response = await createChatResponse({ userMessage: "What can you see?", photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    expect(response).toMatchObject({ status: 200, body: { message: clue } });
+  });
+
+  it("preserves a fuse rating without naming it as a part number", async () => {
+    const message = 'The selected part label clearly reads "30A". This is a current rating.';
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
+    }));
+    await expect(createChatResponse({
+      userMessage: "What exact text or rating is visible? Do not infer a part number.",
+      photos, selectedPart,
+    }, { GEMINI_API_KEY: "test-key" })).resolves.toMatchObject({ status: 200, body: { message } });
+  });
+
+  it("blocks an exact identifier in a text-only answer to a marking question", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({}, { status: 429 }))
+      .mockResolvedValue(Response.json({ choices: [{ finish_reason: "stop", message: { content: "The selected part label clearly reads CR9EK." } }] }));
+    const result = await createChatResponse({ userMessage: "Read the stamp.", photos, selectedPart }, { GROQ_API_KEY: "test-key" });
+    expect(result).toMatchObject({ status: 200, body: { message: expect.stringContaining("straight-on close-up") } });
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
   it("does not accept model-supported fitment with only a confirmed VIN and readable label", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
       candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({

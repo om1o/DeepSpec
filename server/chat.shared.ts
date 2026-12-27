@@ -2,7 +2,7 @@ import { CHAT_USER_MESSAGE_MAX_CHARS, FOLLOWUP_PROMPT } from "../src/services/sy
 import type { PhotoRelationship, PhotoReview, SelectedPartReference, SourceLink, VehicleContext } from "../src/types/index.js";
 import { formatVehicleContext, providerVehicleContext } from "../src/lib/vehicleContext.js";
 import { partHints, vehicleOptions } from "./partReference.js";
-import { markingCodes, mentionsExactIdentifier, selectedTranscriptions } from "./selectedMarking.js";
+import { asksForMarking, formatMarkingAnswer, markingCodes, selectedTranscriptions } from "./selectedMarking.js";
 import { SAFETY_CHAT_ACTION, SAFETY_FITMENT_ACTION, UNVERIFIED_FITMENT_BOUNDARY } from "../src/lib/safetyGuidance.js";
 import { INDEPENDENT_PHOTO_COMPARISON_MESSAGE, normalizePhotoReview, photoReviewForRelationship } from "../src/lib/photoReview.js";
 import { buildConditionCoverage, formatConditionCoverage, UNLINKED_CONDITION_FLAGS_MESSAGE } from "../src/lib/conditionCoverage.js";
@@ -211,6 +211,27 @@ function uniqueStrings(values: string[]) {
   });
 }
 
+function markingCrop(request: ChatRequest) {
+  const id = request.selectedPart?.cropPhotoId;
+  return id && !request.research && asksForMarking(request.currentQuestion)
+    ? request.photos.find(photo => photo.id === id) : undefined;
+}
+
+function chatVisualInput(request: ChatRequest, researchContext = "") {
+  const crop = markingCrop(request);
+  if (!crop) return { photos: request.photos, prompt: chatEvidencePrompt(request, researchContext) };
+  // Overview labels and past guesses can bias a literal reading, even on the same part.
+  return {
+    photos: [{ ...crop, id: "detail" }],
+    prompt: [
+      "Only the user's selected crop is attached. Read its pixels directly. Never complete hidden text from memory or the question.",
+      "For each clearly legible code use one sentence beginning 'The selected part label clearly reads' followed by that one literal string. Preserve punctuation. A rating or a certification marking is not an orderable part number.",
+      "If the text is absent or unclear, say so and ask for a straight-on close-up. Keep this answer short.",
+      request.currentQuestion,
+    ].join("\n"),
+  };
+}
+
 function chatEvidencePrompt(request: ChatRequest, researchContext = "") {
   const savedPart = request.savedIdentityScope === "first_photo"
     ? /^Part name: ([^\r\n]{1,100})$/m.exec(request.userMessage)?.[1] : undefined;
@@ -228,7 +249,7 @@ function chatEvidencePrompt(request: ChatRequest, researchContext = "") {
 }
 
 async function createGroqChatResponse(request: ChatRequest, apiKey: string): Promise<ChatResponse> {
-  if (request.photos.length > 3) {
+  if (request.photos.length > 3 && !markingCrop(request)) {
     return errorResponse(400, "too_many_photos", "Choose up to three photos for this chat question.");
   }
 
@@ -237,7 +258,7 @@ async function createGroqChatResponse(request: ChatRequest, apiKey: string): Pro
     let response = await fetchGroqChat(GROQ_CHAT_MODEL, request, apiKey, signal);
     const useSavedEvidence = response.status === 429;
     if (useSavedEvidence) {
-      if (request.selectedPart && mentionsExactIdentifier(request.currentQuestion)) {
+      if (request.selectedPart && asksForMarking(request.currentQuestion)) {
         return { status: 200, body: { message: `${SAVED_EVIDENCE_ONLY}\n\n${REQUEST_SELECTED_LABEL}` } };
       }
       response = await fetchGroqChat(GROQ_TEXT_CHAT_MODEL, request, apiKey, signal);
@@ -277,11 +298,12 @@ async function createGroqChatResponse(request: ChatRequest, apiKey: string): Pro
 
 function fetchGroqChat(model: string, request: ChatRequest, apiKey: string, signal: AbortSignal) {
   const savedEvidenceOnly = model === GROQ_TEXT_CHAT_MODEL;
+  const { prompt, photos } = chatVisualInput(savedEvidenceOnly ? { ...request, photos: [] } : request);
   const content = savedEvidenceOnly
-    ? chatEvidencePrompt({ ...request, photos: [] })
+    ? prompt
     : [
-      { type: "text", text: chatEvidencePrompt(request) },
-      ...request.photos.flatMap((photo, index) => [
+      { type: "text", text: prompt },
+      ...photos.flatMap((photo, index) => [
         { type: "text", text: photoCaption(photo, index) },
         { type: "image_url", image_url: { url: `data:${photo.mimeType};base64,${photo.base64}` } },
       ]),
@@ -320,6 +342,7 @@ async function fetchGeminiChat(model: string, request: ChatRequest, apiKey: stri
     ].join("\n")
     : "";
 
+  const { prompt, photos } = chatVisualInput(request, researchContext);
   const signal = AbortSignal.timeout(timeoutMs);
   try {
     const response = await fetch(endpoint, {
@@ -337,8 +360,8 @@ async function fetchGeminiChat(model: string, request: ChatRequest, apiKey: stri
           {
             role: "user",
             parts: [
-              { text: chatEvidencePrompt(request, researchContext) },
-              ...request.photos.flatMap((photo, index) => [
+              { text: prompt },
+              ...photos.flatMap((photo, index) => [
                 { text: photoCaption(photo, index) },
                 { inlineData: { mimeType: photo.mimeType, data: photo.base64 } },
               ]),
@@ -534,13 +557,20 @@ function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest
     .replace(/\bbox_2d\s*[:=]\s*\[\s*\d{1,4}(?:\s*,\s*\d{1,4}){3}\s*\]/gi, "")
     .replace(/\bx\s*[:=]\s*0\.\d+\s*,\s*y\s*[:=]\s*0\.\d+\b/gi, "");
   const codes = markingCodes(answer);
-  const hasIdentifier = codes.length > 0;
-  // A follow-up can repeat a number from an earlier turn without asking for it again.
-  const repeatsIdentifier = hasIdentifier && (mentionsExactIdentifier(request.userMessage) || mentionsExactIdentifier(message));
-  if (!mentionsExactIdentifier(request.currentQuestion) && !repeatsIdentifier) return message;
-  if (!hasIdentifier && statesIdentifierLimit(message)) return message;
-  const readable = selectedTranscriptions([answer]);
-  if (!textOnly && hasIdentifier && codes.every(value => readable.has(value))) return message;
+  const requested = asksForMarking(request.currentQuestion);
+  const display = formatMarkingAnswer(message) || REQUEST_SELECTED_LABEL;
+  if (!codes.length) {
+    if (!requested || statesIdentifierLimit(message)) return display;
+    if (!textOnly && /\bselected part label clearly reads\s*["'‘“*]*\d{1,4}\s*(?:v|a|amp|amps|volts?)\b/i.test(answer)) return display;
+    return REQUEST_SELECTED_LABEL;
+  }
+  const requireCrop = Boolean(request.selectedPart.cropPhotoId && !markingCrop(request));
+  const readable = textOnly ? new Set<string>() : selectedTranscriptions([answer], requireCrop);
+  if (codes.every(value => readable.has(value))) return display;
+  if (!requested) {
+    const kept = answer.split(/(?<=[.!?])\s+|[;\n]+/).filter(clause => markingCodes(clause).every(value => readable.has(value)));
+    return formatMarkingAnswer(kept.join(" ").trim()) || REQUEST_SELECTED_LABEL;
+  }
   return REQUEST_SELECTED_LABEL;
 }
 
