@@ -178,6 +178,12 @@ The app requires a [17-character VIN](https://www.nhtsa.gov/vin-decoder) with [n
 
 Partial and overlong entries remain visible for correction within the editor's 120-character field limit. They stay out of provider requests. Saved confirmation metadata cannot make an invalid value usable. Editing a confirmed value clears its confirmation. A previously truncated 17-character value cannot be distinguished from a correctly entered one, so recheck older saved VINs against the vehicle.
 
+### Vehicle questions and replacement fit
+
+The app answers “Which vehicle did I confirm?” from the confirmed year, make and model. It omits missing or edited fields. A model name like F-150 can appear in this recap without being mistaken for a number on the selected part. A question such as “Will it fit?” returns the catalog requirement locally. Neither question needs a model call. The safety action still takes precedence when appropriate.
+
+Pipeline v7 also filters common unsupported compatibility claims in English from scan text and ordinary follow-ups. Regression tests distinguish a fitment guarantee from a physical description such as a cap sitting over a filler neck. The filter cannot recognize every paraphrase. Even an accurate part name, a visible marking and a matching vehicle record do not prove interchangeability. Check the exact part against the vehicle in an authorized catalog.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

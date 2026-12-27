@@ -1,5 +1,6 @@
 import { MAX_SCENE_COMPONENTS, normalizePartRectangle } from "../src/lib/selectedPart.js";
 import { partHints, referenceFor, vehicleOptions } from "./partReference.js";
+import { withoutFitmentClaims } from "./fitmentClaims.js";
 import { geminiRetryAt, retryWaitMs } from "./geminiBusy.js";
 import { asksForMarking, claimsReading, markingCodes, mentionsExactIdentifier, selectedTranscriptions, withoutMarkingCodes } from "./selectedMarking.js";
 import { SCENE_COMPONENT_PROMPT, CONDITION_ASSESSMENT_PROMPT, PHOTO_REVIEW_PROMPT, IDENTIFY_PROMPT, IDENTIFY_PROMPT_VERSION, IDENTIFY_PIPELINE_VERSION } from "../src/services/systemPrompts.js";
@@ -2159,28 +2160,28 @@ function normalizeIdentificationResult(
   parsed: ParsedIdentifyRequest,
 ): IdentificationResult {
   const { measurementContext, selectedPart, vehicleContext } = parsed;
-  // Removing an unsupported marking must never erase the only warning in a sentence.
-  let selectedSafety = selectedPart && (result.conditionAssessment?.nextEvidence?.kind === "professional_inspection"
-    || normalizeSafetyFlags(result, getTrustedCategory(result)).isSafetyCritical);
-  const selectedIdentity = selectedPart ? guardSelectedPartIdentity(guardSelectedActions(result), parsed) : null;
-  if (selectedIdentity) {
-    result = selectedIdentity.result;
+  // Filtering an unsupported assertion must not erase the only safety warning.
+  let preserveSafety = normalizeSafetyFlags(result, getTrustedCategory(result)).isSafetyCritical
+    || Boolean(selectedPart && result.conditionAssessment?.nextEvidence?.kind === "professional_inspection");
+  const evidence = guardPartEvidence(selectedPart ? guardSelectedActions(result) : result, parsed);
+  result = evidence.result;
+  if (selectedPart) {
     const primary = result.primaryPart;
     const titleGuide = referenceFor(stripDeepSpecPartPrefix(result.partName));
     const primaryGuide = primary && referenceFor(stripDeepSpecPartPrefix(primary.partName));
     // The title and primary both claim to name the selection. Alternatives and
     // nearby objects can legitimately differ. Never guess based on a substring.
     if (primary && titleGuide && primaryGuide && titleGuide !== primaryGuide) {
-      selectedSafety ||= isSafetyCriticalCategory(getTrustedCandidateCategory(primary.scanCategory, primary.partName));
-      const request = selectedIdentity.needsCloseUp ? result.nextAction
+      preserveSafety ||= isSafetyCriticalCategory(getTrustedCandidateCategory(primary.scanCategory, primary.partName));
+      const request = evidence.needsCloseUp ? result.nextAction
         : "Show the selected area in one wider photo with its visible edges and connections.";
       result = withSelectedRequest({
         ...result,
         partName: "Unidentified car part", primaryPart: undefined, candidateParts: [], candidateMatches: [],
         visibleObservations: [], whatItDoes: "The scan returned conflicting names for the selected area.",
         confidence: "low", confidenceScore: undefined, confidenceRange: undefined,
-        needsBetterPhoto: true, confirmationNeed: selectedIdentity.needsCloseUp ? "reference_needed" : "one_more_angle",
-      }, request, selectedIdentity.needsCloseUp);
+        needsBetterPhoto: true, confirmationNeed: evidence.needsCloseUp ? "reference_needed" : "one_more_angle",
+      }, request, evidence.needsCloseUp);
     }
   }
   // Whole-scene keywords have no coordinates and cannot corroborate a selected component.
@@ -2190,7 +2191,7 @@ function normalizeIdentificationResult(
   const scanCategory = getTrustedCategory(result);
   const partName = resolvePrimaryPartName(originalPartName, datasetMatches, result);
   const resolvedScanCategory = resolvePartScanCategory(scanCategory, partName);
-  const safety = selectedSafety
+  const safety = preserveSafety
     ? { isSafetyCritical: true, safetyTriage: "needs_professional" as const }
     : normalizeSafetyFlags(result, scanCategory);
   const visibleObservations = cleanList(result.visibleObservations);
@@ -2198,20 +2199,20 @@ function normalizeIdentificationResult(
   const confidenceScore = normalizeConfidenceScore(result.confidenceScore);
   const confidenceRange = normalizeConfidenceRange(result.confidenceRange);
   const confirmationNeed = normalizeConfirmationNeed(result.confirmationNeed);
-  const needsBetterPhoto = Boolean(selectedIdentity?.needsCloseUp) || normalizeNeedsBetterPhoto(result, safety.safetyTriage, partName, confidence);
+  const needsBetterPhoto = evidence.needsCloseUp || normalizeNeedsBetterPhoto(result, safety.safetyTriage, partName, confidence);
   const candidateMatches = normalizeCandidateMatches(result, datasetMatches, partName, resolvedScanCategory);
   const evidenceRegions = normalizeEvidenceRegions(result.evidenceRegions, visibleObservations, cleanEvidence, partName);
   const sourceLinks = normalizeSourceLinks(result.sourceLinks, datasetMatches, partName);
   const conditionEvidenceRequest = result.conditionAssessment?.nextEvidence?.request;
   const genericAction = result.nextAction === CATALOG_FALLBACK
     || /^(?:(?:please )?(?:take |send |upload )?(?:a |one )?(?:clearer |better |another |new )?(?:photo|picture|image)(?: from another angle)?[.!]?)?$/i.test(result.nextAction.trim());
-  const guidePhoto = genericAction && needsBetterPhoto && !safety.isSafetyCritical && !selectedIdentity?.needsCloseUp
+  const guidePhoto = genericAction && needsBetterPhoto && !safety.isSafetyCritical && !evidence.needsCloseUp
     && !conditionEvidenceRequest && !result.requiredNextEvidence?.length && confirmationNeed !== "reference_needed"
     ? referenceFor(partName)?.photo : undefined;
   const requiredNextEvidence = guidePhoto ? [guidePhoto] : normalizeRequiredNextEvidence(result.requiredNextEvidence, confirmationNeed, needsBetterPhoto);
   const nextAction = guidePhoto ?? normalizeNextAction(result.nextAction, safety.safetyTriage, needsBetterPhoto, partName);
   const orderedNextEvidence = conditionEvidenceRequest
-    ? selectedIdentity?.needsCloseUp
+    ? evidence.needsCloseUp
       ? [...requiredNextEvidence.filter((item) => item !== conditionEvidenceRequest), conditionEvidenceRequest]
       : [conditionEvidenceRequest, ...requiredNextEvidence.filter((item) => item !== conditionEvidenceRequest)]
     : requiredNextEvidence;
@@ -2237,7 +2238,7 @@ function normalizeIdentificationResult(
     concerns: cleanList(result.concerns),
     evidence: cleanEvidence,
     sourceLinks,
-    nextAction: conditionEvidenceRequest && !selectedIdentity?.needsCloseUp && !safety.isSafetyCritical
+    nextAction: conditionEvidenceRequest && !evidence.needsCloseUp && !safety.isSafetyCritical
       ? conditionEvidenceRequest
       : nextAction,
     safetyTriage: safety.safetyTriage,
@@ -2278,31 +2279,35 @@ function withSelectedRequest(result: IdentificationResult, request: string, mark
   };
 }
 
-function guardSelectedPartIdentity(result: IdentificationResult, parsed: ParsedIdentifyRequest): { result: IdentificationResult; needsCloseUp: boolean } {
+function guardPartEvidence(result: IdentificationResult, parsed: ParsedIdentifyRequest): { result: IdentificationResult; needsCloseUp: boolean } {
+  const selected = Boolean(parsed.selectedPart);
   const requireCrop = Boolean(parsed.selectedPart?.cropPhotoId);
-  const readMarkings = asksForMarking(parsed.userMessage);
+  const readMarkings = selected && asksForMarking(parsed.userMessage);
   const evidence = [...result.evidence, ...result.visibleObservations, ...(result.primaryPart?.evidence ?? [])];
   const clauses = (line: string) => line.split(/[;\n]|(?<=[.!?])\s+/).map(item => item.trim()).filter(Boolean);
-  const claims = [...evidence, result.whatItDoes, result.nextAction, ...(result.requiredNextEvidence ?? []), ...result.concerns]
-    .flatMap(clauses).filter(mentionsExactIdentifier);
-  const primaryCodes = [result.partName, result.primaryPart?.partName ?? "", ...claims].flatMap(markingCodes);
+  const claims = selected ? [...evidence, result.whatItDoes, result.nextAction, ...(result.requiredNextEvidence ?? []), ...result.concerns]
+    .flatMap(clauses).filter(mentionsExactIdentifier) : [];
+  const primaryCodes = selected ? [result.partName, result.primaryPart?.partName ?? "", ...claims].flatMap(markingCodes) : [];
   const readable = readMarkings ? selectedTranscriptions(evidence, requireCrop) : new Set<string>();
   const needsCloseUp = primaryCodes.some(code => !readable.has(code));
   // A literal belongs in its evidence sentence only. It cannot authenticate a
   // candidate, an order number, an unrelated photo or a recommended action.
   const keepEvidence = (item: string) => {
+    if (withoutFitmentClaims(item) !== item) return false;
+    if (!selected) return true;
     const text = item.replace(/\bphoto\s+['"‘“]?([\w-]+)/gi, (match, id) => parsed.photos.some(photo => photo.id === id) ? "" : match);
     return !markingCodes(text).length && !claimsReading(text);
   };
-  const filterEvidence = (items: string[], allowReading = false) => items.flatMap(item => keepEvidence(item) ? [item]
+  const filterEvidence = (items: string[], allowReading = false) => items.map(withoutFitmentClaims).filter(Boolean).flatMap(item => keepEvidence(item) ? [item]
     : clauses(item).filter(clause => keepEvidence(clause) || (readMarkings && allowReading && selectedTranscriptions([clause], requireCrop).size > 0)));
   const cleanSummary = (text: string) => filterEvidence([text]).join(" ");
   const clues = filterEvidence(result.evidence, true);
   const observations = filterEvidence(result.visibleObservations, true);
   const primaryEvidence = filterEvidence(result.primaryPart?.evidence ?? [], true);
   const regions = result.evidenceRegions.filter(region => keepEvidence(`${region.label} ${region.observation} ${region.regionLabel}`));
-  const bareName = ![...clues, ...observations, ...primaryEvidence, ...regions.map(region => region.observation)].some(item => item.trim());
-  const partName = withoutMarkingCodes(result.partName) || "Unidentified car part";
+  const cleanName = (name: string) => withoutFitmentClaims(selected ? withoutMarkingCodes(name) : name);
+  const bareName = !cleanName(result.partName) || selected && ![...clues, ...observations, ...primaryEvidence, ...regions.map(region => region.observation)].some(item => item.trim());
+  const partName = cleanName(result.partName) || "Unidentified car part";
   const request = "Take one straight-on close-up of the selected part's label with the text filling the frame and in focus.";
   const condition = result.conditionAssessment;
   const next = condition?.nextEvidence;
@@ -2313,17 +2318,17 @@ function guardSelectedPartIdentity(result: IdentificationResult, parsed: ParsedI
     partName,
     primaryPart: result.primaryPart ? {
       ...result.primaryPart,
-      partName: withoutMarkingCodes(result.primaryPart.partName) || partName,
+      partName: cleanName(result.primaryPart.partName) || partName,
       evidence: primaryEvidence,
       ...(bareName ? { confidence: "low" as const } : {}),
       whyNotPrimary: keepEvidence(result.primaryPart.whyNotPrimary ?? "") ? result.primaryPart.whyNotPrimary : undefined,
     } : undefined,
     candidateParts: result.candidateParts?.map(part => ({
-      ...part, partName: withoutMarkingCodes(part.partName), evidence: filterEvidence(part.evidence),
+      ...part, partName: cleanName(part.partName), evidence: filterEvidence(part.evidence),
       whyNotPrimary: keepEvidence(part.whyNotPrimary ?? "") ? part.whyNotPrimary : undefined,
     })),
     candidateMatches: result.candidateMatches.filter(match => keepEvidence(match.partName) && keepEvidence(match.reason)),
-    evidence: clues.length ? clues : primaryEvidence.length ? primaryEvidence : observations,
+    evidence: !selected || clues.length ? clues : primaryEvidence.length ? primaryEvidence : observations,
     visibleObservations: observations,
     concerns: filterEvidence(result.concerns),
     evidenceRegions: regions,
@@ -2331,32 +2336,32 @@ function guardSelectedPartIdentity(result: IdentificationResult, parsed: ParsedI
     possibleVehicleContexts: result.possibleVehicleContexts?.filter(item => keepEvidence(item.label))
       .map(item => ({ ...item, evidence: filterEvidence(item.evidence) })),
     sceneObjects: result.sceneObjects?.map(item => ({
-      ...item, name: withoutMarkingCodes(item.name), category: keepEvidence(item.category) ? item.category : "unknown",
+      ...item, name: cleanName(item.name), category: keepEvidence(item.category) ? item.category : "unknown",
       regionLabel: keepEvidence(item.regionLabel) ? item.regionLabel : "Scanned area",
     })).filter(item => item.name),
-    conditionAssessment: condition && {
+    ...(condition && { conditionAssessment: {
       ...condition,
       observations: condition.observations.map(item => ({
-        ...item, text: cleanSummary(item.text) || "The marking is unverified.",
+        ...item, text: cleanSummary(item.text) || "This observation could not be verified.",
         regionLabel: item.regionLabel && keepEvidence(item.regionLabel) ? item.regionLabel : undefined,
       })),
       possibleCauses: condition.possibleCauses.filter(item => keepEvidence(item.text)),
       unknowns: filterEvidence(condition.unknowns),
       nextEvidence: next && (keepEvidence(next.request) && keepEvidence(next.purpose)
-        ? next : { ...next, request, purpose: "Check the selected part’s visible marking." }),
-    },
-    photoReview: review && {
+        ? next : { ...next, request: selected ? request : CATALOG_FALLBACK, purpose: "Verify the part independently." }),
+    } }),
+    ...(review && { photoReview: {
       ...review,
       photos: review.photos.map(item => {
         const summary = cleanSummary(item.summary);
-        return summary ? { ...item, summary } : { ...item, status: "limited_view" as const, summary: "The marking is unverified." };
+        return summary ? { ...item, summary } : { ...item, status: "limited_view" as const, summary: "This view could not be verified." };
       }),
       disagreements: review.disagreements.filter(item => keepEvidence(item.description)
         && keepEvidence(item.nextEvidence.request) && keepEvidence(item.nextEvidence.purpose)),
-    },
+    } }),
     sourceLinks: result.sourceLinks.filter((link) => keepEvidence(`${link.label} ${link.url}`)),
-    whatItDoes: keepEvidence(result.whatItDoes) ? result.whatItDoes : "The visible part family needs confirmation before ordering or repair.",
-    nextAction: keepEvidence(result.nextAction) ? result.nextAction : request,
+    whatItDoes: cleanSummary(result.whatItDoes) || "The visible part family needs confirmation before ordering or repair.",
+    nextAction: keepEvidence(result.nextAction) ? result.nextAction : selected ? request : CATALOG_FALLBACK,
     requiredNextEvidence: result.requiredNextEvidence?.filter(keepEvidence),
     ...(bareName ? {
       confidence: "low" as const, confidenceScore: undefined, confidenceRange: undefined,

@@ -18,6 +18,40 @@ const providerAnswer = () => new Response(JSON.stringify({ candidates: [{ finish
 afterEach(() => vi.restoreAllMocks());
 
 describe("selected-part provider transport", () => {
+  it.each([["Ford", "F-150"], ["BMW", "330i"], ["Nissan", "370Z"]])(
+    "recaps confirmed %s %s locally without treating the model as a marking", async (make, model) => {
+      const spy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unexpected provider"));
+      let vehicleContext = confirmVehicleContextField({ year: "2018", make, model, notes: "private", vin: "1HGCM82633A004352" }, "make", true);
+      vehicleContext = confirmVehicleContextField(vehicleContext, "model", true);
+      const response = await createChatResponse({ userMessage: "Which vehicle did I confirm?", photos, selectedPart, vehicleContext }, {});
+      expect(response).toMatchObject({ status: 200, body: { message: expect.stringContaining(make + " " + model) } });
+      expect(JSON.stringify(response)).not.toMatch(/2018|1HGCM82633A004352|private|label|close.up/);
+      expect(spy).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not invent a vehicle recap from unconfirmed, edited or stale fields", async () => {
+    const vehicleContext = confirmVehicleContextField({ make: "Ford", model: "F-150" }, "model", true);
+    const response = await createChatResponse({
+      userMessage: "What car did I confirm?", vehicleContext: { ...vehicleContext, model: "Fiesta" }, photos, selectedPart,
+    }, {});
+    expect(response).toMatchObject({ status: 200, body: { message: expect.stringMatching(/no .*confirmed/i) } });
+    expect(JSON.stringify(response)).not.toMatch(/Ford|Fiesta|F-150/);
+  });
+
+  it("keeps an ordinary function or a fitment limit while removing unverified codes and fitment promises", async () => {
+    const message = "The cap fits over the filler neck. Confirmed compatible with your Civic. Part number ABC-123. A photo cannot confirm fit.";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
+    }));
+    const response = await createChatResponse({ userMessage: "How does it work?", photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    expect(response.status).toBe(200);
+    const reply = JSON.stringify(response.body);
+    expect(reply).toContain("fits over the filler neck");
+    expect(reply).toContain("cannot confirm fit");
+    expect(reply).not.toMatch(/compatible with|ABC-123/);
+  });
+
   it("keeps the marking reader on one crop and displays only the literal lines", async () => {
     const lines = ["ENGINE OIL", "30A", "E2 43R-000981", "DO NOT OPEN HOT", "USE ONLY DOT 3"];
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({

@@ -30,6 +30,39 @@ async function identify(output: unknown, request: unknown = { photos, selectedPa
 afterEach(() => vi.restoreAllMocks());
 
 describe("selected image evidence", () => {
+  it.each([true, false])("filters unsupported fitment from the summary and evidence, selected=%s", async selected => {
+    const guarantee = "This is a guaranteed exact fit for your Civic.";
+    const promise = "Confirmed compatible with your Civic.";
+    const role = "It fits over the filler neck.";
+    const result = await identify({
+      ...scan, whatItDoes: role + " " + guarantee,
+      visibleObservations: [promise, cue], evidence: [cue + " " + guarantee],
+      primaryPart: { ...primary, evidence: [cue, promise] },
+      evidenceRegions: [{ label: "Rim", observation: promise, regionLabel: "Top" }],
+      candidateMatches: [{ partName: "Oil cap", confidence: "low", scanCategory: "engine", reason: guarantee }],
+      conditionAssessment: { ...assessment, observations: [{ id: "rim", photoIds: ["original"], text: cue + " " + promise }] },
+    }, selected ? { photos, selectedPart } : { photos: photos.slice(0, 1) });
+    expect(result.partName).toBe("Radiator cap");
+    expect(result.whatItDoes).toContain(role);
+    expect(result.visibleObservations).toContain(cue);
+    expect(result.evidence).toContain(cue);
+    expect(result.primaryPart?.evidence).toContain(cue);
+    expect(JSON.stringify(result)).not.toMatch(/guaranteed exact fit|confirmed compatible/i);
+  });
+
+  it("keeps an explicit fitment limit and a safety warning even if an unsupported assertion is removed", async () => {
+    const limit = "I cannot confirm that it fits your car.";
+    const result = await identify({
+      ...scan, concerns: [limit, "This fits your vehicle but the brake is damaged."],
+      isSafetyCritical: true, safetyTriage: "needs_professional",
+    });
+    expect(result.isSafetyCritical).toBe(true);
+    expect(result.nextAction).toMatch(/qualified mechanic/i);
+    expect(result.concerns).toContain(limit);
+    expect(result.concerns).toContain("the brake is damaged.");
+    expect(JSON.stringify(result)).not.toContain("This fits your vehicle");
+  });
+
   it.each([
     ["Spark plug shell ring", "Inspect threads directly if re-installation is planned."],
     ["Headlamp unit", "Verify proper headlamp alignment and beam output during nighttime operation."],

@@ -1,6 +1,7 @@
 import { CHAT_USER_MESSAGE_MAX_CHARS, FOLLOWUP_PROMPT } from "../src/services/systemPrompts.js";
 import type { PhotoRelationship, PhotoReview, SelectedPartReference, SourceLink, VehicleContext } from "../src/types/index.js";
-import { formatVehicleContext, providerVehicleContext } from "../src/lib/vehicleContext.js";
+import { formatVehicleContext, isVehicleFieldConfirmed, providerVehicleContext } from "../src/lib/vehicleContext.js";
+import { withoutFitmentClaims } from "./fitmentClaims.js";
 import { partHints, vehicleOptions } from "./partReference.js";
 import { MARKING_QUESTION } from "../src/lib/markingQuestion.js";
 import { geminiRetryAt, retryWaitMs } from "./geminiBusy.js";
@@ -63,6 +64,16 @@ export async function createChatResponse(body: unknown, env: Record<string, stri
   }
   if (parsed.savedSafetyCritical) {
     return { status: 200, body: { message: SAFETY_CHAT_ACTION } };
+  }
+
+  // Model names such as F-150 resemble part numbers. Answer a request for
+  // the saved vehicle from the confirmed fields, never by inspecting a label.
+  if (/^(?:which|what) (?:vehicle|car|truck) (?:did I confirm|have I confirmed|is confirmed)[?.!]*$/i.test(currentQuestion.trim())) {
+    const confirmed = (["year", "make", "model"] as const)
+      .filter(field => isVehicleFieldConfirmed(parsed.vehicleContext, field))
+      .map(field => parsed.vehicleContext?.[field]);
+    const message = confirmed.length ? "You confirmed " + confirmed.join(" ") + "." : "No vehicle year, make or model has been confirmed.";
+    return { status: 200, body: { message } };
   }
 
   const apiKey = env.GEMINI_API_KEY?.trim();
@@ -575,6 +586,8 @@ function cleanChatMessage(value: string | null) {
 }
 
 function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest, textOnly = false) {
+  message = withoutFitmentClaims(message);
+  if (!message) return UNVERIFIED_FITMENT_BOUNDARY;
   if (!request.selectedPart) return message;
   // A model may quote the numeric selection before explaining what is visible.
   const answer = message
@@ -599,6 +612,8 @@ function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest
 }
 
 function asksForExactFitment(message: string) {
+  if (/\b(?:will|would|does|do|can|could|is|are)\s+(?:it|these|they|those)\s+(?:be\s+)?(?:fit|compatible|interchangeable|work (?:on|with) (?:a |an )?(?:19|20)\d{2})\b/i.test(message)
+    || /\b(?:compatible with|interchangeable with|direct replacement|exact fit)\b/i.test(message)) return true;
   return (/\b(?:fit|fits|fitment|compatible|compatibility|interchangeable)\b/i.test(message)
     && /\b(?:this|that|my|your|vin|vehicle|car|truck|part|component|model|engine)\b/i.test(message))
     || /\b(?:replacement|part number)\b.{0,120}\b(?:for|fit|compatible)\b/i.test(message)

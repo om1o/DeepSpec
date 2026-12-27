@@ -62,6 +62,56 @@ describe("createChatResponse", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "Will it fit?", "Will it fit a 2018 Honda Civic?", "Will these fit?", "Is it compatible?",
+    "Would they be interchangeable?", "Does it fit?", "Exact fit?", "Compatible with a Ford F-150?",
+    "Is this a direct replacement?", "Does it work on a 2006 Lincoln LS?",
+  ])("keeps a short compatibility question local: %s", async userMessage => {
+    const spy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unexpected provider"));
+    const response = await createChatResponse({ userMessage }, { GEMINI_API_KEY: "test-key" });
+    expect(response).toMatchObject({ status: 200, body: { message: expect.stringContaining("Exact replacement fitment is unverified") } });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "Yes. It fits perfectly.",
+    "This is a direct replacement. Order it now.",
+    "No catalog is needed because it fits your car.",
+    "It fits the 2018 Honda Civic.",
+    "Compatibility is guaranteed. Yes!",
+  ])("returns a catalog check instead of residual agreement or buying advice: %s", async message => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
+    }));
+    const response = await createChatResponse({ userMessage: "What should I check?" }, { GEMINI_API_KEY: "test-key" });
+    expect(response).toMatchObject({ status: 200, body: { message: expect.stringMatching(/^Exact replacement fitment is unverified/) } });
+    expect(JSON.stringify(response)).not.toMatch(/Order it now|\bYes\b|fits your|fits the 2018/i);
+  });
+
+  it.each([
+    ["It fits your car, so do not drive until inspected.", "do not drive until inspected."],
+    ["I can't guarantee an exact fit, yet it fits your car.", "I can't guarantee an exact fit"],
+    ["It will fit over the filler neck.", "It will fit over the filler neck."],
+  ])("keeps explicit limits, safety warnings and geometry in %s", async (message, kept) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
+    }));
+    const response = await createChatResponse({ userMessage: "What does it do?" }, { GEMINI_API_KEY: "test-key" });
+    expect(response).toMatchObject({ status: 200, body: { message: expect.stringContaining(kept) } });
+    expect(JSON.stringify(response)).not.toMatch(/fits your car/i);
+  });
+
+  it.each(["gemini", "groq"])("does not repeat unsolicited fitment guarantees from %s", async provider => {
+    const message = "Yes, it fits perfectly. This is a direct replacement for your Civic.";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(provider === "gemini"
+      ? { candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }] }
+      : { choices: [{ finish_reason: "stop", message: { content: message } }] }));
+    const result = await createChatResponse({ userMessage: "What should I check?" },
+      provider === "gemini" ? { GEMINI_API_KEY: "test-key" } : { GROQ_API_KEY: "test-key" });
+    expect(result).toMatchObject({ status: 200, body: { message: expect.stringContaining("Exact replacement fitment is unverified") } });
+    expect(JSON.stringify(result.body)).not.toMatch(/fits perfectly|direct replacement/i);
+  });
+
   it("answers exact compatibility questions without an unsourced model claim or provider call", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const response = await createChatResponse({ userMessage: "Will this alternator fit my car with VIN 1HGCM82633A004352?" }, { GEMINI_API_KEY: "test-key" });

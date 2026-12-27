@@ -9,6 +9,7 @@ describe("photo identity scope provenance", () => {
     expect(photoRelationshipScopeDescription("independent", "identify-pipeline-2026-11-05-photo-review-v1")).toContain("The main identification refers to Photo 1.");
     expect(photoRelationshipScopeDescription("independent", "identify-pipeline-2026-11-05-observation-areas-v1")).toContain("The main identification refers to Photo 1.");
     expect(photoRelationshipScopeDescription("independent", "identify-pipeline-2026-12-27-selected-evidence-v5")).toContain("The main identification refers to Photo 1.");
+    expect(photoRelationshipScopeDescription("independent", "identify-pipeline-2026-12-27-selected-evidence-v6")).toContain("The main identification refers to Photo 1.");
     expect(photoRelationshipScopeDescription("independent", IDENTIFY_PIPELINE_VERSION)).toContain("The main identification refers to Photo 1.");
   });
   it.each(["independent", "unknown", undefined])("attributes identity to Photo 1 for %s only with the exact new pipeline", (relationship) => {
