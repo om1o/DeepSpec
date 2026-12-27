@@ -154,6 +154,12 @@ The app rebuilds the exact crop from the first original for each reading. The se
 
 On December 27, a local browser check used a simulated initial identification and a real Gemini follow-up. Four Chromium and two WebKit cases at widths of 320, 390 and 430 pixels passed. The test compared the selected rectangle and crop bytes before sending. It checked the visible answer and reopened the conversation without a second request. Gemini returned `30A`, `CR9EK` and `43R-000981` and declined to read text in the other three selections. The glass response added an interpretation. Only the requested literals and abstentions were scored. These are repeated development examples, with no physical phone or hosted service involved.
 
+For the unedited **Read marking** question Gemini now returns a [structured list](https://ai.google.dev/gemini-api/docs/structured-output) of visible lines. The app checks the format, marks the readings unverified and asks for a close-up if none are reliable. Edited questions keep their conversation behavior. The CLI `--markings` check uses the same draft as the app.
+
+The first structured run passed six of six. In a local browser run with Gemini performing both steps, the test checked the JPEG bytes at the provider boundary. Identification received the selected detail followed by the original. Each reading received only the same detail. Six of six target readings or abstentions matched after save and reload. One identification recovered from HTTP 503. The initial descriptions still included a whole plug for the insulator and a thread inspection suggestion on the stamped band.
+
+After tightening the ownership instruction, five of six CLI cases matched and the handle request received HTTP 503. A separate browser repeat correctly declined to read text on that handle and read the glass code. The repeated fuse scan requested professional guidance, so it offered no reading. The first scan had allowed a reading. This variability is a limitation of the initial assessment.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

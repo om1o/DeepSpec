@@ -84,9 +84,10 @@ try {
     if (!live) continue;
     if (flags.markings) {
       const { createChatResponse } = await server.ssrLoadModule("/server/chat.shared.ts");
+      const { MARKING_QUESTION } = await server.ssrLoadModule("/src/lib/markingQuestion.ts");
       const chat = await createChatResponse({
         ...body,
-        userMessage: "Read only the markings inside my selected area. What exact text or rating is visible? If no text is readable, say so. Do not infer a part number.",
+        userMessage: MARKING_QUESTION,
       }, env);
       const row = { id, status: chat.status, ...(chat.status === 200 ? { message: chat.body.message } : { error: chat.body.error.code }) };
       rows.push(row);

@@ -29,6 +29,27 @@ export function withoutMarkingCodes(name: string) {
   return family === name ? name : family.replace(/\(\s*\)/g, "").replace(/^[\s/:,-]+|[\s/:,-]+$/g, "").replace(/\s+/g, " ");
 }
 
+export const MARKING_LINES_SCHEMA = { type: "array", items: { type: "string" }, maxItems: 12 };
+
+// A malformed response is a provider error. An empty list is a valid abstention.
+export function markingReaderAnswer(raw: string) {
+  let lines: unknown;
+  try { lines = JSON.parse(raw); } catch { return null; }
+  if (!Array.isArray(lines) || lines.length > MARKING_LINES_SCHEMA.maxItems) return null;
+  const readings = new Set<string>();
+  for (const value of lines) {
+    if (typeof value !== "string" || value.length > 100 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)) return null;
+    const line = value.trim();
+    if (!/[\p{L}\p{N}]/u.test(line) || /[`?…]|\.{2,}/u.test(line)) continue;
+    if (/\b(?:maybe|possibly|likely|unknown|none|unclear|unreadable|illegible|absent|cannot|can['’]t|not (?:sure|clear|legible|readable|visible)|no (?:visible |readable )?(?:markings?|text|label))\b/i.test(line)) continue;
+    if (/\b(?:adjacent|neighbou?ring|beside|background|elsewhere|nearby|outside|reads|says|number is|fits your|verified fit|compatible with|safe to drive)\b/i.test(line)) continue;
+    if (/^(?:use(?! only\b)|install|replace|drive|ignore|follow|remove)\s/i.test(line)) continue;
+    readings.add("`" + line + "`");
+  }
+  if (!readings.size) return "I can’t read a marking in this area. If there’s a label, try a straight-on close-up in focus.";
+  return ["Visible text · unverified", ...readings, "", "Check the original. A marking alone does not confirm fit."].join("\n");
+}
+
 /** Keep a literal transcription separate from any claim of an orderable number. */
 export function formatMarkingAnswer(message: string) {
   const assertion = /\b(?:(?:oem|catalog|part|serial)\s+(?:part\s+)?(?:number|code)|p\/n)\s*(?:is\b|:|=)\s*["'‘“*]*[A-Z0-9/-]*\d/i;

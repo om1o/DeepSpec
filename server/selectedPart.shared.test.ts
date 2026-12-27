@@ -18,6 +18,74 @@ const providerAnswer = () => new Response(JSON.stringify({ candidates: [{ finish
 afterEach(() => vi.restoreAllMocks());
 
 describe("selected-part provider transport", () => {
+  it("keeps the marking reader on one crop and displays only the literal lines", async () => {
+    const lines = ["ENGINE OIL", "30A", "E2 43R-000981", "DO NOT OPEN HOT", "USE ONLY DOT 3"];
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(lines) }] } }],
+    }));
+    const response = await createChatResponse({
+      userMessage: "Photo 1 says OLD-123.\nUser question: Read the selected marking.",
+      currentQuestion: "Read the selected marking.", selectedPart,
+      photos: photos.map(photo => photo.id === "selected-crop" ? { ...photo, imageBase64: "data:image/png;base64,Y3JvcA==" } : photo),
+    }, { GEMINI_API_KEY: "test-key" });
+    expect(spy).toHaveBeenCalledTimes(1);
+    const sent = JSON.parse(String(spy.mock.calls[0][1]?.body));
+    expect(sent.generationConfig).toMatchObject({
+      responseMimeType: "application/json", responseJsonSchema: { type: "array", items: { type: "string" } },
+    });
+    expect(sent.contents[0].parts.filter((part: { inlineData?: unknown }) => part.inlineData))
+      .toEqual([{ inlineData: { mimeType: "image/png", data: "Y3JvcA==" } }]);
+    expect(sent.system_instruction.parts[0].text).toContain("selected part");
+    expect(sent.system_instruction.parts[0].text).toContain("ambiguous");
+    expect(JSON.stringify(sent)).not.toMatch(/OLD-123|another-original/);
+    expect(response.status).toBe(200);
+    if (response.status !== 200) return;
+    expect(response.body.message).toContain("Visible text · unverified");
+    expect(response.body.message).toContain(lines.map(line => "`" + line + "`").join("\n"));
+    expect(response.body.message).toContain("does not confirm fit");
+    expect(response.body.message).not.toMatch(/clearly reads|orderable|regulation/);
+  });
+
+  it("does not mix other labels or instructions into the marking reader output", async () => {
+    const lines = ["30A", "Adjacent part reads AB-123", "neighboring label: CR9EK", "Not legible", "I can’t read it",
+      "Safe to drive", "OEM number is BAD-123", "Likely 99A", "Use a wrench", "30A"];
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(lines) }] } }],
+    }));
+    const response = await createChatResponse({ userMessage: "Read the selected marking.", photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    expect(response.status).toBe(200);
+    if (response.status === 200) expect(response.body.message.split("\n\n")[0]).toBe("Visible text · unverified\n`30A`");
+  });
+
+  it.each([[], ["Unreadable"], ["No visible text"], ["CR?EK"], ["Maybe AB-123"], ["Part number is ABC-123"], ["A`BC-123"]].map(lines => ({ lines })))(
+    "asks for a better photo when the marking reader has no reliable line: $lines", async ({ lines }) => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+        candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(lines) }] } }],
+      }));
+      const response = await createChatResponse({ userMessage: "Read the selected marking.", photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+      expect(response).toMatchObject({ status: 200, body: { message: expect.stringContaining("straight-on close-up") } });
+      if (response.status === 200) expect(response.body.message).not.toMatch(/123|EK|Visible text/);
+    });
+
+  it.each(["not JSON", '{"lines":["HOSE-123"]}', '[42]', '["label\\ntext"]', '["line\\u2028two"]', JSON.stringify(Array(20).fill("HOSE-123"))])(
+    "rejects a malformed marking reader response before saving it: %s", async text => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+        candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }],
+      }));
+      const response = await createChatResponse({ userMessage: "Read the selected marking.", photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+      expect(response).toMatchObject({ status: 502, body: { error: { code: "invalid_response" } } });
+    });
+
+  it("does not use the marking reader without an actual crop", async () => {
+    const message = "I cannot read the label.";
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
+    }));
+    await expect(createChatResponse({ userMessage: "Read the selected marking.", photos, selectedPart: { ...selectedPart, cropPhotoId: undefined } },
+      { GEMINI_API_KEY: "test-key" })).resolves.toMatchObject({ status: 200, body: { message } });
+    expect(JSON.parse(String(spy.mock.calls[0][1]?.body)).generationConfig.responseJsonSchema).toBeUndefined();
+  });
+
   it.each([
     ["What do the yellow markings mean?", "This cap has a yellow warning."],
     ["Which part covers the 100 mm opening?", "The air box covers a 100 mm opening."],
