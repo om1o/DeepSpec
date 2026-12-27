@@ -117,6 +117,12 @@ Before that change the marking check returned four of six expected results. Two 
 
 The repeated engine-room run returned six matching names, but the radiator cap's only evidence repeated the answer. Offline replay now flags that case under `reviewEvidence`. It checks all logged evidence lines for a fixture-specific clue and separately checks both the displayed and primary name. Legacy logs without a title cannot establish both. Missing clues, unsupported next actions, ambiguous chat replies and incomplete attempts fail the screen. A matching keyword can still describe the wrong object. Compare the clue to the selected pixels before treating it as evidence.
 
+### Evidence at the selected location
+
+The v3 prompt marks the detail immediately before its image. A selected answer without a visible clue stays tentative. The server preserves real nested evidence, validates its shape, and stops an unlocalized identifier from spreading into the title, alternatives, scene map, photo summaries and condition report. A safety warning still takes precedence if filtering removes the phrase that contained it.
+
+In the first live engine-room run on v3, five of six names matched. The cap answer now described the metal ears. On the timing chain selection the answer named the adjacent camshaft sprocket with high confidence. It also claimed to read a fluid specification on the reservoir cap. A side-by-side inspection of the detail did not support that transcription. Location words alone cannot validate a reading. The first six-case exterior run stopped after the alternator and follow-up when both dipstick attempts received 503 responses.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

@@ -304,7 +304,7 @@ function fetchGroqChat(model: string, request: ChatRequest, apiKey: string, sign
     : [
       { type: "text", text: prompt },
       ...photos.flatMap((photo, index) => [
-        { type: "text", text: photoCaption(photo, index) },
+        { type: "text", text: photoCaption(photo, index, request.selectedPart?.cropPhotoId) },
         { type: "image_url", image_url: { url: `data:${photo.mimeType};base64,${photo.base64}` } },
       ]),
     ];
@@ -362,7 +362,7 @@ async function fetchGeminiChat(model: string, request: ChatRequest, apiKey: stri
             parts: [
               { text: prompt },
               ...photos.flatMap((photo, index) => [
-                { text: photoCaption(photo, index) },
+                { text: photoCaption(photo, index, request.selectedPart?.cropPhotoId) },
                 { inlineData: { mimeType: photo.mimeType, data: photo.base64 } },
               ]),
             ],

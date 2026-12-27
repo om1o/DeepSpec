@@ -154,6 +154,12 @@ describe("selected-part provider transport", () => {
       expect(sent).toContain("Keep markings on the object that visibly bears them");
       expect(sent).toContain("box_2d=[200,150,700,550]");
       expect(sent).toContain("trace the marking to the selected object");
+      const parts = JSON.parse(sent).contents[0].parts;
+      expect(parts[4].text).toContain("Selected detail");
+      expect(parts[4].text).toContain("center");
+      expect(parts[5].inline_data.data).toBe("aGVsbG8=");
+      expect(parts[2].text).not.toContain("Selected detail");
+      expect(sent).toContain("In the selected crop, the selected part label clearly reads");
       expect(sent).not.toMatch(/\balternator\b/i);
       expect(sent).toContain("Consider every other original photo separately");
       expect(sent).toContain("sole exception to instructions separating independent or unknown photos");
@@ -178,6 +184,7 @@ describe("selected-part provider transport", () => {
       expect(prompt).toContain(`Selected part reference: ${JSON.stringify(selectedPart)}`);
       expect(prompt).toContain("Identify and answer about the selected region");
       expect(prompt).toContain("trace the marking to the selected object");
+      expect(sent.contents[0].parts[5].text).toContain("Selected detail");
       expect(prompt).not.toMatch(/\balternator\b/i);
       expect(sent.system_instruction.parts[0].text).toContain("transcribe a clearly readable marking");
     }
@@ -287,7 +294,7 @@ describe("selected-part provider transport", () => {
     },
     {
       partName: "Alternator ALT-456 / HOSE-123",
-      evidence: ["The selected part label clearly reads ALT-456; the neighboring hose says HOSE-123."],
+      evidence: ["In the selected crop, the selected part label clearly reads ALT-456; the neighboring hose says HOSE-123."],
     },
     {
       partName: "Alternator",
@@ -296,7 +303,7 @@ describe("selected-part provider transport", () => {
     },
     {
       partName: "Alternator HOSE-123",
-      evidence: ["The selected part label clearly reads ALT-456; the neighboring hose label says HOSE-123."],
+      evidence: ["In the selected crop, the selected part label clearly reads ALT-456; the neighboring hose label says HOSE-123."],
     },
   ])("does not promote an unsupported selected-part number into the primary identity: $partName", async (unsafe) => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
@@ -461,7 +468,7 @@ describe("selected-part provider transport", () => {
       candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({
         ...identification,
         partName: "Alternator 104210-1230",
-        evidence: ["The clearly readable label on the selected part says 104210-1230."],
+        evidence: ["In the selected crop, the clearly readable label on the selected part says 104210-1230."],
         needsBetterPhoto: false,
         fitmentConfidence: "needs_vehicle_context",
       }) }] } }],
@@ -471,7 +478,7 @@ describe("selected-part provider transport", () => {
     expect(response.status).toBe(200);
     if (response.status !== 200) return;
     expect(response.body.result.partName).toBe("Alternator");
-    expect(response.body.result.evidence).toContain("The clearly readable label on the selected part says 104210-1230.");
+    expect(response.body.result.evidence).toContain("In the selected crop, the clearly readable label on the selected part says 104210-1230.");
     expect(response.body.result.fitmentConfidence).toBe("needs_vehicle_context");
     expect(response.body.result.needsBetterPhoto).toBe(false);
   });
