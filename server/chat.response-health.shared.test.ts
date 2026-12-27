@@ -72,14 +72,21 @@ describe("chat provider response health", () => {
     }, env)).resolves.toEqual({ status: 200, body: { message } });
   });
 
-  it.each(["vision", "text fallback"])("requires marking evidence when a follow-up refers to an earlier number request (%s)", async (mode) => {
-    const currentQuestion = "Can you give it to me again?";
+  it.each([
+    ["vision", "Can you give it to me again?", "Use AB-12345."],
+    ["text fallback", "Can you give it to me again?", "The selected part label clearly reads AB-12345."],
+    ["vision", "What was it again?", "ZXCV"],
+    ["vision", "Repeat that please.", "I think it is zxcv."],
+    ["vision", "Can you tell me again?", "I cannot confirm the marking but it is probably ZXCV."],
+    ["text fallback", "And the code?", "ZXCV"],
+    ["text fallback", "Can you repeat it?", "The selected part label clearly reads ZXCV."],
+  ])("requires marking evidence for a reference to an earlier number request (%s, %s)", async (mode, currentQuestion, answer) => {
     const provider = vi.spyOn(globalThis, "fetch");
     if (mode === "vision") {
-      provider.mockResolvedValue(jsonResponse({ candidates: [candidate("STOP", "Use AB-12345.")] }));
+      provider.mockResolvedValue(jsonResponse({ candidates: [candidate("STOP", answer)] }));
     } else {
       provider.mockResolvedValueOnce(jsonResponse({}, 429)).mockResolvedValueOnce(jsonResponse({ choices: [
-        { finish_reason: "stop", message: { content: "The selected part label clearly reads AB-12345." } },
+        { finish_reason: "stop", message: { content: answer } },
       ] }));
     }
     const response = await createChatResponse({
@@ -89,7 +96,42 @@ describe("chat provider response health", () => {
       selectedPart: { photoId: "photo-1", rectangle: { x: 0.1, y: 0.2, width: 0.4, height: 0.5 } },
     }, mode === "vision" ? env : groq);
     expect(response).toMatchObject({ status: 200, body: { message: expect.stringContaining("straight-on close-up") } });
-    expect(JSON.stringify(response.body)).not.toContain("AB-12345");
+    expect(JSON.stringify(response.body)).not.toMatch(/AB-12345|ZXCV/i);
+  });
+
+  it.each([
+    ["What was it again?", "The selected part label clearly reads ZXCV."],
+    ["How does it work?", "The alternator charges the battery."],
+    ["Where is the sticker?", "Check the housing beside the plug."],
+    ["Can you explain the test again?", "Watch the dashboard light."],
+    ["Does it charge the battery?", "Yes."],
+    ["What does ABS do?", "ABS helps prevent wheel lock."],
+  ])("allows supported markings and unrelated questions in the same conversation (%s)", async (currentQuestion, message) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ candidates: [candidate("STOP", message)] }));
+    await expect(createChatResponse({
+      userMessage: `Recent chat:\nuser: Read its model code.\nUser question: ${currentQuestion}`,
+      currentQuestion,
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+      selectedPart: { photoId: "photo-1", rectangle: { x: 0.1, y: 0.2, width: 0.4, height: 0.5 } },
+    }, env)).resolves.toEqual({ status: 200, body: { message } });
+  });
+
+  it("retains an earlier identifier request across a clarification without mistaking saved facts for a request", async () => {
+    const currentQuestion = "Can you give it to me anyway?";
+    const ordinary = "Check the housing beside the plug.";
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ candidates: [candidate("STOP", "I think it is zxcv.")] }))
+      .mockResolvedValueOnce(jsonResponse({ candidates: [candidate("STOP", ordinary)] }));
+    const ask = (context: string) => createChatResponse({
+      userMessage: `${context}\nuser: I have no other photo.\nassistant: Understood.\nUser question: ${currentQuestion}`,
+      currentQuestion,
+      imageBase64: "data:image/png;base64,aGVsbG8=",
+      selectedPart: { photoId: "photo-1", rectangle: { x: 0.1, y: 0.2, width: 0.4, height: 0.5 } },
+    }, env);
+    await expect(ask("Recent chat:\nuser: What is its model code?\nassistant: I need a label."))
+      .resolves.toMatchObject({ body: { message: expect.stringContaining("straight-on close-up") } });
+    await expect(ask("Next action: Photograph the model code.\nRecent chat:\nuser: Where is the sticker?"))
+      .resolves.toMatchObject({ body: { message: ordinary } });
   });
 
   it.each(["What is the exact part number?", "What is its part #?", "Read the serial #."])("cannot read a selected marking from the text-only fallback (%s)", async (userMessage) => {

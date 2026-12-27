@@ -712,6 +712,15 @@ function clearedCutoutFields(lookup: Lookup) {
     isolated_image_mime_type: null, isolated_image_byte_length: null, isolated_image_kind: null } : {};
 }
 
+function savedImagePath(source: string) {
+  try {
+    const url = new URL(source);
+    const config = getCloudSyncConfig();
+    const prefix = `/storage/v1/object/sign/${SCAN_BUCKET}/`;
+    if (config && url.origin === new URL(config.url).origin && url.pathname.startsWith(prefix)) return decodeURIComponent(url.pathname.slice(prefix.length));
+  } catch { /* Invalid or foreign image references are never persisted. */ }
+}
+
 async function uploadEvidenceImage(supabase: SupabaseClient, userId: string, lookupId: string, source: string, kind: "original" | "photo" | "isolated", guard: () => void) {
   if (!/^[a-zA-Z0-9._:-]+$/.test(lookupId) || lookupId === "." || lookupId === "..") throw new Error("Evidence not synced: invalid scan identity.");
   guard();
@@ -719,13 +728,7 @@ async function uploadEvidenceImage(supabase: SupabaseClient, userId: string, loo
   if (source.startsWith("data:")) {
     image = dataUrlToBlob(source);
   } else {
-    let path: string | undefined;
-    try {
-      const url = new URL(source);
-      const config = getCloudSyncConfig();
-      const prefix = `/storage/v1/object/sign/${SCAN_BUCKET}/`;
-      if (config && url.origin === new URL(config.url).origin && url.pathname.startsWith(prefix)) path = decodeURIComponent(url.pathname.slice(prefix.length));
-    } catch { /* Invalid or foreign image references are never persisted. */ }
+    const path = savedImagePath(source);
     const ownsPath = kind === "isolated" ? isOwnedEvidencePath : isOwnedOriginalPath;
     if (!ownsPath(path, userId, lookupId)) throw new Error("Evidence not synced: a saved photo reference does not belong to this account and scan. Reopen the saved scan before retrying.");
     if (kind !== "photo" || isOwnedEvidencePath(path, userId, lookupId)) {
@@ -764,6 +767,11 @@ async function uploadEvidenceBundle(supabase: SupabaseClient, userId: string, lo
   if (evidence.photos !== undefined) {
     bundle.photos = [];
     for (const { imageBase64, ...photo } of evidence.photos) bundle.photos.push({ ...photo, imagePath: await upload(imageBase64, "photo") });
+  } else if (evidence.selectedPart && !lookup.frame.imageBase64.startsWith("data:")
+    && !isOwnedEvidencePath(savedImagePath(lookup.frame.imageBase64), userId, lookup.id)) {
+    // Older readers need a folder path for a selection. Keep the flat original and device record unchanged.
+    bundle.photos = [{ id: "photo-1", label: "overview", capturedAt: lookup.frame.capturedAt,
+      imagePath: await upload(lookup.frame.imageBase64, "photo") }];
   }
   if (evidence.isolatedObjects !== undefined) {
     bundle.isolatedObjects = [];
@@ -926,20 +934,29 @@ function hasOcrEvidence(lookup: Lookup) {
   return lookup.result?.evidence.some((item) => /^OCR label text:/i.test(item)) ?? false;
 }
 
-export async function syncWaitlistSignupToCloud(signup: WaitlistSignup): Promise<CloudSyncResult> {
+async function syncSubmission(send: (client: SupabaseClient, signal: AbortSignal) => Promise<CloudSyncResult>): Promise<CloudSyncResult> {
   if (!isCloudSyncEnabled("submissions")) return { ok: false, message: CLOUD_SYNC_DISABLED_MESSAGE };
-  const config = getCloudSyncConfig("submissions");
-  if (!config) {
-    return { ok: false, message: "Cloud sync is not configured yet." };
-  }
+  if (!getCloudSyncConfig("submissions")) return { ok: false, message: "Cloud sync is not configured yet." };
 
+  const controller = new AbortController();
   try {
-    const supabase = await getClient("submissions");
+    const operation = getClient("submissions").then((client) => {
+      controller.signal.throwIfAborted();
+      return send(client, controller.signal);
+    });
+    return await withCloudTimeout(operation, 15_000, () => controller.abort());
+  } catch (error) {
+    return { ok: false, message: controller.signal.aborted ? "Cloud delivery could not be confirmed." : getFriendlySyncError(error) };
+  }
+}
+
+export async function syncWaitlistSignupToCloud(signup: WaitlistSignup): Promise<CloudSyncResult> {
+  return syncSubmission(async (supabase, signal) => {
     const inserted = await supabase.from("waitlist_signups").insert({
       email: signup.email,
       main_problem: signup.mainProblem,
       user_type: signup.userType,
-    });
+    }).abortSignal(signal);
 
     // waitlist_signups is unique on lower(email); someone re-joining is already where they want to be.
     if (inserted.error?.code === "23505") {
@@ -951,25 +968,16 @@ export async function syncWaitlistSignupToCloud(signup: WaitlistSignup): Promise
     }
 
     return { ok: true, message: "Waitlist entry synced." };
-  } catch (error) {
-    return { ok: false, message: getFriendlySyncError(error) };
-  }
+  });
 }
 
 export async function syncFeedbackToCloud(feedback: FeedbackSubmission): Promise<CloudSyncResult> {
-  if (!isCloudSyncEnabled("submissions")) return { ok: false, message: CLOUD_SYNC_DISABLED_MESSAGE };
   const scope = getAccountScope();
   function checkFeedbackAccount() {
     const current = getAccountScope();
     if (current.userId !== scope.userId || current.generation !== scope.generation) throw new Error("Account changed. Reopen feedback before sending it again.");
   }
-  const config = getCloudSyncConfig("submissions");
-  if (!config) {
-    return { ok: false, message: "Cloud sync is not configured yet." };
-  }
-
-  try {
-    const supabase = await getClient("submissions");
+  return syncSubmission(async (supabase, signal) => {
     checkFeedbackAccount();
     const issue = getFeedbackIssue(feedback.issue);
     const context = normalizeFeedbackContext(feedback.context);
@@ -977,7 +985,8 @@ export async function syncFeedbackToCloud(feedback: FeedbackSubmission): Promise
     if (context && scope.userId && !scope.isGuest) {
       const ownedScan = await supabase.from("scan_lookups").select("local_id")
         .eq("user_id", scope.userId).eq("local_id", context.scanId)
-        .abortSignal(AbortSignal.timeout(15000)).maybeSingle();
+        .abortSignal(signal).maybeSingle();
+      signal.throwIfAborted();
       checkFeedbackAccount();
       if (ownedScan.error) throw new Error("Could not verify the cloud scan for this report. Check your connection and retry.");
       linkedScan = ownedScan.data?.local_id === context.scanId;
@@ -990,7 +999,7 @@ export async function syncFeedbackToCloud(feedback: FeedbackSubmission): Promise
       reported_prediction: linkedScan && context ? context.predictedPart : null,
       contact_email: feedback.contactEmail || null,
       message: feedbackCloudMessage(feedback),
-    });
+    }).abortSignal(signal);
     checkFeedbackAccount();
 
     if (inserted.error) {
@@ -998,9 +1007,7 @@ export async function syncFeedbackToCloud(feedback: FeedbackSubmission): Promise
     }
 
     return { ok: true, message: context && !linkedScan ? "Feedback synced. Scan context is included as text; this scan is not linked to a cloud record." : "Feedback synced." };
-  } catch (error) {
-    return { ok: false, message: getFriendlySyncError(error) };
-  }
+  });
 }
 
 function getCloudSyncConfig(purpose?: CloudSyncPurpose): CloudSyncConfig | null {

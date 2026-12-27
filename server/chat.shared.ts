@@ -231,7 +231,7 @@ async function createGroqChatResponse(request: ChatRequest, apiKey: string): Pro
     let response = await fetchGroqChat(GROQ_CHAT_MODEL, request, apiKey, signal);
     const useSavedEvidence = response.status === 429;
     if (useSavedEvidence) {
-      if (request.selectedPart && asksForExactIdentifier(request.currentQuestion)) {
+      if (request.selectedPart && requestsSelectedIdentifier(request)) {
         return { status: 200, body: { message: `${SAVED_EVIDENCE_ONLY}\n\n${REQUEST_SELECTED_LABEL}` } };
       }
       response = await fetchGroqChat(GROQ_TEXT_CHAT_MODEL, request, apiKey, signal);
@@ -526,12 +526,23 @@ function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest
   const hasIdentifier = containsPossibleIdentifier(message);
   // A follow-up can repeat a number from an earlier turn without asking for it again.
   const repeatsIdentifier = hasIdentifier && (asksForExactIdentifier(request.userMessage) || asksForExactIdentifier(message));
-  if (!asksForExactIdentifier(request.currentQuestion) && !repeatsIdentifier) return message;
-  if ((!textOnly && citesReadableSelectedPartMarking(message)) || (statesIdentifierLimit(message) && !hasIdentifier)) {
+  if (!requestsSelectedIdentifier(request) && !repeatsIdentifier) return message;
+  if ((!textOnly && citesReadableSelectedPartMarking(message))
+    || (statesIdentifierLimit(message) && !hasIdentifier && !/\b[A-Z]{2,}\b/.test(message))) {
     return message;
   }
 
   return REQUEST_SELECTED_LABEL;
+}
+
+function requestsSelectedIdentifier({ currentQuestion, userMessage }: ChatRequest) {
+  if (asksForExactIdentifier(currentQuestion)) return true;
+  // A repeat request can yield a letter-only code. Check user turns separately from saved scan facts.
+  const turns = userMessage.slice(0, -currentQuestion.length).split("\nuser: ").slice(1);
+  if (!turns.some((turn) => asksForExactIdentifier(turn.split("\nassistant: ")[0]))) return false;
+  return /\b(?:repeat|restate|say|give|tell|read|show|send|write)\s+(?:me\s+)?(?:it|that|again|the same)\b/i.test(currentQuestion)
+    || /\b(?:it|that|one)\s+(?:again|please|now)\b|\b(?:the|that|which|what)\s+(?:code|number|identifier)\b/i.test(currentQuestion)
+    || /\b(?:one more time|what (?:is|was) (?:it|that))\b/i.test(currentQuestion);
 }
 
 function asksForExactIdentifier(message: string) {
@@ -556,7 +567,8 @@ function citesReadableSelectedPartMarking(message: string) {
 }
 
 function containsPossibleIdentifier(message: string) {
-  return /\b(?:[A-Za-z]+[-/])?[A-Za-z]*\d[A-Za-z0-9-]{2,}\b|\b\d{4,}\b/.test(message);
+  return /\b(?:[A-Za-z]+[-/])?[A-Za-z]*\d[A-Za-z0-9-]{2,}\b|\b\d{4,}\b/.test(message)
+    || /^[\s*"'`]*[A-Z]{2,}[\s*"'`.!]*$/.test(message);
 }
 
 function chatTimeoutError() {

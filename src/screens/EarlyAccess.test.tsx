@@ -6,6 +6,7 @@ import { afterEach, vi } from "vitest";
 import EarlyAccess from "./EarlyAccess";
 import { ENGAGEMENT_STORAGE_KEY } from "../services/engagement";
 import * as cloudSync from "../services/cloudSync";
+import * as auth from "../services/auth";
 import { createLookup } from "../services/storage";
 import { getEngagementData } from "../services/engagement";
 
@@ -102,6 +103,33 @@ describe("EarlyAccess", () => {
     expect(button).toBeEnabled();
     expect(screen.getByRole("status")).toHaveTextContent("Cloud delivery could not be confirmed.");
     expect(getEngagementData().waitlist).toHaveLength(1);
+  });
+
+  it.each(["waitlist", "feedback"] as const)("releases the %s form when the insert never settles", async (form) => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
+    const abortSignal = vi.fn().mockReturnThis();
+    const insert = vi.fn(() => Object.assign(new Promise<never>(() => {}), { abortSignal }));
+    vi.spyOn(auth, "getAuthClient").mockResolvedValue({ from: () => ({ insert }) } as unknown as Awaited<ReturnType<typeof auth.getAuthClient>>);
+    renderEarlyAccess();
+    const waitlist = form === "waitlist";
+    const button = screen.getByRole("button", { name: waitlist ? "Save waitlist entry" : "Save feedback" });
+    if (waitlist) fireEvent.change(screen.getByLabelText("Email"), { target: { value: "qa@example.invalid" } });
+    fireEvent.change(screen.getByLabelText(waitlist ? "What should Deep Spec solve?" : "Feedback"), { target: { value: "Identify connectors." } });
+    vi.useFakeTimers();
+    try {
+      fireEvent.submit(button.closest("form")!);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(button).toBeDisabled();
+      expect(insert).toHaveBeenCalledOnce();
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      expect(button).toBeEnabled();
+      expect(screen.getByRole("status")).toHaveTextContent(/saved on this device.*not be confirmed/i);
+      expect(getEngagementData()[form]).toHaveLength(1);
+      expect(abortSignal.mock.calls[0][0].aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps local Early Access data when cloud sync fails", async () => {

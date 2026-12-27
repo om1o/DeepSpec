@@ -66,7 +66,7 @@ describe("build-time cloud data policy", () => {
     vi.stubEnv("VITE_ENABLE_CLOUD_SYNC", "true");
     const { setActiveAccount } = await import("../lib/accountScope");
     setActiveAccount("guest", true);
-    const insert = vi.fn().mockResolvedValue({ error: null });
+    const insert = vi.fn(() => ({ abortSignal: vi.fn().mockResolvedValue({ error: null }) }));
     const from = vi.fn(() => ({ insert }));
     mocks.createClient.mockReturnValue({ from });
     const cloud = await import("./cloudSync");
