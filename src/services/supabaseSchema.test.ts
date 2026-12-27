@@ -3,21 +3,36 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const migrationsDir = join(process.cwd(), "supabase", "migrations");
-const foundationMigrationPath = join(migrationsDir, "20260518000100_deepspec_secure_foundation.sql");
-const durableDatasetMigrationPath = join(migrationsDir, "20260528000309_durable_dataset_tables.sql");
-const mechanicShopMigrationPath = join(migrationsDir, "20260618000100_mechanic_shop_mode.sql");
-const membershipHardeningMigrationPath = join(migrationsDir, "20261010171030_harden_organization_member_identity.sql");
+const foundationMigrationPath = join(migrationsDir, "20260528183433_deepspec_secure_foundation.sql");
+const durableDatasetMigrationPath = join(migrationsDir, "20260528183513_durable_dataset_tables.sql");
+const mechanicShopMigrationPath = join(migrationsDir, "20261013224251_v1_preview_mechanic_shop_mode.sql");
+const membershipHardeningMigrationPath = join(migrationsDir, "20261013224258_harden_organization_member_identity.sql");
 const shopJobIdentityMigrationPath = join(migrationsDir, "20261101121022_harden_shop_job_identity.sql");
 const billingIdempotencyMigrationPath = join(migrationsDir, "20261101121024_billing_webhook_idempotency.sql");
 const billingIdempotencySqlTestPath = join(process.cwd(), "supabase", "tests", "billing_webhook_idempotency.sql");
 const publicWriteHardeningMigrationPath = join(migrationsDir, "20261101121028_harden_public_write_surfaces.sql");
 const publicWriteHardeningSqlTestPath = join(process.cwd(), "supabase", "tests", "public_write_hardening.sql");
 const releaseSecurityOptimizationMigrationPath = join(migrationsDir, "20261101121627_optimize_release_security.sql");
-const componentMapMigrationPath = join(migrationsDir, "20261105091323_component_maps.sql");
-const componentMapOccurrencesMigrationPath = join(migrationsDir, "20261105211101_component_map_occurrences.sql");
-const componentMapOverviewSourceMigrationPath = join(migrationsDir, "20261105213351_component_map_overview_source.sql");
-const componentMapLinkedSourcesMigrationPath = join(migrationsDir, "20261105221143_component_map_linked_sources.sql");
+const componentMapMigrationPath = join(migrationsDir, "20261107044819_component_maps.sql");
+const componentMapOccurrencesMigrationPath = join(migrationsDir, "20261107044858_component_map_occurrences.sql");
+const componentMapOverviewSourceMigrationPath = join(migrationsDir, "20261107044900_component_map_overview_source.sql");
+const componentMapLinkedSourcesMigrationPath = join(migrationsDir, "20261107044901_component_map_linked_sources.sql");
 const srcPath = join(process.cwd(), "src");
+
+describe("Supabase migration history", () => {
+  it("keeps one file per version and includes both restored constraint changes", () => {
+    const files = readdirSync(migrationsDir).filter((name) => name.endsWith(".sql"));
+    const versions = files.map((name) => name.split("_")[0]);
+    expect(new Set(versions).size).toBe(files.length);
+    const roles = readFileSync(join(migrationsDir, "20261001232646_expand_founding_tester_roles.sql"), "utf8");
+    const ratings = readFileSync(join(migrationsDir, "20261002013148_add_unsure_scan_rating.sql"), "utf8");
+    expect(roles).toContain("waitlist_signups_user_type_check");
+    expect(roles).toContain("'mechanic_student'");
+    expect(ratings).toContain("scan_lookups_rating_check");
+    expect(ratings).toContain("scan_corrections_rating_check");
+    expect(ratings.match(/'up', 'down', 'unsure'/g)).toHaveLength(2);
+  });
+});
 
 describe("Supabase secure foundation migration", () => {
   const sql = readFileSync(foundationMigrationPath, "utf8");
@@ -407,7 +422,7 @@ describe("Supabase durable dataset migration", () => {
 });
 
 describe("Requested-photo history migration", () => {
-  const sql = readFileSync(join(migrationsDir, "20261105231000_requested_evidence_history.sql"), "utf8");
+  const sql = readFileSync(join(migrationsDir, "20261107044902_requested_evidence_history.sql"), "utf8");
   it("extends only the existing insert guard while retaining owner, source, immutable and capacity defenses", () => {
     expect(sql).toContain("create or replace function private.guard_inspection_comparison()");
     expect(sql).toContain("security invoker set search_path = ''");

@@ -21,9 +21,9 @@ signatures or certifications.
 - Inspection does not grant training consent or automatically train a model.
 - Configured cloud sync stores a separate `inspection_json` field. Cloud-only
   scans use an owner-scoped metadata update without reuploading signed images.
-- Apply `supabase/migrations/20260920000100_part_inspection.sql` through the
-  project's normal database deployment process before expecting cloud writes.
-  This migration has not been applied by this implementation task.
+- Check for `supabase/migrations/20260926185704_part_inspection.sql` in the
+  target project's history before testing cloud writes. The connected project
+  already has this migration.
 - Older database schemas remain readable. Missing migrations cause an explicit
   sync failure; the locally saved inspection remains available.
 - Cloud writes remain last-write-wins. Concurrent inspection editing, version

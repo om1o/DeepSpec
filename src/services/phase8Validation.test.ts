@@ -70,7 +70,10 @@ describe("Phase 8 Supabase validation tooling", () => {
   });
 
   it("requires confirmed QA identities and keeps schema diagnostics available", () => {
-    expect(verifier).toContain("Anonymous sign-ins are disabled in Supabase Auth settings.");
+    const websiteTester = readFileSync(join(process.cwd(), "scripts", "qa", "real-website-tester.mjs"), "utf8");
+    expect(websiteTester).toContain("assertAuthSettings(await response.json())");
+    expect(authVerifier).toContain("assertAuthSettings(settings)");
+    expect(verifier).toContain("assertAuthSettings(settings.body)");
     expect(verifier).not.toContain("signInAnonymously");
     expect(verifier).toContain("DEEPSPEC_AUTH_TEST_OTHER");
     expect(verifier).toContain("assertDistinctUsers(firstSession.user, otherSession.user)");

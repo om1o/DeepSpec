@@ -106,14 +106,15 @@ begin
   update public.scan_model_runs set model='fixture' where id=run_id;
   select eligible into allowed from public.dataset_export_queue where id=member_id;
   if allowed is distinct from true then raise exception 'Restored fixture not eligible'; end if;
-  update public.scan_lookups set correction='Changed correction' where user_id=owner_id;
+  update public.scan_lookups set correction='Changed correction', revision=revision+1
+    where user_id=owner_id and local_id=scan_id;
   select eligible into allowed from public.dataset_export_queue where id=member_id;
   if allowed is distinct from false then raise exception 'Changed correction eligible'; end if;
   -- Fresh approved hashes isolate run identity/error/legacy gates, rather than
   -- accidentally passing these checks because a source hash is already stale.
   foreach rejected_case in array array['older', 'failed', 'legacy'] loop
     update public.scan_lookups
-      set result_json = jsonb_build_object('partName','Alternator','modelRun',jsonb_build_object('runId',
+      set revision=revision+1, result_json = jsonb_build_object('partName','Alternator','modelRun',jsonb_build_object('runId',
         case when rejected_case='legacy' then 'legacy:qa-old' else 'qa-current-' || rejected_case end))
       where user_id=owner_id and local_id=scan_id;
     insert into public.scan_model_runs(user_id,scan_local_id,run_key,error_code)

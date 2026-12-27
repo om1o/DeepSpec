@@ -6,11 +6,8 @@ import { pathToFileURL } from "node:url";
 import { createServer as createViteServer } from "vite";
 import { loadQaEnv } from "./qa-utils.mjs";
 
-loadQaEnv();
-
 const rootDir = process.cwd();
 const distDir = resolve(rootDir, "dist");
-const defaultPort = Number.parseInt(process.env.PORT ?? "5175", 10);
 
 // The QA server should exercise the same handlers as the hosted build.
 const deployment = JSON.parse(readFileSync(join(rootDir, "vercel.json"), "utf8"));
@@ -40,6 +37,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
 }
 
 export async function main() {
+  loadQaEnv();
+  const defaultPort = Number.parseInt(process.env.PORT ?? "5175", 10);
   if (!existsSync(distDir)) {
     throw new Error("Missing dist/. Run `npm run build` before `npm run qa:serve-production`.");
   }
@@ -96,7 +95,7 @@ export async function main() {
   });
 }
 
-async function handleApiRequest(vite, request, response, pathname) {
+export async function handleApiRequest(vite, request, response, pathname) {
   const modulePath = apiModules.get(pathname);
   const module = await vite.ssrLoadModule(modulePath);
   const body = await readRequestBody(request);
@@ -129,8 +128,8 @@ async function handleApiRequest(vite, request, response, pathname) {
   );
 }
 
-async function handleStaticRequest(requestUrl, response) {
-  const staticFile = await resolveStaticFile(requestUrl.pathname);
+export async function handleStaticRequest(requestUrl, response, directory = distDir) {
+  const staticFile = await resolveStaticFile(requestUrl.pathname, directory);
   const fileStats = await stat(staticFile);
   response.writeHead(200, {
     "Cache-Control": basename(staticFile) === "index.html" ? "no-store" : "public, max-age=31536000, immutable",
@@ -140,12 +139,12 @@ async function handleStaticRequest(requestUrl, response) {
   createReadStream(staticFile).pipe(response);
 }
 
-export async function resolveStaticFile(pathname) {
+export async function resolveStaticFile(pathname, directory = distDir) {
   const cleanedPath = normalize(decodeURIComponent(pathname.split("?")[0] ?? "/")).replace(/^([/\\])+/, "");
-  const candidate = resolve(distDir, cleanedPath);
-  const safeDistPrefix = distDir.endsWith(sep) ? distDir : `${distDir}${sep}`;
-  if (candidate !== distDir && !candidate.startsWith(safeDistPrefix)) {
-    return join(distDir, "index.html");
+  const candidate = resolve(directory, cleanedPath);
+  const safeDistPrefix = directory.endsWith(sep) ? directory : `${directory}${sep}`;
+  if (candidate !== directory && !candidate.startsWith(safeDistPrefix)) {
+    return join(directory, "index.html");
   }
 
   try {
@@ -157,7 +156,7 @@ export async function resolveStaticFile(pathname) {
     // Fall through to SPA fallback.
   }
 
-  return join(distDir, "index.html");
+  return join(directory, "index.html");
 }
 
 async function readRequestBody(request) {

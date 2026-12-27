@@ -1,6 +1,6 @@
 # Client table administration
 
-`20261103234956_remove_client_table_administration.sql` removes `TRUNCATE`,
+`20261107044810_remove_client_table_administration.sql` removes `TRUNCATE`,
 `REFERENCES`, and `TRIGGER` from `PUBLIC`, `anon`, and `authenticated` on the 23
 named application tables. On PostgreSQL 17 and later it also removes `MAINTAIN`.
 Ordinary table DML, column write allowlists, RLS policies, existing foreign keys

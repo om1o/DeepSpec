@@ -43,7 +43,7 @@ function runNode(file, args, env, timeout) {
 function waitForApp(server) {
   return new Promise((ready, reject) => {
     const unavailable = () => reject(new Error("Daily QA could not start its own loopback Vite server on an available port."));
-    const timer = setTimeout(unavailable, 30_000);
+    const timer = setTimeout(unavailable, 120_000);
     server.once("error", (error) => { clearTimeout(timer); reject(error); });
     server.once("exit", () => { clearTimeout(timer); unavailable(); });
     server.once("message", (port) => { clearTimeout(timer); ready(port); });
@@ -56,8 +56,11 @@ async function browserChecks(mode, startedAt) {
     return;
   }
 
+  // The synthetic server and browser must never inherit developer or Actions credentials.
+  const synthetic = mode === "synthetic";
+  const systemKeys = ["PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "PLAYWRIGHT_BROWSERS_PATH", "CI"];
   const env = {
-    ...process.env,
+    ...(synthetic ? Object.fromEntries(Object.entries(process.env).filter(([key]) => systemKeys.includes(key.toUpperCase()))) : process.env),
     DEEP_SPEC_DAILY_BROWSER: mode,
     VITE_SUPABASE_URL: mockSupabase,
     VITE_SUPABASE_PUBLISHABLE_KEY: "daily-qa-browser-fixture",
@@ -77,16 +80,24 @@ async function browserChecks(mode, startedAt) {
 
   try {
     env.QA_BASE_URL = "http://127.0.0.1:" + await waitForApp(server);
+    if (synthetic) {
+      const { fixtureCredentials } = await import("./daily-synthetic.mjs");
+      env.VITE_SUPABASE_URL = env.QA_BASE_URL;
+      env.DEEPSPEC_AUTH_TEST_EMAIL = fixtureCredentials.email;
+      env.DEEPSPEC_AUTH_TEST_PASSWORD = fixtureCredentials.password;
+    }
     const doctorEnv = {
       ...env,
+      DEEPSPEC_QA_BASE_URL: env.QA_BASE_URL,
       GEMINI_API_KEY: "",
-      VITE_SUPABASE_URL: "",
-      VITE_SUPABASE_PUBLISHABLE_KEY: "",
+      VITE_SUPABASE_URL: synthetic ? env.VITE_SUPABASE_URL : "",
+      VITE_SUPABASE_PUBLISHABLE_KEY: synthetic ? env.VITE_SUPABASE_PUBLISHABLE_KEY : "",
       QA_ARTIFACT_DIR: join(qaDir, "doctor"),
     };
     await runNode("scripts/qa/qa-doctor.mjs", [], doctorEnv, 90_000);
-    const doctor = readJson(join(qaDir, "doctor", "qa-doctor.json"));
-    const failed = doctor?.checks.filter((check) => check.status === "failed" && check.classification !== "missing env") ?? [];
+    const report = readJson(join(qaDir, "doctor", "qa-doctor.json"));
+    const doctor = report?.baseUrl === env.QA_BASE_URL ? report : null;
+    const failed = doctor?.checks.filter((check) => check.status === "failed" && (synthetic || check.classification !== "missing env")) ?? [];
     const doctorStatus = !doctor || failed.length ? "blocked" : doctor.overall === "passed" ? "pass" : "blocked";
     results.push({
       name: "qa-doctor",
@@ -124,7 +135,8 @@ async function browserChecks(mode, startedAt) {
   } catch (error) {
     results.push({ name: "browser setup", status: "blocked", details: error.message });
   } finally {
-    server.kill();
+    if (server.connected) server.disconnect();
+    else server.kill();
     writeJson(join(qaDir, "status.json"), results);
   }
   if (results.some((result) => result.status === "fail" || (result.status === "blocked" && result.name !== "qa-doctor"))) {
@@ -152,7 +164,11 @@ function writeSummary(mode, startedAt) {
 
 const [command, option, testTime] = process.argv.slice(2);
 const startedAt = new Date(process.env.DAILY_CLOUD_STARTED_AT || Date.now());
-if (command === "serve") {
+if (command === "serve" && process.env.DEEP_SPEC_DAILY_BROWSER === "synthetic") {
+  const { serveSynthetic } = await import("./daily-synthetic.mjs");
+  await serveSynthetic();
+} else if (command === "serve") {
+  process.once("disconnect", () => process.exit());
   const { createServer } = await import("vite");
   const app = await createServer({
     configLoader: "native",

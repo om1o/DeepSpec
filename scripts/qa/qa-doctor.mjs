@@ -38,7 +38,7 @@ if (isMainModule(import.meta.url)) {
 }
 
 export async function runDoctor(options = {}) {
-  loadLocalEnv(".env.local", ".env");
+  if (process.env.DEEP_SPEC_DAILY_BROWSER !== "synthetic") loadLocalEnv(".env.local", ".env");
 
   const startedAt = new Date().toISOString();
   const checks = [];

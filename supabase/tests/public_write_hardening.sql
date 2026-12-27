@@ -79,6 +79,21 @@ begin
     true
   );
 
+  -- The client policy rejects an oversized row before table constraints run.
+  begin
+    insert into public.waitlist_signups(email, main_problem)
+      values ('oversize-' || owner_id::text || '@example.com', repeat('x', 801));
+    raise exception 'Waitlist policy accepted oversized input';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.feedback_submissions(message) values (repeat('x', 801));
+    raise exception 'Feedback policy accepted oversized input';
+  exception when insufficient_privilege then null;
+  end;
+
+  -- Test the independent length constraints as the fixture owner.
+  perform set_config('role', 'none', true);
   begin
     insert into public.waitlist_signups(email, main_problem)
       values ('oversize-' || owner_id::text || '@example.com', repeat('x', 801));
@@ -90,6 +105,7 @@ begin
     raise exception 'Oversize feedback was accepted';
   exception when check_violation then null;
   end;
+  perform set_config('role', 'authenticated', true);
 
   for submission_index in 2..3 loop
     insert into public.waitlist_signups(email, user_type, main_problem)

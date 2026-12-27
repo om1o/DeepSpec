@@ -27,6 +27,7 @@ beforeEach(() => {
   mocks.readFileSync.mockImplementation(() => { throw new Error("No local file"); });
   const session = { data: { user: { id: "test-user", email_confirmed_at: "2026-10-11T00:00:00Z" }, session: { access_token: "fictional-token" } }, error: null };
   auth = {
+    signInAnonymously: vi.fn(),
     signInWithPassword: vi.fn().mockResolvedValue(session),
     verifyOtp: vi.fn().mockResolvedValue(session),
     signInWithOtp: vi.fn().mockResolvedValue({ error: null }),
@@ -34,7 +35,7 @@ beforeEach(() => {
   };
   mocks.createClient.mockReturnValue({ auth });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
-    ok: true, json: async () => ({ external: { anonymous_users: false } }),
+    ok: true, json: async () => ({ disable_signup: false, external: { email: true, anonymous_users: true } }),
   }));
 });
 
@@ -119,13 +120,23 @@ describe("auth verifier credential fidelity and coverage", () => {
 });
 
 describe("preview auth settings and identity requirements", () => {
-  it("accepts disabled anonymous auth without requesting an anonymous session", async () => {
+  it("verifies guest and email support without creating a guest account", async () => {
     await run();
     expect(process.exitCode).not.toBe(1);
-    expect(log()).toContain("Anonymous sign-ins are disabled");
+    expect(log()).toContain("Guest and email sign-ins are enabled");
+    expect(auth.signInAnonymously).not.toHaveBeenCalled();
   });
-  it("blocks promotion when anonymous auth remains enabled", async () => {
-    fetch.mockResolvedValue({ ok: true, json: async () => ({ external: { anonymous_users: true } }) });
+  it.each([
+    { disable_signup: true, external: { email: true, anonymous_users: true } },
+    { disable_signup: false, external: { email: false, anonymous_users: true } },
+    { disable_signup: false, external: { email: true, anonymous_users: false } },
+    { disable_signup: false, external: { email: true, anonymous_users: "true" } },
+    { disable_signup: false, external: { email: true } },
+    {},
+  ])("rejects missing or disabled login settings before sign-in: %j", async (settings) => {
+    vi.stubEnv("DEEPSPEC_AUTH_TEST_EMAIL", "qa@example.test");
+    vi.stubEnv("DEEPSPEC_AUTH_TEST_PASSWORD", "secret");
+    fetch.mockResolvedValue({ ok: true, json: async () => settings });
     await run();
     expect(process.exitCode).toBe(1);
     expect(auth.signInWithPassword).not.toHaveBeenCalled();
