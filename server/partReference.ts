@@ -65,14 +65,40 @@ function loadVehicleIndex(file: string): VehicleIndex {
   }
 }
 
+// Related labels can identify a question. Their specifications never become
+// options for the selected vehicle.
+const variantDetails = [
+  ["door count", /\b[2-5]dr\b/],
+  ["body style", /\b(?:coupe|roadster|convertible|cabriolet|sedan|wagon|hatchback|sportback)\b/],
+  ["drivetrain", /\b(?:awd|fwd|rwd|4wd|2wd|quattro|xdrive)\b/],
+  ["hybrid status", /\b(?:hybrid|hev|phev)\b/],
+] as const;
+
+function variantQuestion(index: VehicleIndex, key: string, options: string[]) {
+  if (options.length > 1) return "";
+  const prefix = key + " ";
+  const related = Object.keys(index).filter(k => k.startsWith(prefix)
+    && variantDetails.some(([, pattern]) => k.slice(prefix.length).search(pattern) === 0));
+  if (related.length < 2) return "";
+  const listedEngine = options[0]?.split(",")[0];
+  if (listedEngine && related.every(k => Object.keys(index[k]).every(o => o.split(",")[0] === listedEngine))) return "";
+  const labels = related.map(k => k.slice(prefix.length)).join(" ");
+  const details = variantDetails.filter(([, pattern]) => pattern.test(labels)).map(([name]) => name);
+  const gap = listedEngine ? "This listing alone cannot distinguish the trims." : "There is no exact model entry.";
+  return `US EPA reference for the first original only. ${gap} If needed, ask for missing variant details (${details.join(", ")} or exact trim). Never infer engine, part identity or fitment from related names or override confirmed information.`;
+}
+
 export function vehicleOptions(context?: VehicleContext) {
   const keys = ["year", "make", "model"] as const;
   if (!context || !keys.every((key) => isVehicleFieldConfirmed(context, key))) return "";
   const key = keys.map((field) => context[field]!.toLowerCase().trim().replace(/\s+/g, " ")).join("|");
   vehicles ??= loadVehicleIndex("epa-vehicles.json");
   const useTests = !vehicles[key] && /^202[567]\|/.test(key);
-  if (useTests) testVehicles ??= loadVehicleIndex("epa-test-vehicles.json");
-  const options = Object.keys((useTests ? testVehicles : vehicles)?.[key] ?? {});
+  const index = useTests ? (testVehicles ??= loadVehicleIndex("epa-test-vehicles.json")) : vehicles;
+  const options = Object.keys(index[key] ?? {});
+  const question = variantQuestion(index, key, options)
+    || (useTests && !options.length ? variantQuestion(vehicles, key, options) : "");
+  if (question) return question;
   if (!options.length) return "";
   return [
     useTests

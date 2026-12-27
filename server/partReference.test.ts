@@ -103,6 +103,41 @@ describe("visual reference", () => {
     expect(vehicleOptions(confirmed)).not.toMatch(/40606|40609|Toyota|customer/i);
   });
 
+  it.each([
+    ["2020", "Honda", "Civic", /door count/i],
+    ["2021", "Honda", "CR-V", /drivetrain.*hybrid/i],
+    ["2025", "Honda", "HR-V", /drivetrain/i],
+    ["2020", "BMW", "230i", /body style/i],
+    ["2027", "Toyota", "Camry", /drivetrain/i],
+  ] as const)("asks one clarifying question without borrowing a configuration for %s %s %s", (year, make, model, detail) => {
+    const car = { year, make, model };
+    expect(vehicleOptions(car)).toBe("");
+    const hint = vehicleOptions(confirmCar(car));
+    expect(hint).toMatch(detail);
+    expect(hint).toMatch(/no exact.*ask/i);
+    expect(hint).not.toMatch(/\d L\b|\d cyl|transmission|gasoline|electricity|\bAWD\b|\bFWD\b|testcar-|Sheet1/i);
+    expect(hint.length).toBeLessThan(360);
+  });
+
+  it("does not present one bare-model engine as the answer for a trim indexed separately", () => {
+    const car = confirmCar({ year: "2022", make: "Toyota", model: "Camry" });
+    for (const input of [car, confirmVehicleContextField({ ...car, buildDetails: "LE" }, "buildDetails", true)]) {
+      const hint = vehicleOptions(input);
+      expect(hint).toMatch(/trim/i);
+      expect(hint).toMatch(/ask/i);
+      expect(hint).not.toMatch(/2.5 L|3.5 L|gasoline|\d cyl/i);
+    }
+    expect(vehicleOptions(confirmCar({ ...car, model: "Camry LE/SE" }))).toContain("2.5 L");
+    expect(vehicleOptions(confirmCar({ ...car, model: "Camry LE" }))).toBe("");
+  });
+
+  it.each([
+    ["2020", "Honda", "Civi"], ["2020", "Toyota", "Civic"], ["2020", "Honda", "Civic Sport"],
+    ["2022", "Tesla", "Model"], ["2021", "Honda", "CR"], ["2028", "Honda", "CR-V"],
+  ])("avoids hints on partial model words, unrelated siblings and unknown cars %s %s %s", (year, make, model) => {
+    expect(vehicleOptions(confirmCar({ year, make, model }))).toBe("");
+  });
+
   it("uses recent EPA tests only for a confirmed exact match absent from the primary index", () => {
     const options = vehicleOptions(confirmCar(accord));
     expect(options).toContain("EPA test configurations");
@@ -141,6 +176,20 @@ const targets = [
 ] as const;
 
 describe("offline integration with real photo bytes and simulated model answers", () => {
+  it("limits related model names to a question for both scans and follow-ups", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(text(result)).mockResolvedValueOnce(text("A part."));
+    const input = { imageBase64: "data:image/jpeg;base64,aGVsbG8=", vehicleContext: {
+      ...confirmCar({ year: "2020", make: "Honda", model: "Civic" }), customerName: "private-customer",
+    } };
+    expect((await createIdentifyResponse(input, env)).status).toBe(200);
+    expect((await createChatResponse({ ...input, userMessage: "What is this part?" }, env)).status).toBe(200);
+    expect(spy).toHaveBeenCalledTimes(2);
+    for (const [, init] of spy.mock.calls) {
+      expect(String(init?.body)).toContain("door count");
+      expect(String(init?.body)).not.toMatch(/private-customer|1.5 L, 4 cyl|2.0 L, 4 cyl|Civic 2dr|Civic 4dr|Civic 5dr/i);
+    }
+  });
+
   it("uses the same recent test configurations for identification and follow-up without exposing the source row", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(text(result)).mockResolvedValueOnce(text("A part."));
     const input = { imageBase64: "data:image/jpeg;base64,aGVsbG8=", vehicleContext: { ...confirmCar(accord), plate: "private-plate" } };

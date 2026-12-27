@@ -13,10 +13,25 @@ sources = {
     2027: ("27-testcar-2026-11-24.xlsx", "7269b6bae4ca58bddd2d805a46408d034e70523ca81257d5daa065bbdc69e454"),
 }
 columns = {
-    0: "Model Year", 3: "Represented Test Veh Make", 4: "Represented Test Veh Model",
+    0: "Model Year", 1: "Vehicle Manufacturer Name", 2: "Veh Mfr Code",
+    3: "Represented Test Veh Make", 4: "Represented Test Veh Model",
     7: "Test Veh Displacement (L)", 11: "# of Cylinders and Rotors",
     14: "Tested Transmission Type", 15: "# of Gears", 36: "Test Fuel Type Description",
 }
+
+
+def vehicle_key(row):
+    make, model = (" ".join(str(item).lower().split()) for item in row[3:5])
+    # These pinned sheets put a year in the make field for Lucid and use
+    # the manufacturer code for three BMWs. Keep the workbook model year.
+    if row[1:3] == ("Lucid USA, Inc", "LMU") and make in {"2024", "2025", "2026"}:
+        make = "lucid"
+        model = model.removeprefix("lucid ")
+    elif row[1:3] == ("BMW", "BMX") and make == "bmx" and model.startswith("m8 competition "):
+        make = "bmw"
+    if not make or not model or make.isnumeric() or make == "bmx" or "|" in make + model:
+        raise ValueError(f"Review test vehicle key {row[0]} {make} {model}")
+    return f"{row[0]}|{make}|{model}"
 
 
 def configuration(row):
@@ -55,7 +70,7 @@ for year, (filename, checksum) in sources.items():
         for number, row in enumerate(rows, 2):
             if row[0] != year or not row[3] or not row[4]:
                 raise ValueError(f"Invalid vehicle key at {filename} row {number}")
-            key = "|".join(" ".join(str(row[i]).lower().split()) for i in (0, 3, 4))
+            key = vehicle_key(row)
             if key in primary:
                 skipped += 1
                 continue

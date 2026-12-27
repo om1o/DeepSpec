@@ -86,9 +86,13 @@ describe("Vercel Hobby deployment layout", () => {
     const vehicles = JSON.parse(readFileSync(resolve(process.cwd(), vehiclePath), "utf8"));
     expect(Object.keys(vehicles)).toHaveLength(23988);
     const testVehicles = JSON.parse(readFileSync(resolve(process.cwd(), testPath), "utf8"));
-    expect(Object.keys(testVehicles)).toHaveLength(2255);
+    expect(Object.keys(testVehicles)).toHaveLength(2252);
     expect(Object.keys(testVehicles).some(key => Object.hasOwn(vehicles, key))).toBe(false);
-    expect(Object.keys(testVehicles).every(key => /^202[567]\|[^|]+\|[^|]+$/.test(key))).toBe(true);
+    expect(Object.keys(testVehicles).every(key => /^202[567]\|(?!\d+\||bmx\|)[^|]+\|[^|]+$/.test(key))).toBe(true);
+    expect(Object.keys(testVehicles).filter(key => key.includes("|lucid|"))).toHaveLength(24);
+    expect(testVehicles["2027|lucid|air pure rwd w/19\" wheels"]).toEqual({ "Electricity test, Automatic": [1719] });
+    expect(testVehicles["2025|lucid|air touring awd"]).toEqual({ "Electricity test, Automatic": [2477, 2478, 2479, 2480, 2481, 2482] });
+    expect(vehicles["2025|bmw|m8 competition coupe"]).toBeDefined();
     expect(JSON.stringify(testVehicles)).not.toMatch(/(?:0\.0+1|99\.99\d?) L\b/);
     const records = readFileSync(resolve(process.cwd(), indexPath), "utf8")
       .trim().split(/\r?\n/).map((line) => JSON.parse(line));
