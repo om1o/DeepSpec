@@ -161,7 +161,7 @@ Check the target account and sandbox before any external test. Keep provider cre
 | Component | Source | Responsibility |
 | --- | --- | --- |
 | `CI` | [Quality workflow](../.github/workflows/ci.yml) · [setup](../docs/CI_SETUP.md) | Node 22 install and `npm run check`. Inspect conditional auth and cloud steps separately. |
-| `Daily cloud QA` | [Daily workflow](../.github/workflows/daily-cloud.yml) · [browser runner](../scripts/qa/daily-cloud.mjs) · [issue queue](../scripts/qa/daily-cloud-queue.mjs) | Distinguish synthetic browser checks from live provider runs. The queue can publish a branch and PR. |
+| `Daily cloud QA` | [Daily workflow](../.github/workflows/daily-cloud.yml) · [browser runner](../scripts/qa/daily-cloud.mjs) · [local fixtures](../scripts/qa/daily-synthetic.mjs) · [issue queue](../scripts/qa/daily-cloud-queue.mjs) | Synthetic browser checks use a local server. The separate CI workflow verifies real Supabase accounts. The queue can publish a branch and PR. |
 | `Preview environment repair` | [Repair workflow](../.github/workflows/repair-preview-env.yml) | Can change preview server settings. Review the target branch before use. |
 | `Admin and webhook helpers` | [Supabase admin environment](../scripts/supabase-admin-env.mjs) · [Polar signing](../scripts/polar-webhook-signing.mjs) | Server-only helpers used by scripts. |
 | `QA access and fixtures` | [Confirmed session](../scripts/qa/confirmed-session.mjs) · [scan access](../scripts/qa/scan-access.mjs) · [storage](../scripts/qa/storage-access-check.mjs) · [cloud fixtures](../scripts/qa/cloud-fixture-checks.mjs) | Session handling, scan eligibility, cross-user checks and fixture cleanup. |
