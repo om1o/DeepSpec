@@ -166,6 +166,11 @@ async function walk(page, origin, journey, record) {
     await checkHeading(page, "Charging check");
     await link(page.locator("header"), "Scan part").click();
     await upload.waitFor();
+    // Numeric UUIDs can keep the hyphens unbroken in Firefox. Exercise that case on every shop run.
+    await page.evaluate(() => {
+      let sequence = 0;
+      globalThis.crypto.randomUUID = () => "88888888-8888-4888-8888-" + String(++sequence).padStart(12, "0");
+    });
     await record("shop", "Job intake, vehicle, scanner link and return to the correct job");
   }
 
@@ -283,7 +288,7 @@ async function walk(page, origin, journey, record) {
     const overview = byRole(page, "combobox", "Overview inspection");
     assert.equal(await overview.inputValue(), "", "Report cannot pick a customer's inspection automatically");
     const [scanId] = await overview.selectOption({ index: 1 });
-    assert.ok(scanId);
+    assert.match(scanId, /^88888888-8888-4888-8888-\d{12}$/);
     await button(page, "Inspection report with photos").click();
     for (const label of ["Include saved VIN", "Include private scan and vehicle notes", "Include original diagnostic files, unredacted"]) {
       assert.equal(await byRole(page, "checkbox", label).isChecked(), false);
@@ -291,6 +296,11 @@ async function walk(page, origin, journey, record) {
     await button(page, "Prepare report").click();
     await heading(page, "Review this snapshot").waitFor();
     await checkContrast(page.getByText("Optional details", { exact: true }), 4.5);
+    await checkLayout(page);
+    await page.getByText("Review included photos", { exact: true }).click();
+    const included = byRole(page, "img", "Alternator, photo 1: overview");
+    await included.waitFor();
+    assert.equal(await included.getAttribute("src"), "data:image/jpeg;base64," + photoBytes);
     await checkLayout(page);
     const offlineNote = "Cloud history is off for this build.";
     await heading(page, "Missing evidence (1)").waitFor();
