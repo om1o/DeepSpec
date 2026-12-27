@@ -47,6 +47,7 @@ describe("selected-part provider transport", () => {
       expect(sent).toContain(JSON.stringify(selectedPart).replaceAll('"', '\\"'));
       expect(sent).toContain("not a new camera angle");
       expect(sent).toContain("Keep markings on the object that visibly bears them");
+      expect(sent).toContain("box_2d=[200,150,700,550]");
       expect(sent).toContain("For example, when selecting an alternator beside a hose");
       expect(sent).not.toContain("not the selected alternator");
       expect(sent).toContain("Consider every other original photo separately");
@@ -187,6 +188,30 @@ describe("selected-part provider transport", () => {
     if (unsafe.evidence[0].includes("ALT-456")) {
       expect(response.body.result.evidence.some((item) => item.includes("ALT-456"))).toBe(true);
     }
+  });
+
+  it.each([
+    ["Alternator", "Electrical output test using a multimeter or load tester"],
+    ["Engine Oil Dipstick Handle", "A photo of the pulled dipstick wiped and reinserted showing oil level markings"],
+  ])("prevents a condition request from reintroducing a hands-on check for %s", async (partName, request) => {
+    const conditionAssessment = {
+      version: 1,
+      observations: [{ id: "surface", text: "Housing is visible.", photoIds: ["original"] }],
+      possibleCauses: [], unknowns: ["Function is unknown."],
+      nextEvidence: { kind: "photo", request, purpose: "Check function.", photoIds: ["original"] },
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({
+        ...identification, partName, nextAction: request, requiredNextEvidence: [request], conditionAssessment,
+      }) }] } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const response = await createIdentifyResponse({ photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    expect(response.status).toBe(200);
+    if (response.status !== 200) return;
+    const { result } = response.body;
+    expect(result.nextAction).not.toBe(request);
+    expect(result.requiredNextEvidence).toEqual([result.nextAction]);
+    expect(result.conditionAssessment?.nextEvidence).toMatchObject({ kind: "photo", request: result.nextAction });
   });
 
   it("keeps the selected-label close-up first when condition evidence asks for another photo", async () => {

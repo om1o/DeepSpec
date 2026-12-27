@@ -66,6 +66,40 @@ const targets = [
 ] as const;
 
 describe("offline integration with real photo bytes and simulated model answers", () => {
+  it("keeps text-only dataset associations out of selected part evidence, including rescue replies", async () => {
+    const spy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("{}", { status: 503 }))
+      .mockResolvedValueOnce(text({
+        ...result, partName: "Front tire", scanCategory: "body",
+        visibleObservations: ["White lettering on the tire sidewall."],
+        evidence: ["Visible tread. The front bumper is outside the selected area."],
+      }));
+    const response = await createIdentifyResponse({
+      imageBase64: "data:image/jpeg;base64,aGVsbG8=",
+      selectedPart: { photoId: "photo-1", rectangle: { x: 0.76, y: 0.16, width: 0.24, height: 0.65 } },
+    }, env);
+    expect(response.status).toBe(200);
+    if (response.status !== 200) return;
+    expect(response.body.modelRun.fallbackReason).toBe("compact_rescue");
+    expect(response.body.result.evidence).toEqual(["Visible tread. The front bumper is outside the selected area."]);
+    expect(response.body.result.sourceLinks.some(link => link.sourceType === "dataset")).toBe(false);
+    const retry = JSON.parse(String(spy.mock.calls[1][1]?.body));
+    expect(retry.generationConfig.maxOutputTokens).toBeGreaterThanOrEqual(1500);
+  });
+
+  it("requests a visible feature rather than an operational test for an unverified selected alternator", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(text({
+      ...result, partName: "Alternator", confidence: "medium", safetyTriage: "can_help", needsBetterPhoto: false,
+      nextAction: "Perform a multimeter charging system test across the battery terminals while the engine is running.",
+    }));
+    const response = await createIdentifyResponse({
+      imageBase64: "data:image/jpeg;base64,aGVsbG8=",
+      selectedPart: { photoId: "photo-1", rectangle: { x: 0.2, y: 0.23, width: 0.17, height: 0.2 } },
+    }, env);
+    expect(response.status).toBe(200);
+    if (response.status === 200) expect(response.body.result.nextAction).toBe(referenceFor("alternator")!.photo);
+  });
+
   it.each(targets)("keeps the selection in %s at x=%s and both vehicle variants", async (file, x, y, width, height) => {
     const data = readFileSync("server/fixtures/parts/" + file, "base64");
     const selectedPart = { photoId: "original", rectangle: { x, y, width, height } };

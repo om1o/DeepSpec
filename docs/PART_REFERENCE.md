@@ -6,11 +6,36 @@ If an uncertain scan names a known component and supplies only a generic retake 
 
 ## Coverage
 
-- The [mechanical](../server/mechanicalParts.ts) and [vehicle](../server/vehicleParts.ts) guides contain 195 original descriptions, 375 aliases and 595 possible visual cues. Actual designs vary. They are descriptive aids, not a manufacturer catalog. Terminology references include [DENSO](https://www.denso-am.eu/products/engine-management-systems/mass-air-flow-sensors), [Bosch](https://www.bosch-mobility.com/en/solutions/fuel-supply/fuel-rail-di/), [DOE](https://afdc.energy.gov/vehicles/how-do-all-electric-cars-work) and [MOOG](https://www.moogparts.com/parts-matter/all-about-tie-rods.html).
+- The [mechanical](../server/mechanicalParts.ts) and [vehicle](../server/vehicleParts.ts) guides contain 323 descriptions, 635 aliases and 979 possible visual cues. Actual designs vary. These are descriptive aids. Terminology references include [DENSO](https://www.denso-am.eu/products/engine-management-systems/mass-air-flow-sensors), [Bosch](https://www.bosch-mobility.com/en/solutions/fuel-supply/fuel-rail-di/), [DOE](https://afdc.energy.gov/vehicles/how-do-all-electric-cars-work), [MOOG](https://www.moogparts.com/parts-matter/all-about-tie-rods.html), [Bosch radar](https://www.bosch-mobility.com/en/solutions/sensors/radar-sensor/), [HELLA](https://www.hella.com/techworld/uk/technical/exhaust-systems/exhaust-gas-aftertreatment-design-diagnostics/) and [DOE plug-in hybrids](https://afdc.energy.gov/vehicles/how-do-plug-in-hybrid-electric-cars-work).
 - The [EPA vehicle extract](../datasets/verified/epa-vehicles.json) is derived from the [OpenDataSoft mirror](https://public.opendatasoft.com/explore/dataset/all-vehicles-model/information/) of US EPA data. [Metadata](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model) identifies the June 3, 2024 snapshot as public domain. See the [EPA data license](https://edg.epa.gov/EPA_Data_License.htm) and [field descriptions](https://www.fueleconomy.gov/feg/ws/). No agency endorsement is implied.
 - The extract has 47,523 source IDs across 23,988 normalized year, make and model keys for model years 1984 through partial 2025. The 43,839 grouped descriptions use displacement, cylinders, alternative powertrain type or primary fuel, drive and transmission where available. Source IDs stay in the index to trace merged records. A description is not a trim, an engine code or a unique vehicle. Coverage is incomplete, including omissions mentioned in the source metadata. No emissions, price, MPG or replacement claims are derived from it.
 - The server uses only a confirmed year, make and model for lookup. It matches exact normalized keys, never fuzzy model names. A missing match leaves the existing flow intact. Where more than six configurations exist the prompt requests clarification. The server does not send a VIN to this dataset or make a network request for this lookup.
 - [Three licensed photos](../server/fixtures/parts/README.md) exercise five selections. The tests send the actual bytes to a mocked provider and check the request. Model answers are fixtures. These photos are excluded from training and held-out evaluation. Follow the [selected-part comparison protocol](SELECTED_PART_COMPARISON.md) for real scoring.
+
+## Check selected parts with real photos
+
+Run `node scripts/check-gemini-photos.mjs --crop` from the repository root to check hashes, browser-generated crops and request validation offline. The command uses the scanner crop function in Playwright Chromium. Omit `--crop` to test the original image and rectangle alone. Both modes retain the normalized original rectangle and include the equivalent [Gemini box coordinates](https://ai.google.dev/gemini-api/docs/image-understanding). Selected-part results exclude whole-scene dataset keyword matches because the labels have no location in the photo.
+
+Only for authorized live tests with a process-scoped `GEMINI_API_KEY`, add `--live`. This sends six selections from three public-domain photos to Gemini through the server identification module. Provider retries can cause additional requests. Add `--with-chat` for one follow-up on the engine photo. The script never supplies the expected name, file path or vehicle metadata to the model. See [vehicle credits and regions](../server/fixtures/parts/exterior/README.md) and [suspension credits](../server/fixtures/parts/README.md).
+
+Review the displayed primary part and the visible evidence. Exit status checks request success only. The development examples are not blind evaluation data. These checks exclude the hosted sign-in, scan-credit and storage paths.
+
+### Live Gemini development run, December 26, 2026
+
+The local server called Gemini 3.5 Flash-Lite with the unchanged public images. The first four-target run identified the alternator, dipstick handle and tire. The control arm request failed after a 503 and a truncated retry. The tire result also carried an unrelated damage dataset label. Selected-part normalization now skips text-only dataset associations, and selected-part rescues request structured JSON with the same output limit as the primary request.
+
+| Selection | Original and rectangle | Original, rectangle and scanner crop | Cropped scan latency |
+|---|---|---|---:|
+| Camry alternator | Alternator | Alternator | 4,629 ms |
+| Camry dipstick loop | Engine Oil Dipstick Handle | Engine Oil Dipstick Handle | 3,530 ms |
+| Mustang grille | Front Bumper | Grille | 4,411 ms |
+| Mustang wheel assembly | Front Wheel / Wheel Cover | Front Wheel | 4,175 ms |
+| Suspension tire | front tire | Tire | 4,635 ms |
+| Upper suspension arm | front upper control arm | Upper Control Arm | 4,380 ms |
+
+Six primary labels matched the intended component family on the cropped run, counting the wheel response as a family match. The dipstick loop alone cannot prove fluid type. Gemini chat independently named the alternator and cited the vented housing and electrical connection. None of the six responses established fitment. Both the input box description and crop changed between runs, so the difference cannot be attributed to either alone. One run per condition is insufficient for an accuracy estimate.
+
+The cropped run exposed two hands-on requests in the condition guidance. The postprocessor was then updated and regression tested with the returned text. The table predates that last guidance change and records the model outputs, not hosted acceptance.
 
 ## Rebuild and verify
 

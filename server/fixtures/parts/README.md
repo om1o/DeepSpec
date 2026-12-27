@@ -1,6 +1,8 @@
 # Automotive photo fixtures
 
-Use these public photographs for offline integration tests only. All JPEGs are
+Use the CC BY-SA photos for offline integration tests only. The public-domain
+suspension image and [vehicle examples](exterior/README.md) can also be used
+for authorized live Gemini development checks. All JPEGs are
 unchanged copies of the linked Wikimedia Commons originals. The selections below
 were marked by visual inspection for development. They have no independent
 review and must stay out of held-out evaluations, training and accuracy claims.

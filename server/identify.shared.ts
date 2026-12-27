@@ -1280,7 +1280,9 @@ function fetchGeminiRescueIdentify(
         },
       ],
       generationConfig: {
-        maxOutputTokens: 700,
+        // A selected target still needs a complete evidence and condition record on retry.
+        maxOutputTokens: parsed.selectedPart ? IDENTIFY_MAX_OUTPUT_TOKENS : 700,
+        ...(parsed.selectedPart ? { responseMimeType: "application/json" } : {}),
         ...(/^gemini-3\.5-flash-lite(?:-|$)/.test(model)
           ? { thinkingConfig: { thinkingLevel: "MINIMAL" } }
           : { temperature: 0, thinkingConfig: { thinkingBudget: 0 } }),
@@ -1370,6 +1372,7 @@ function buildIdentifyContextPrompt(parsed: ParsedIdentifyRequest) {
   const sections = [
     buildPhotoEvidencePrompt(parsed.photos, parsed.photoRelationship, parsed.selectedPart),
     "For a component, first describe visible shape, connections and mounting points. Compare the closest lookalike and name a distinguishing feature. If the distinguishing area is hidden, keep the identification tentative and ask for one specific view. Keep primaryPart and partName consistent.",
+    parsed.selectedPart ? "For this visual identification, suggest only a passive view of already visible features or a professional inspection. Do not request operating, probing, moving or removing parts. Keep each evidence list short." : "",
     formatVehicleContext(parsed.vehicleContext ?? undefined),
     vehicleOptions(parsed.vehicleContext ?? undefined),
     partHints(parsed.userMessage),
@@ -2152,9 +2155,10 @@ function normalizeIdentificationResult(
   selectedPart?: SelectedPartReference,
   vehicleContext?: VehicleContext | null,
 ): IdentificationResult {
-  const selectedIdentity = selectedPart ? guardSelectedPartIdentity(result) : null;
+  const selectedIdentity = selectedPart ? guardSelectedPartIdentity(guardSelectedActions(result)) : null;
   if (selectedIdentity) result = selectedIdentity.result;
-  const datasetMatches = findDatasetMatches(result, env);
+  // Whole-scene keywords have no coordinates and cannot corroborate a selected component.
+  const datasetMatches = selectedPart ? [] : findDatasetMatches(result, env);
   const cleanEvidence = appendDatasetEvidence(appendOcrEvidence(cleanList(result.evidence), ocrText), datasetMatches);
   const originalPartName = cleanText(result.partName, "Unidentified car part");
   const scanCategory = getTrustedCategory(result);
@@ -2212,6 +2216,26 @@ function normalizeIdentificationResult(
     isSafetyCritical: safety.isSafetyCritical,
     needsBetterPhoto,
   });
+}
+
+// A condition request can override nextAction downstream. Check both, along with the retake list.
+function guardSelectedActions(result: IdentificationResult): IdentificationResult {
+  const assessment = result.conditionAssessment;
+  const next = assessment?.nextEvidence;
+  if (result.safetyTriage === "needs_professional" || next?.kind === "professional_inspection") return result;
+  const handsOn = /\b(?:multimeter|load tester|engine (?:is )?running|start the engine|pull(?:ed|ing)? (?:slightly )?(?:out|the dipstick|dipstick)|reinsert(?:ed)?|disconnect|remove|unplug|probe)\b/i;
+  if (![result.nextAction, ...result.requiredNextEvidence ?? [], next?.request, next?.purpose].some(value => value && handsOn.test(value))) {
+    return result;
+  }
+  const request = referenceFor(result.partName)?.photo ?? "Show the selected part and its surroundings without moving any components.";
+  return {
+    ...result,
+    nextAction: request,
+    requiredNextEvidence: [request],
+    ...(assessment && next ? { conditionAssessment: {
+      ...assessment, nextEvidence: { kind: "photo" as const, request, purpose: "Check the visible features of the selected part." },
+    } } : {}),
+  };
 }
 
 function guardSelectedPartIdentity(result: IdentificationResult): { result: IdentificationResult; needsCloseUp: boolean } {

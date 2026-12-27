@@ -96,6 +96,10 @@ export function geminiPhotoParts(photos: InspectionPhoto[]) {
   ]);
 }
 
+function selectionBox({ x, y, width, height }: SelectedPartReference["rectangle"]) {
+  return [Math.floor(y * 1000), Math.floor(x * 1000), Math.ceil((y + height) * 1000), Math.ceil((x + width) * 1000)];
+}
+
 export function buildPhotoEvidencePrompt(photos: InspectionPhoto[], relationship: PhotoRelationship = "unknown", selectedPart?: SelectedPartReference) {
   if (!photos.length) return "";
   return [
@@ -120,6 +124,7 @@ export function buildPhotoEvidencePrompt(photos: InspectionPhoto[], relationship
     "Give a targeted next check or photo that resolves the main uncertainty or contradictory views. Main-part identification geometry applies only to the first photo. Condition-assessment version 2 may additionally return an optional observation area for any explicitly cited photo, in that entire photo's own normalized coordinate space; never transfer geometry between images. Measurement context and supplemental OCR, when present, apply only to the first photo.",
     ...(selectedPart ? [
       `Selected part reference: ${JSON.stringify(selectedPart)}`,
+      `The same target on the original image is box_2d=${JSON.stringify(selectionBox(selectedPart.rectangle))} in [ymin,xmin,ymax,xmax] on a 0-1000 scale. Identify the object centered inside the box, not a neighboring part above or below it. Check that your main visual clue falls inside the selection. Keep output coordinates in the original requested format.`,
       "Identify and answer about the selected region of the first original photo as the main subject, even when another object has a clearer label. The rectangle uses normalized 0-1 coordinates on that entire original: origin top-left, x rightward, y downward. Cite at least one visible clue in that selected part; a selection is a pointer, not confirmation of identity or condition.",
       ...(selectedPart.cropPhotoId ? ["The cropPhotoId image is a declared derived crop of that region, not a new camera angle or an independent example. It is the sole exception to instructions separating independent or unknown photos: use it only to inspect the same selected part, including its visibly readable markings. All other originals retain their stated relationship. Keep identity and geometry anchored to the first original photo, never the crop coordinate system."] : []),
       "Keep markings on the object that visibly bears them. Do not attach another object's label to the selected component. For example, when selecting an alternator beside a hose, the hose's markings belong to the hose. Do not transfer nearby readable text to the selected part or infer an exact number from shape. Transcribe a marking only when it is clearly readable on the selected part; literal text is not verified OEM identity, fitment or compatibility. If that part's number is unreadable, say so and request one straight-on close-up of that part's label with the text filling the frame and in focus.",
