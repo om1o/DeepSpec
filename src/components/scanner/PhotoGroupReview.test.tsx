@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ScanPhoto } from "../../types";
 import type { RequestedEvidenceGuide } from "../../types/inspectionComparison";
@@ -12,6 +12,46 @@ const callbacks = () => ({ onChange: vi.fn(), onRelationshipChange: vi.fn(), onA
 const guide: RequestedEvidenceGuide = { version: 1, kind: "marking", request: "Photograph the stamped number beside the lower bolt.", purpose: "A readable marking may distinguish the two candidate housings.", photoIds: ["earlier-photo"] };
 
 describe("PhotoGroupReview", () => {
+  it("places both choices with the single upload and restores keyboard focus on cancel", async () => {
+    const actions = callbacks();
+    render(<PhotoGroupReview photos={[photos[0]]} allowPartSelection busy={false} message={null} {...actions} />);
+    const main = within(screen.getByRole("article"));
+    const choose = main.getByRole("button", { name: "Choose a part" });
+    expect(main.getByRole("button", { name: "Analyze 1 photo" })).toBeEnabled();
+    expect(screen.getByText(/Extra views are optional/)).toBeInTheDocument();
+    expect(screen.getByText(/vehicle details before confirming fit/i)).toBeInTheDocument();
+    await userEvent.click(choose);
+    const slider = screen.getByRole("slider", { name: "Selection x" });
+    expect(slider).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await userEvent.tab();
+    expect(slider).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Choose a part" })).toHaveFocus());
+    expect(actions.onAnalyze).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Analyze 1 photo" }));
+    expect(actions.onAnalyze).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it("lets the driver mark a part on the original before sending any photos", async () => {
+    const actions = callbacks();
+    const { rerender } = render(<PhotoGroupReview photos={photos} allowPartSelection busy={false} message={null} {...actions} />);
+    await userEvent.click(screen.getByRole("button", { name: "Choose a part" }));
+    expect(screen.getByRole("img", { name: "Choose a part in photo 1" })).toHaveAttribute("src", photos[0].imageBase64);
+    expect(screen.queryByRole("button", { name: "Analyze 4 photos" })).not.toBeInTheDocument();
+    expect(actions.onAnalyze).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(actions.onAnalyze).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Choose a part" }));
+    fireEvent.change(screen.getByRole("slider", { name: "Selection x" }), { target: { value: "10" } });
+    await userEvent.click(screen.getByRole("button", { name: "Analyze selected part" }));
+    expect(actions.onAnalyze).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ x: 0.1, confidence: 0 }));
+    expect(actions.onChange).not.toHaveBeenCalled();
+    rerender(<PhotoGroupReview photos={[photos[1]]} allowPartSelection busy={false} message={null} {...actions} />);
+    expect(screen.queryByRole("button", { name: "Analyze selected part" })).not.toBeInTheDocument();
+  });
+
   it("shows the exact AI request separately from the reference and waits for explicit analysis", async () => {
     const actions = callbacks();
     render(<PhotoGroupReview photos={[photos[0]]} requestedEvidence={guide} busy={false} message={null}
@@ -24,6 +64,7 @@ describe("PhotoGroupReview", () => {
     expect(screen.queryByText(/start with an overview/)).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Selected earlier original" })).toBeInTheDocument();
     expect(screen.getAllByRole("combobox")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Choose a part" })).not.toBeInTheDocument();
     expect(actions.onAnalyze).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Keep draft and close" }));
     expect(actions.onClose).toHaveBeenCalledTimes(1);

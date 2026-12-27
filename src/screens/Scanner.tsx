@@ -32,7 +32,7 @@ import { PhotoGroupReview, RequestedEvidenceCaptureGuide } from "../components/s
 import { VehicleContextEditor } from "../components/vehicle/VehicleContextEditor";
 import { normalizeVehicleContext, vehicleContextsMatch } from "../lib/vehicleContext";
 import { readVehicleProfile, saveVehicleProfile } from "../services/vehicleProfile";
-import { photoGroupsMatch, photoDraftsMatch, componentCaptureTargetsMatch, comparisonCaptureTargetsMatch, hasPhotoDraftContext, hasPhotoDraftComparison, upgradePhotoDraft, readPhotoDraftEnvelope, replacePhotoDraftEnvelopeIfMatches, type PhotoDraftEnvelope, type PhotoDraftKind } from "../services/photoDraft";
+import { MAX_INSPECTION_PHOTOS, photoGroupsMatch, photoDraftsMatch, componentCaptureTargetsMatch, comparisonCaptureTargetsMatch, hasPhotoDraftContext, hasPhotoDraftComparison, upgradePhotoDraft, readPhotoDraftEnvelope, replacePhotoDraftEnvelopeIfMatches, type PhotoDraftEnvelope, type PhotoDraftKind } from "../services/photoDraft";
 import { isCropBoxEnabled } from "../components/scanner/cropBoxGeometry";
 import { IssueLine, ResultDetailSections, SceneCategoryList } from "../components/result/PositiveAnswerCard";
 import Button from "../components/ui/Button";
@@ -99,6 +99,12 @@ const MIN_TARGET_HEIGHT_PX = 72;
 const MIN_TARGET_AREA_RATIO = 0.018;
 const FOCUS_CROP_PADDING = 0.03;
 const ACCOUNT_SCOPE_CHECK_MS = 50;
+
+// The reusable upload draft contains only the user's originals.
+function uploadOriginals(scan: Pick<ScanAnalysisState, "photos" | "selectedPart">) {
+  const cropId = scan.selectedPart?.cropPhotoId;
+  return cropId ? scan.photos?.filter(photo => photo.id !== cropId) : scan.photos;
+}
 
 const DEFAULT_VIDEO_CONSTRAINTS: MediaTrackConstraints = {
   facingMode: { ideal: "environment" },
@@ -596,18 +602,24 @@ export default function Scanner() {
       capturedAt: photos?.[0]?.capturedAt ?? captureEvidence?.original.capturedAt ?? new Date().toISOString(),
     };
     let evidencePhotos: ScanPhoto[] = photos ?? [captureEvidence?.original ?? { id: "photo-1", label: "overview", ...frame }];
+    const focusedCropTarget = reviewTarget?.normalized ?? null;
+    const selectedUpload = Boolean(photos && reviewTargetOverride);
+    let selectedPart: SelectedPartReference | undefined = focusedCropTarget ? {
+      photoId: evidencePhotos[0].id,
+      rectangle: { x: focusedCropTarget.x, y: focusedCropTarget.y, width: focusedCropTarget.width, height: focusedCropTarget.height },
+    } : undefined;
     if (!quality.ok) {
       stopForQualityCoach(quality.issue);
       const coach = getScanQualityCoach(quality.issue);
       return persistAnalyzedReview({
-        frame, photos: evidencePhotos, photoRelationship: scanPhotoRelationship, scanQuality, errorCode: "quality_rejected",
+        frame, photos: evidencePhotos, photoRelationship: scanPhotoRelationship, selectedPart: selectedUpload ? selectedPart : undefined, scanQuality, errorCode: "quality_rejected",
         errorMessage: `Photo quality check: ${coach.title}. ${coach.action}${guidedRetakeUsedRef.current ? " Guided retake used; identity remains unresolved. Review the saved evidence before deciding what to do next." : " Identification was not run."}`,
         analyzedAt: sourceUpdatedAt,
         provenance: { captureMode, analysisSource: "ai_detection", savedAt: sourceUpdatedAt },
         ...buildShopScanContext(scanShopJob, scanVehicleContext, undefined),
       }, { captureMode, requestId, reviewTarget, source: "AI detection", analysisSource: "ai_detection", sourceUpdatedAt });
     }
-    saveLatestScanState({ frame, photos: evidencePhotos, photoRelationship: scanPhotoRelationship, scanQuality, ...buildShopScanContext(scanShopJob, scanVehicleContext, undefined) });
+    saveLatestScanState({ frame, photos: evidencePhotos, photoRelationship: scanPhotoRelationship, selectedPart, scanQuality, ...buildShopScanContext(scanShopJob, scanVehicleContext, undefined) });
     resetScanDebug();
 
     let focusedFrame: CapturedFrame | undefined;
@@ -618,12 +630,16 @@ export default function Scanner() {
     let isolatedImageBase64: string | undefined;
     let isolatedFrame: CapturedFrame | undefined;
     let secondFrame: CapturedFrame | undefined;
-    const focusedCropTarget = reviewTarget?.normalized ?? null;
-    const focusedCrop = focusedCropTarget
-      ? await optionalVisual(createFocusedScanCrop(imageBase64, focusedCropTarget), 1000, null)
+    const focusedCrop = focusedCropTarget && (!selectedUpload || evidencePhotos.length < MAX_INSPECTION_PHOTOS)
+      ? await optionalVisual(selectedUpload
+        ? createFocusedScanCrop(imageBase64, focusedCropTarget, "selection")
+        : createFocusedScanCrop(imageBase64, focusedCropTarget), selectedUpload ? 5000 : 1000, null)
       : null;
     if (!isScanRequestActive(requestId)) return;
-    if (focusedCrop) {
+    if (focusedCrop && selectedUpload) {
+      // Keep the user-drawn area intact. Automatic segmentation can move it to a neighbor.
+      focusedFrame = { imageBase64: focusedCrop, capturedAt: frame.capturedAt };
+    } else if (focusedCrop) {
       const cropQuality = await optionalVisual(assessImageQuality(focusedCrop), 1000, null);
       if (!isScanRequestActive(requestId)) return;
       if (cropQuality?.ok) {
@@ -687,11 +703,12 @@ export default function Scanner() {
 
     if (!isScanRequestActive(requestId)) return;
     const identifySecondFrame = focusedFrame ?? secondFrame;
-    const selectedPart: SelectedPartReference | undefined = focusedCropTarget ? {
-      photoId: evidencePhotos[0].id,
-      rectangle: { x: focusedCropTarget.x, y: focusedCropTarget.y, width: focusedCropTarget.width, height: focusedCropTarget.height },
-      ...(!photos && focusedFrame ? { cropPhotoId: "photo-2" } : {}),
-    } : undefined;
+    let cropPhotoId = !photos && focusedFrame ? "photo-2" : undefined;
+    if (selectedUpload && focusedFrame) {
+      cropPhotoId = crypto.randomUUID();
+      evidencePhotos = [...evidencePhotos, { id: cropPhotoId, label: "close_up", ...focusedFrame }];
+    }
+    if (selectedPart && cropPhotoId) selectedPart = { ...selectedPart, cropPhotoId };
     // Explicit groups are authoritative in aiService. Legacy requests use photo-1/photo-2;
     // retain their exact inputs, including a derived crop, without claiming a new angle.
     if (!photos && identifySecondFrame) {
@@ -699,7 +716,7 @@ export default function Scanner() {
     }
     if (captureEvidence && !await captureEvidence.persist(evidencePhotos)) return;
     if (!isScanRequestActive(requestId)) return;
-    saveLatestScanState({ frame, photos: evidencePhotos, photoRelationship: scanPhotoRelationship, scanQuality, ...buildShopScanContext(scanShopJob, scanVehicleContext, undefined) });
+    saveLatestScanState({ frame, photos: evidencePhotos, photoRelationship: scanPhotoRelationship, selectedPart, scanQuality, ...buildShopScanContext(scanShopJob, scanVehicleContext, undefined) });
     // Decide cache eligibility only after all accepted inputs are known and durable.
     setAnalysisStep("Checking saved matches");
     const imageHash = !selectedPart && !photos && !identifySecondFrame && !scanVehicleContext ? await hashImageDataUrl(imageBase64) : null;
@@ -754,7 +771,7 @@ export default function Scanner() {
       const identifyStartedAt = performance.now();
       const result = applyShopFitmentContext(
         await identifyCapturedFrame(frame, identifySecondFrame, undefined, {
-          photos,
+          photos: photos ? evidencePhotos : undefined,
           photoRelationship: scanPhotoRelationship,
           selectedPart,
           signal,
@@ -776,7 +793,11 @@ export default function Scanner() {
       // A crop is retained as a crop, with the original photo and selection coordinates.
       let isolatedObjects: IsolatedObject[] | undefined;
       const inputs = sceneSelectionInputs(result, focusBox);
-      if (inputs.length) {
+      if (selectedUpload && focusBox && inputs.length) {
+        isolatedObjects = createSceneCropFallbacks(inputs.map(input => input.primary
+          ? { ...input, name: getSimpleResultSummary(result).title, box: focusBox }
+          : input));
+      } else if (inputs.length) {
           setAnalysisStep("Mapping the scene");
           const fallback = createSceneCropFallbacks(inputs);
           const objects = await optionalVisual(isolateSceneObjects(frame, inputs), SCENE_VISUAL_BUDGET_MS, fallback);
@@ -867,8 +888,10 @@ export default function Scanner() {
   const finishSavedDraft = useCallback(async (draft: PhotoDraftEnvelope, kind: PhotoDraftKind, saved: Lookup | null | undefined, signal?: AbortSignal) => {
     const scope = accountScopeRef.current;
     const photos = draft.photos;
-    const matchesSavedEvidence = saved && (saved.photos
-      ? photoGroupsMatch(photos, saved.photos)
+    const savedPhotos = saved && kind === "upload" && !draft.target && !hasPhotoDraftComparison(draft)
+      ? uploadOriginals(saved) : saved?.photos;
+    const matchesSavedEvidence = saved && (savedPhotos
+      ? photoGroupsMatch(photos, savedPhotos)
       : photos.length === 1 && saved.frame.imageBase64 === photos[0].imageBase64);
     if (!matchesSavedEvidence || !isAccountScopeCurrent(scope) || signal?.aborted) return false;
     try {
@@ -1122,7 +1145,7 @@ export default function Scanner() {
     }
   };
 
-  const analyzePhotoDraft = useCallback(async () => {
+  const analyzePhotoDraft = useCallback(async (area?: VisualFocusBox) => {
     if (!isAccountScopeCurrent(accountScopeRef.current) || isAnalyzing || activeIdentifyRef.current) {
       return;
     }
@@ -1176,7 +1199,8 @@ export default function Scanner() {
         if (!isScanRequestActive(requestId)) return;
       }
       setShowPhotoDraft(false);
-      const saved = await analyzeImageBase64(reviewedPhotos[0].imageBase64, requestId, photoDraftKind === "capture" ? "camera" : "upload", activeRequest.controller.signal, undefined, undefined, reviewedPhotos, undefined, reviewedDraft.target,
+      const target = area ? getObjectTargetFromReviewTarget(getReviewTargetFromNormalizedFocusBox(area)) : undefined;
+      const saved = await analyzeImageBase64(reviewedPhotos[0].imageBase64, requestId, photoDraftKind === "capture" ? "camera" : "upload", activeRequest.controller.signal, undefined, target, reviewedPhotos, undefined, reviewedDraft.target,
         hasPhotoDraftContext(reviewedDraft) ? reviewedDraft.vehicleContext : reviewedDraft.target ? undefined : null,
         hasPhotoDraftContext(reviewedDraft) ? reviewedDraft.jobId ?? null : null,
         hasPhotoDraftComparison(reviewedDraft) ? reviewedDraft.comparisonTarget : undefined, reviewedDraft.photoRelationship, assertCaptureCurrent);
@@ -1354,7 +1378,8 @@ export default function Scanner() {
   // auto-target reticle + default shutter and feeds its region into the same identify pipeline.
   const cropBoxEnabled = isCropBoxEnabled();
   const captureNoticePosition = cameraState === "blocked" ? "relative mx-4" : "fixed left-4 right-4 top-20";
-  const canResumeUpload = photoDraft && (!scanReview?.scanState.result || !scanReview.scanState.photos || !photoGroupsMatch(photoDraft, scanReview.scanState.photos));
+  const reviewedOriginals = scanReview?.scanState.result && uploadOriginals(scanReview.scanState);
+  const canResumeUpload = photoDraft && (!reviewedOriginals || !photoGroupsMatch(photoDraft, reviewedOriginals));
   const draftActions = !showPhotoDraft && !showVehicleEditor && !isAnalyzing && (canResumeUpload || captureDraft) ? (
     <div className="flex flex-wrap justify-center gap-2 px-3 py-2">
       {canResumeUpload ? <button type="button" onClick={() => { setPhotoDraftKind("upload"); setShowPhotoDraft(true); }} className="rounded-xl bg-white px-4 py-3 text-sm font-semibold text-slate-950">Resume {photoDraft.length}-photo draft</button> : null}
@@ -1591,13 +1616,14 @@ export default function Scanner() {
         type="file"
       />
       {activePhotoDraft && showPhotoDraft ? <PhotoGroupReview photos={activePhotoDraft}
+        allowPartSelection={photoDraftKind === "upload" && !activeDraftEnvelope?.target && !activeComparisonTarget}
         photoRelationship={activeDraftEnvelope?.photoRelationship} onRelationshipChange={(relationship) => void updatePhotoDraft(activePhotoDraft, relationship)}
         vehicleContext={hasPhotoDraftContext(activeDraftEnvelope) ? activeDraftEnvelope.vehicleContext : undefined}
         componentMapId={activeDraftEnvelope?.target?.mapId} savedForComponent={Boolean(activeDraftEnvelope?.target && getLookup(activeDraftEnvelope.target.lookupId))}
         referenceNode={activeComparisonTarget ? <ComparisonCaptureReference target={activeComparisonTarget} /> : undefined}
         requestedEvidence={activeComparisonTarget?.version === 2 ? activeComparisonTarget.requestedEvidence : undefined}
         savedActionLabel={activeComparisonTarget && getLookup(activeComparisonTarget.lookupId) ? activeDraftEnvelope?.target ? "Finish comparison and component link" : "Finish dated comparison" : undefined}
-        busy={photoDraftBusy || isAnalyzing} message={captureError ?? photoDraftMessage} onChange={(photos) => void updatePhotoDraft(photos)} onAdd={() => galleryInputRef.current?.click()} onAnalyze={() => void analyzePhotoDraft()} onClose={() => setShowPhotoDraft(false)} onDiscard={() => void updatePhotoDraft(null)} /> : null}
+        busy={photoDraftBusy || isAnalyzing} message={captureError ?? photoDraftMessage} onChange={(photos) => void updatePhotoDraft(photos)} onAdd={() => galleryInputRef.current?.click()} onAnalyze={(area) => void analyzePhotoDraft(area)} onClose={() => setShowPhotoDraft(false)} onDiscard={() => void updatePhotoDraft(null)} /> : null}
       {cameraState !== "blocked" && !scanReview && !cropBoxEnabled ? (
         <LensBottomBar
           isAnalyzing={isAnalyzing}

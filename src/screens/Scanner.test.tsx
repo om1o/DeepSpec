@@ -1,4 +1,5 @@
 import { accountStorageKey, setActiveAccount, type AccountScope } from "../lib/accountScope";
+import { readLatestScanState } from "../lib/utils";
 import { createLookup, getLookups, LOOKUPS_STORAGE_KEY, MAX_SAVED_LOOKUPS } from "../services/storage";
 import { photoGroupsMatch, upgradePhotoDraft, type PhotoDraftEnvelope } from "../services/photoDraft";
 import type { ComponentCaptureTarget } from "../types/componentMap";
@@ -217,6 +218,7 @@ vi.mock("../services/photoDraft", async (importOriginal) => {
   const original = await importOriginal<typeof import("../services/photoDraft")>();
   return {
   // Storage normalizes property order; use production evidence equality rather than JSON bytes.
+  MAX_INSPECTION_PHOTOS: original.MAX_INSPECTION_PHOTOS,
   photoGroupsMatch: original.photoGroupsMatch,
   photoDraftsMatch: original.photoDraftsMatch,
   hasPhotoDraftContext: original.hasPhotoDraftContext,
@@ -1563,6 +1565,97 @@ describe("Scanner", () => {
     expect(await screen.findByText("Captured photo could not be saved. Free space and retry.")).toBeInTheDocument();
     expect(assessImageQuality).not.toHaveBeenCalled();
     expect(identifyCapturedFrame).not.toHaveBeenCalled();
+  });
+
+  it.each([1, 2, 4])("sends the chosen area on the first of %i uploads, retaining every original and the exact analysis", async count => {
+    const photos: ScanPhoto[] = Array.from({ length: count }, (_, i) => ({
+      id: "source-" + i, label: i ? "other" : "overview", capturedAt: "2026-11-05T00:00:00Z", imageBase64: "data:image/jpeg;base64,photo" + i,
+    }));
+    draftStore.set("test-user:upload", photos);
+    render(<MemoryRouter><Scanner /></MemoryRouter>);
+    await userEvent.click(await screen.findByRole("button", { name: "Resume " + count + "-photo draft" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Choose a part" }));
+    for (const [field, value] of [["x", "12"], ["y", "32"], ["width", "23"], ["height", "16"]]) {
+      fireEvent.change(screen.getByRole("slider", { name: "Selection " + field }), { target: { value } });
+    }
+    expect(identifyCapturedFrame).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Analyze selected part" }));
+    await screen.findByRole("heading", { level: 3, name: "Alternator" });
+    expect(identifyCapturedFrame).toHaveBeenCalledTimes(1);
+    const options = identifyCapturedFrame.mock.calls[0][3]!;
+    const rectangle = { x: .12, y: .32, width: .23, height: .16 };
+    expect(options.selectedPart).toMatchObject({ photoId: photos[0].id, rectangle });
+    expect(options.photos?.slice(0, count)).toEqual(photos);
+    if (count < 4) {
+      expect(createFocusedScanCrop).toHaveBeenCalledWith(photos[0].imageBase64, expect.objectContaining(rectangle), "selection");
+      expect(options.photos).toHaveLength(count + 1);
+      expect(options.photos?.[count]).toMatchObject({ label: "close_up", id: options.selectedPart!.cropPhotoId,
+        imageBase64: "data:image/jpeg;base64,target-crop", capturedAt: photos[0].capturedAt });
+    } else {
+      expect(options.selectedPart).not.toHaveProperty("cropPhotoId");
+      expect(options.photos).toHaveLength(4);
+    }
+    const saved = getLookups()[0];
+    expect(saved.selectedPart).toEqual(options.selectedPart);
+    expect(saved.photos).toEqual(options.photos);
+    expect(draftStore.get("test-user:upload")).toEqual(photos);
+  });
+
+  it.each(["cancel", "blur", "conflicting area"])("preserves the driver's selected area through %s", async outcome => {
+    const original: ScanPhoto = { id: "first", label: "overview", capturedAt: "2026-11-05T00:00:00Z", imageBase64: "data:image/jpeg;base64,original" };
+    const rectangle = { x: .25, y: .25, width: .5, height: .5 };
+    draftStore.set("test-user:upload", [original]);
+    if (outcome === "cancel") identifyCapturedFrame.mockImplementationOnce(() => new Promise(() => undefined));
+    if (outcome === "blur") assessImageQuality.mockResolvedValueOnce({ ok: false, issue: "too_blurry", message: "blur" });
+    if (outcome === "conflicting area") {
+      isolateSceneObjects.mockImplementation(async (_frame: unknown, inputs: SceneObjectInput[]) => createSceneCropFallbacks(inputs));
+      identifyCapturedFrame.mockResolvedValueOnce({ ...makeScanResult("Alternator"), sceneObjects: [
+        { name: "Pulley", primary: true, category: "engine", regionLabel: "right", confidence: "high", rectangle: { x: .8, y: .7, width: .15, height: .1 } },
+        { name: "Hose", primary: false, category: "engine", regionLabel: "left", confidence: "medium" },
+      ] });
+    }
+    render(<MemoryRouter><Scanner /></MemoryRouter>);
+    await userEvent.click(await screen.findByRole("button", { name: "Resume 1-photo draft" }));
+    await userEvent.click(screen.getByRole("button", { name: "Choose a part" }));
+    await userEvent.click(screen.getByRole("button", { name: "Analyze selected part" }));
+    if (outcome === "cancel") {
+      await waitFor(() => expect(identifyCapturedFrame).toHaveBeenCalledTimes(1));
+      await userEvent.click(screen.getByRole("button", { name: "Cancel scan" }));
+      const latest = readLatestScanState();
+      expect(latest?.selectedPart).toEqual({ photoId: original.id, rectangle, cropPhotoId: latest?.photos?.[1]?.id });
+      expect(latest?.photos).toHaveLength(2);
+      expect(getLookups()).toHaveLength(0);
+    } else {
+      await waitFor(() => expect(getLookups()).toHaveLength(1));
+      const saved = getLookups()[0];
+      expect(saved.selectedPart).toMatchObject({ photoId: original.id, rectangle });
+      if (outcome === "blur") {
+        expect(saved.selectedPart).not.toHaveProperty("cropPhotoId");
+        expect(saved.photos).toEqual([original]);
+        expect(identifyCapturedFrame).not.toHaveBeenCalled();
+      } else {
+        expect(saved.isolatedObjects?.find(o => o.primary)).toMatchObject({ name: "Alternator", focusMode: "crop", focusBox: rectangle });
+        expect(saved.isolatedObjects?.some(o => o.name === "Hose")).toBe(true);
+        expect(JSON.stringify(saved).split("data:image/jpeg;base64,target-crop")).toHaveLength(2);
+      }
+    }
+    expect(draftStore.get("test-user:upload")).toEqual([original]);
+  });
+
+  it("keeps the rectangle on an upload when a detail image cannot be produced", async () => {
+    const source: ScanPhoto = { id: "photo-2", label: "marking", capturedAt: "2026-11-05T00:00:00Z", imageBase64: "data:image/jpeg;base64,photo" };
+    draftStore.set("test-user:upload", [source]);
+    createFocusedScanCrop.mockResolvedValue(null);
+    render(<MemoryRouter><Scanner /></MemoryRouter>);
+    await userEvent.click(await screen.findByRole("button", { name: "Resume 1-photo draft" }));
+    await userEvent.click(screen.getByRole("button", { name: "Choose a part" }));
+    await userEvent.click(screen.getByRole("button", { name: "Analyze selected part" }));
+    await screen.findByRole("heading", { level: 3, name: "Alternator" });
+    const saved = getLookups()[0];
+    expect(saved.selectedPart?.photoId).toBe(source.id);
+    expect(saved.selectedPart).not.toHaveProperty("cropPhotoId");
+    expect(saved.photos).toEqual([source]);
+    expect(identifyCapturedFrame).toHaveBeenCalledTimes(1);
   });
 
   it("does not overwrite a kept upload group when taking a new camera photo", async () => {

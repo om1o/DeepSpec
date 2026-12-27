@@ -69,6 +69,18 @@ On December 27 the server at `634e8f8c` identified both targets on each new publ
 
 The revised prompt asks for the family and a visible clue first. A separate regression reproduced box coordinates being misread as part numbers. The follow-up now excludes coordinate syntax from that check. Two fresh camera-crop runs matched 12 of 12 family names and both chat replies gave a specific clue. An oil dipstick request still asked for extraction and reinsertion. The server now uses passive guide requests for known selected parts. The checker also fails the run on a missing next step, previously observed hands-on language or a follow-up without the expected name and clue. These text checks cannot guarantee safe instructions or accurate visual reasoning.
 
+### Choose a part before scanning
+
+On an ordinary upload, select **Choose a part**, draw a box on Photo 1 or use the sliders, then select **Analyze selected part**. Cancel returns to the same draft without a model call. **Analyze 1 photo** still works without a selection. The original and up to three other uploads stay in order. With space for another image, the browser adds an exact JPEG crop linked to Photo 1. At the four-photo limit or after a failed crop it sends only the originals and the rectangle. A crop adds no new angle.
+
+The session snapshot keeps the selection while the provider request is pending. A quality rejection saves the rectangle with the original and makes no provider request. The reusable upload draft contains the originals. Automatic segmentation cannot move a user-drawn primary area to a nearby object. Camera captures, component links and comparison drafts keep their existing workflows.
+
+On December 27 the first six-case exact-crop check reached the local eight-call cap after two HTTP 503 responses. Five answers matched and the last case had no answer. A full repeat and the six-case inspection set at `fd6d7f6a` returned all 12 expected families and both requested follow-ups. The tire response quoted a marking visible on the same tire outside the selected rectangle. A family match does not verify where lettering was read.
+
+On the upload UI, Playwright checked cancellation, keyboard focus, box alignment, one request, save and reopen with simulated responses in Chromium at 320, 390 and 430 pixels and WebKit at 390 pixels. An earlier attempt missed the file chooser. The passing checks waited for the camera-denied screen before tapping Upload photo.
+
+Two Chromium checks passed the browser's validated public photos and computed crops through the real local identify handler and Gemini 3.5 Flash-Lite. At 390 pixels it returned Grille in 4,333 ms and at 430 pixels Engine oil dipstick handle in 3,596 ms. Both requested vehicle context and reopened with the original and crop intact. Times are handler-reported model latency. Auth and account services were fixtures. These checks do not verify hosted endpoints, physical phones, fitment or held-out accuracy.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

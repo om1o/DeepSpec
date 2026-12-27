@@ -3,8 +3,9 @@ import type { PointerEvent } from "react";
 import type { VisualFocusBox } from "../../types";
 
 /** Edits geometry in the original photo's coordinate space, never a generated mask. */
-export function FocusAreaEditor({ box, onApply, onCancel, onChange }: {
+export function FocusAreaEditor({ box, onApply, onCancel, onChange, uploadImage }: {
   box: VisualFocusBox;
+  uploadImage?: string;
   onApply: (box: VisualFocusBox) => void;
   onCancel: () => void;
   /** Optional durable-draft observer; changing an area never saves a human record. */
@@ -33,7 +34,7 @@ export function FocusAreaEditor({ box, onApply, onCancel, onChange }: {
   };
   const selection = boundBox(draft);
 
-  return <>
+  const surface = (
     <div
       aria-label="Draw selected area on the original photo"
       className="pointer-events-auto absolute inset-0 z-50 touch-none cursor-crosshair"
@@ -55,9 +56,15 @@ export function FocusAreaEditor({ box, onApply, onCancel, onChange }: {
       <div aria-hidden data-testid="focus-area-draft" className="pointer-events-none absolute border-2 border-cyan-300 bg-cyan-300/10"
         style={{ left: `${selection.x * 100}%`, top: `${selection.y * 100}%`, width: `${selection.width * 100}%`, height: `${selection.height * 100}%` }} />
     </div>
-    <div className="pointer-events-auto absolute inset-x-2 bottom-2 z-[60] max-h-[55%] overflow-y-auto rounded-xl border border-white/25 bg-slate-950/95 p-3 text-white" aria-label="Selected area controls"
+  );
+  return <>
+    {uploadImage ? <div className="relative mx-auto w-fit max-w-full">
+      <img src={uploadImage} alt="Choose a part in photo 1" className="block max-h-[50dvh] w-auto max-w-full" draggable={false} />
+      {surface}
+    </div> : surface}
+    <div className={uploadImage ? "mt-3" : "pointer-events-auto absolute inset-x-2 bottom-2 z-[60] max-h-[55%] overflow-y-auto rounded-xl border border-white/25 bg-slate-950/95 p-3 text-white"} aria-label="Selected area controls"
       onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); onCancel(); } }}>
-      <p className="text-xs">Drag on the photo, or adjust the edges below. This changes the selected area, not the AI answer.</p>
+      {!uploadImage ? <p className="text-xs">Drag on the photo, or adjust the edges below. This changes the selected area, not the AI answer.</p> : null}
       <div className="mt-2 grid grid-cols-2 gap-x-3">
         {(["x", "y", "width", "height"] as const).map((field) => <label key={field} className="min-w-0 text-xs">
           {{ x: "Left", y: "Top", width: "Width", height: "Height" }[field]} {Math.round(selection[field] * 100)}%
@@ -66,8 +73,8 @@ export function FocusAreaEditor({ box, onApply, onCancel, onChange }: {
             step="1" value={Math.round(selection[field] * 100)} onChange={(event) => update(field, Number(event.target.value) / 100)} className="block min-h-11 w-full accent-cyan-300" />
         </label>)}
       </div>
-      <div className="flex gap-2">
-        <button type="button" onClick={() => onApply({ ...selection, confidence: 0 })} className="min-h-11 rounded-lg bg-white px-3 text-sm font-bold text-slate-950">Apply area</button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => onApply({ ...selection, confidence: 0 })} className="min-h-11 rounded-lg bg-white px-3 text-sm font-bold text-slate-950">{uploadImage ? "Analyze selected part" : "Apply area"}</button>
         <button type="button" onClick={onCancel} className="min-h-11 rounded-lg border border-white/30 px-3 text-sm font-bold">Cancel</button>
       </div>
     </div>
