@@ -587,7 +587,8 @@ function clean(value: unknown, maxLength: number) {
 }
 
 function cleanVin(value: unknown) {
-  return clean(value, 17).toUpperCase();
+  // Truncation could silently restore the exact prefix of a confirmed VIN.
+  return normalizeVehicleContext({ vin: value })?.vin ?? "";
 }
 
 function normalizeSearchText(value: string) {

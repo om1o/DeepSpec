@@ -24,6 +24,18 @@ function open(query = "", other?: Job) {
 }
 function storageNotice(key: string) { window.dispatchEvent(new StorageEvent("storage", { key, storageArea: localStorage })); }
 
+it("keeps an overlong VIN visible for correction instead of saving its prefix", () => {
+  open();
+  const input = screen.getByLabelText("VIN");
+  const vin = job.vin + "X";
+  expect((input as HTMLInputElement).maxLength).toBeGreaterThan(17);
+  fireEvent.change(input, { target: { value: vin } });
+  expect(input).toHaveAccessibleDescription(/17.*I, O.*Q/);
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  fireEvent.click(screen.getByRole("button", { name: "Save job" }));
+  expect(getShopJob(job.id)?.vin).toBe(vin);
+});
+
 it("shows honest review activity and distinguishes the quick text summary from the full report", () => {
   createLookup({ frame, jobId: job.id, reviewStatus: "confirmed" }, "overview"); open();
   expect(screen.getByRole("heading", { name: "Review activity" })).toBeInTheDocument();

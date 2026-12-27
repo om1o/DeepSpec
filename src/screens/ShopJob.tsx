@@ -4,6 +4,7 @@ import { JobInspectionHandoff, JobInspectionThumbnail } from "../components/shop
 import Button from "../components/ui/Button";
 import { getAccountScope, isAccountScopeCurrent, type AccountScope } from "../lib/accountScope";
 import { fitmentStatusLabel, getFitmentStatus } from "../lib/shopFitmentContext";
+import { vinFormatHint } from "../lib/vehicleContext";
 import { assertJobInspectionContextCurrent, readJobInspectionContext } from "../services/jobInspectionHandoff";
 import { downloadTextFile } from "../services/report";
 import { subscribeToLookupChanges } from "../services/storage";
@@ -28,6 +29,7 @@ function ShopJobView({ jobId, scope }: { jobId?: string; scope: AccountScope }) 
   const job = context?.job;
   const [baseFields, setBaseFields] = useState(() => editableFields(job));
   const [draftVin, setDraftVin] = useState(job?.vin ?? "");
+  const vinHint = vinFormatHint(draftVin);
   const [draftStatus, setDraftStatus] = useState<ShopJobStatus>(job?.status ?? "open");
   const [draftNotes, setDraftNotes] = useState(job?.notes ?? "");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -145,7 +147,7 @@ function ShopJobView({ jobId, scope }: { jobId?: string; scope: AccountScope }) 
               <h2 className="text-lg font-black tracking-tight">Vehicle and complaint</h2>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <Detail label="Vehicle" value={`${job.year} ${job.make} ${job.model}`} />
-                <Detail label="VIN" value={job.vin || "Missing"} warn={!job.vin} />
+                <Detail label="VIN" value={job.vin || "Missing"} warn={!job.vin || Boolean(vinFormatHint(job.vin))} />
                 <Detail label="Mileage" value={job.mileage ? `${job.mileage} ${job.mileageUnit ?? "unit unknown"}` : "Not provided"} />
                 <Detail label="Engine" value={job.engine || "Not provided"} />
                 <Detail label="Build / option details" value={job.buildDetails || "Not provided"} />
@@ -198,12 +200,15 @@ function ShopJobView({ jobId, scope }: { jobId?: string; scope: AccountScope }) 
               <label className="mt-4 block">
                 <span className="text-sm font-bold text-slate-700">VIN</span>
                 <input
-                  className="mt-1 w-full rounded-[8px] border border-slate-200 px-3 py-2 text-base font-semibold uppercase outline-none focus:border-[var(--ds-accent)]"
+                  className="mt-1 min-h-11 w-full rounded-[8px] border border-slate-200 px-3 py-2 text-base font-semibold uppercase outline-none focus:border-[var(--ds-accent)]"
                   onChange={(event) => setDraftVin(event.target.value)}
-                  maxLength={17}
+                  maxLength={120}
+                  aria-invalid={vinHint ? true : undefined}
+                  aria-describedby={vinHint ? "job-vin-hint" : undefined}
                   value={draftVin}
                 />
               </label>
+              {vinHint && <p id="job-vin-hint" className="mt-1 text-sm text-slate-700">{vinHint}</p>}
               <label className="mt-4 block">
                 <span className="text-sm font-bold text-slate-700">Status</span>
                 <select
@@ -254,7 +259,7 @@ function Detail({ label, value, warn = false }: { label: string; value: string; 
   return (
     <div className={`rounded-[8px] px-3 py-3 ${warn ? "bg-[var(--ds-warn-soft)]" : "bg-slate-50"}`}>
       <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-slate-400">{label}</p>
-      <p className={`mt-1 text-sm font-bold ${warn ? "text-[var(--ds-warn-ink)]" : "text-slate-800"}`}>{value}</p>
+      <p className={`mt-1 text-sm font-bold [overflow-wrap:anywhere] ${warn ? "text-[var(--ds-warn-ink)]" : "text-slate-800"}`}>{value}</p>
     </div>
   );
 }

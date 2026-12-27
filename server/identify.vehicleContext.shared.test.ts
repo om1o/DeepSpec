@@ -55,6 +55,19 @@ describe("vehicle context reaches identification providers", () => {
     }
   });
 
+  it("omits a malformed VIN even if a saved confirmation matches its value", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => gemini());
+    const vin = "1HGCM82633A004352X";
+    const vehicleContext = { year: "2018", vin, confirmedFields: { vin: { value: vin, confirmedAt: capturedAt } } };
+    const response = await createIdentifyResponse({ photos, vehicleContext }, { GEMINI_API_KEY: "test-key" });
+    expect(response.status).toBe(200);
+    const prompt = flattenText(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)));
+    expect(prompt).not.toContain(vin.slice(0, 17));
+    expect(prompt).toContain("VIN: Unknown — not confirmed");
+    expect(prompt).toContain("Year: 2018 — supplied, unconfirmed");
+    if (response.status === 200) expect(response.body.result.fitmentConfidence).toBe("needs_vehicle_context");
+  });
+
   it("keeps legacy supplied facts unconfirmed and asks for missing details", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => gemini());
     await createIdentifyResponse({ imageBase64: photos[0].imageBase64, vehicleContext: { year: "2018", make: "Honda", mileage: "123456" } }, { GEMINI_API_KEY: "test-key" });

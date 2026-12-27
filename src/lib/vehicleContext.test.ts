@@ -1,9 +1,33 @@
 import { confirmVehicleContextField, formatVehicleContext, isVehicleFieldConfirmed, normalizeVehicleContext, providerVehicleContext, updateVehicleContextField, vehicleContextDetails, vehicleContextsMatch } from "./vehicleContext";
+import { getFitmentStatus } from "./shopFitmentContext";
 import type { ShopVehicleContext } from "../types";
 
 const now = "2026-11-05T12:00:00.000Z";
 
 describe("vehicle context confirmation", () => {
+  it.each(["123", "1HGCM82633A00435I", "1HGCM82633A00435O", "1HGCM82633A00435Q", "1HGCM82633A004352X", "1HGCM82633A0043ß"])(
+    "keeps invalid VIN %s as an editable local value without accepting old or new confirmation", vin => {
+      const context = { year: "2018", vin, confirmedFields: { vin: { value: vin.toUpperCase(), confirmedAt: now } } };
+      expect(normalizeVehicleContext(context)?.vin).toBe(vin);
+      expect(Object.fromEntries(vehicleContextDetails(context)).VIN).toBe(vin + " — supplied, unconfirmed");
+      expect(isVehicleFieldConfirmed(context, "vin")).toBe(false);
+      expect(confirmVehicleContextField(context, "vin", true, now).confirmedFields?.vin).toBeUndefined();
+      expect(providerVehicleContext(context)).toEqual({ year: "2018" });
+      expect(getFitmentStatus(undefined, context)).toBe("needs_vehicle_context");
+    },
+  );
+
+  it("requires a fresh VIN confirmation even when the user corrects one extra character", () => {
+    const value = "1HGCM82633A004352";
+    const initial = confirmVehicleContextField({ vin: value }, "vin", true, now);
+    const changed = updateVehicleContextField(initial, "vin", value + "X");
+    const corrected = updateVehicleContextField(changed, "vin", value);
+    expect(getFitmentStatus(undefined, corrected)).toBe("needs_vehicle_context");
+    const confirmed = confirmVehicleContextField(corrected, "vin", true, now);
+    expect(getFitmentStatus(undefined, confirmed)).toBe("needs_catalog_verification");
+    expect(providerVehicleContext(confirmed)?.confirmedFields?.vin?.value).toBe(value);
+  });
+
   it("preserves legacy and shop facts without promoting VIN, review or training flags", () => {
     expect(normalizeVehicleContext({ year: " 2014 ", make: "Toyota", vin: "VIN123", mileage: "120000 miles", notes: "Owner notes", customerName: "Private customer", plate: "Private plate", technicianName: "Private technician", reviewStatus: "confirmed", trainingStatus: "user_confirmed" })).toEqual({ vin: "VIN123", year: "2014", make: "Toyota", mileage: "120000 miles", notes: "Owner notes", customerName: "Private customer", plate: "Private plate", technicianName: "Private technician" });
   });

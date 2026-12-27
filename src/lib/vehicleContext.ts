@@ -1,6 +1,6 @@
 import type { ShopVehicleContext, VehicleContext, VehicleContextField } from "../types/index.js";
 import type { VehicleIdentityReference, VehicleReferenceField } from "../types/vehicleReference.js";
-import { normalizeVehicleIdentityReference, normalizeVehicleReferenceOrigins, referenceAllowsSuggestions, VEHICLE_REFERENCE_FIELD_FACTS } from "./vehicleReference.js";
+import { normalizeVehicleIdentityReference, normalizeVehicleReferenceOrigins, normalizeVehicleReferenceQuery, referenceAllowsSuggestions, VEHICLE_REFERENCE_FIELD_FACTS } from "./vehicleReference.js";
 
 export const VEHICLE_CONTEXT_FIELDS = ["year", "make", "model", "engine", "buildDetails", "mileage", "modifications", "vin"] as const satisfies readonly VehicleContextField[];
 const TEXT_FIELDS = ["vin", "year", "make", "model", "engine", "buildDetails", "mileage", "notes", "bayOrRo", "customerName", "jobTitle", "plate", "symptom", "technicianName"] as const;
@@ -22,7 +22,14 @@ function validTimestamp(value: unknown): value is string {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value) && Number.isFinite(Date.parse(value));
 }
 
+export function vinFormatHint(vin?: string) {
+  if (vin?.trim() && !normalizeVehicleReferenceQuery({ vin })) {
+    return "To confirm a VIN, check all 17 letters and digits. The letters I, O and Q are excluded.";
+  }
+}
+
 function canonicalFieldValue(context: VehicleContext, field: VehicleContextField): string | undefined {
+  if (field === "vin") return normalizeVehicleReferenceQuery({ vin: context.vin })?.vin;
   if (field === "mileage") {
     if (!context.mileage || UNKNOWN_TEXT.test(context.mileage) || (context.mileageUnit !== "mi" && context.mileageUnit !== "km")) return undefined;
     return JSON.stringify([context.mileage, context.mileageUnit]);
@@ -43,7 +50,7 @@ export function normalizeVehicleContext(value: unknown): ShopVehicleContext | un
   const context: ShopVehicleContext = {};
   for (const field of TEXT_FIELDS) {
     const clean = text(value[field], field === "notes" || field === "symptom" ? 500 : 120);
-    if (clean) context[field] = field === "vin" ? clean.toUpperCase() : clean;
+    if (clean) context[field] = field === "vin" ? normalizeVehicleReferenceQuery({ vin: clean })?.vin ?? clean : clean;
   }
   if (value.mileageUnit === "mi" || value.mileageUnit === "km" || value.mileageUnit === "unknown") context.mileageUnit = value.mileageUnit;
   if (isRecord(value.modifications)) {
@@ -132,7 +139,9 @@ export function providerVehicleContext(value: unknown): VehicleContext | undefin
   const context = normalizeVehicleContext(value);
   if (!context) return undefined;
   const safe: VehicleContext = {};
-  for (const field of ["vin", "year", "make", "model", "engine", "buildDetails", "mileage"] as const) if (context[field]) safe[field] = context[field];
+  const vin = canonicalFieldValue(context, "vin");
+  if (vin) safe.vin = vin;
+  for (const field of ["year", "make", "model", "engine", "buildDetails", "mileage"] as const) if (context[field]) safe[field] = context[field];
   if (context.mileageUnit) safe.mileageUnit = context.mileageUnit;
   if (context.modifications) safe.modifications = context.modifications;
   if (context.confirmedFields) safe.confirmedFields = context.confirmedFields;
@@ -151,7 +160,12 @@ function displayField(context: VehicleContext, field: VehicleContextField): stri
 }
 
 function coreDetails(context: VehicleContext): [string, string][] {
-  return VEHICLE_CONTEXT_FIELDS.map((field): [string, string] => [LABELS[field], `${displayField(context, field)}${context.confirmedFields?.[field] ? " — user-confirmed (self-reported)" : canonicalFieldValue(context, field) || (field === "mileage" && context.mileage) || (field === "modifications" && context.modifications?.status === "modified") ? " — supplied, unconfirmed" : " — not confirmed"}`]);
+  return VEHICLE_CONTEXT_FIELDS.map((field): [string, string] => {
+    const supplied = canonicalFieldValue(context, field) || (field === "vin" && context.vin)
+      || (field === "mileage" && context.mileage) || (field === "modifications" && context.modifications?.status === "modified");
+    const status = context.confirmedFields?.[field] ? "user-confirmed (self-reported)" : supplied ? "supplied, unconfirmed" : "not confirmed";
+    return [LABELS[field], `${displayField(context, field)} — ${status}`];
+  });
 }
 
 export function vehicleContextDetails(value: VehicleContext | undefined): [string, string][] {

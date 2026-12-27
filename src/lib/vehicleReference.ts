@@ -3,7 +3,7 @@ import {
   type VehicleIdentityReference, type VehicleReferenceFacts, type VehicleReferenceQuery, type VehicleReferenceOrigins, type VehicleReferenceField,
 } from "../types/vehicleReference.js";
 
-const VIN = /^[A-HJ-NPR-Z0-9]{17}$/;
+const VIN = /^[A-HJ-NPR-Z0-9]{17}$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const FACT_KEYS = ["year", "make", "model", "engineModel", "engineManufacturer", "cylinders", "displacementL", "fuelType"] as const;
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -15,10 +15,10 @@ const hasControl = (value: string, multiline = false) => Array.from(value).some(
 
 export function normalizeVehicleReferenceQuery(value: unknown): VehicleReferenceQuery | null {
   if (!record(value) || !onlyKeys(value, ["vin", "modelYear"]) || typeof value.vin !== "string") return null;
-  const vin = value.vin.trim().toUpperCase();
+  const vin = value.vin.trim();
   if (!VIN.test(vin)) return null;
   if (value.modelYear !== undefined && (typeof value.modelYear !== "number" || !Number.isInteger(value.modelYear) || value.modelYear < 1981 || value.modelYear > 2099)) return null;
-  return { vin, ...(value.modelYear !== undefined ? { modelYear: value.modelYear as number } : {}) };
+  return { vin: vin.toUpperCase(), ...(value.modelYear !== undefined ? { modelYear: value.modelYear as number } : {}) };
 }
 
 function timestamp(value: unknown): value is string {
@@ -76,7 +76,7 @@ export function normalizeVehicleReferenceOrigins(value: unknown, context: { vin?
     if (id === undefined) continue;
     if (typeof id !== "string" || !references.has(id)) return undefined;
     const reference = references.get(id)!;
-    if (reference.query.vin === context.vin?.trim().toUpperCase() && referenceAllowsSuggestions(reference)
+    if (reference.query.vin === normalizeVehicleReferenceQuery({ vin: context.vin })?.vin && referenceAllowsSuggestions(reference)
       && context[field]?.trim() && reference.facts[VEHICLE_REFERENCE_FIELD_FACTS[field]]?.trim() === context[field]?.trim()) fields[field] = id;
   }
   const used = new Set(Object.values(fields));

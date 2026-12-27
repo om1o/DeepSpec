@@ -1,6 +1,6 @@
 import { useId } from "react";
 import type { ShopVehicleContext, VehicleContextField } from "../../types";
-import { confirmVehicleContextField, isVehicleFieldConfirmed, updateVehicleContextField } from "../../lib/vehicleContext";
+import { confirmVehicleContextField, isVehicleFieldConfirmed, updateVehicleContextField, vinFormatHint } from "../../lib/vehicleContext";
 import { VehicleReferenceReview } from "./VehicleReferenceReview";
 
 type Props = {
@@ -12,7 +12,7 @@ type Props = {
 
 const TEXT_FIELDS = [
   ["year", "Year", 20], ["make", "Make", 120], ["model", "Model", 120],
-  ["engine", "Engine", 120], ["buildDetails", "Build / option details", 120], ["vin", "VIN", 17],
+  ["engine", "Engine", 120], ["buildDetails", "Build / option details", 120], ["vin", "VIN", 120],
 ] as const;
 const FIELD = "mt-1 block min-h-11 w-full rounded-lg border border-[var(--ds-border)] bg-[var(--ds-surface)] px-3 py-2 text-base text-[var(--ds-fg-1)]";
 
@@ -20,6 +20,7 @@ const FIELD = "mt-1 block min-h-11 w-full rounded-lg border border-[var(--ds-bor
 export function VehicleContextEditor({ value, onChange, disabled = false, hideSymptom = false }: Props) {
   const id = useId();
   const modifications = value?.modifications;
+  const vinHint = vinFormatHint(value?.vin);
   function confirmation(field: VehicleContextField, label: string, supplied: boolean) {
     const confirmed = isVehicleFieldConfirmed(value, field);
     const canConfirm = isVehicleFieldConfirmed(confirmVehicleContextField(value, field, true), field);
@@ -39,7 +40,10 @@ export function VehicleContextEditor({ value, onChange, disabled = false, hideSy
       {TEXT_FIELDS.map(([field, label, maxLength]) => <div key={field}>
         <label htmlFor={`${id}-${field}`} className="text-sm font-semibold">{label}</label>
         <input id={`${id}-${field}`} className={FIELD} maxLength={maxLength} autoCapitalize={field === "vin" ? "characters" : "off"}
+          aria-invalid={field === "vin" && vinHint ? true : undefined}
+          aria-describedby={field === "vin" && vinHint ? `${id}-vin-hint` : undefined}
           value={value?.[field] ?? ""} onChange={(event) => onChange(updateVehicleContextField(value, field, event.target.value))} />
+        {field === "vin" && vinHint && <p id={`${id}-vin-hint`} className="mt-1 text-sm text-[var(--ds-fg-2)]">{vinHint}</p>}
         {confirmation(field, label, Boolean(value?.[field]?.trim()))}
       </div>)}
       <div>

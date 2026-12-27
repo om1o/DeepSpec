@@ -214,6 +214,22 @@ describe("shop service", () => {
     expect(report).not.toContain("Fitment: supported");
   });
 
+  it("never confirms a truncated prefix after an edit or when opening a saved job", () => {
+    const vin = "1HGCM82633A004352";
+    const context = confirmVehicleContextField({ vin }, "vin", true);
+    const job = createShopJob({ ...baseJob, vin, confirmedFields: context.confirmedFields }).value!;
+    expect(isVehicleFieldConfirmed(job, "vin")).toBe(true);
+    const changed = updateShopJob(job.id, { vin: vin + "X" }).value!;
+    expect(changed.vin).toBe(vin + "X");
+    expect(getShopJob(job.id)?.confirmedFields?.vin).toBeUndefined();
+    expect(updateShopJob(job.id, { vin }).value?.confirmedFields?.vin).toBeUndefined();
+    const key = accountStorageKey(SHOP_JOBS_STORAGE_KEY);
+    localStorage.setItem(key, JSON.stringify([{ ...job, vin: vin + "X" }]));
+    const restored = getVehicleContextForJob(getShopJob(job.id)!);
+    expect(restored.vin).toBe(vin + "X");
+    expect(restored.confirmedFields?.vin).toBeUndefined();
+  });
+
   it("round trips units, modifications and value-bound confirmations in local shop records", () => {
     let context = confirmVehicleContextField({ ...baseJob, mileage: "120000", mileageUnit: "km", modifications: { status: "modified", details: "Replacement engine" }, buildDetails: "LE, AWD, built 06/2014", vin: "1hgcm82633a004352" }, "mileage", true);
     context = confirmVehicleContextField(context, "modifications", true);

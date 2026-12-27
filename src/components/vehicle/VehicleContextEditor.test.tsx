@@ -25,6 +25,25 @@ describe("VehicleContextEditor", () => {
     fireEvent.change(screen.getByLabelText("Build / option details"), { target: { value: "EX, 2WD" } });
     expect(isVehicleFieldConfirmed(latest(), "buildDetails")).toBe(false);
   });
+  it("shows a pasted extra character for correction without allowing prefix confirmation", async () => {
+    const { latest } = setup({ vin: "123" });
+    const input = screen.getByLabelText("VIN");
+    const confirm = screen.getByRole("button", { name: "Confirm vin" });
+    expect(confirm).toBeDisabled();
+    expect(input).toHaveAccessibleDescription(/17.*I, O.*Q/);
+    expect((input as HTMLInputElement).maxLength).toBeGreaterThan(17);
+    fireEvent.change(input, { target: { value: "1HGCM82633A004352X" } });
+    expect(input).toHaveValue("1HGCM82633A004352X");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(confirm).toBeDisabled();
+    fireEvent.change(input, { target: { value: "1hgcm82633a004352" } });
+    expect(input).not.toHaveAttribute("aria-invalid", "true");
+    expect(confirm).toBeEnabled();
+    expect(isVehicleFieldConfirmed(latest(), "vin")).toBe(false);
+    await userEvent.click(confirm);
+    expect(isVehicleFieldConfirmed(latest(), "vin")).toBe(true);
+  });
+
   it("keeps supplied VIN unconfirmed until the user explicitly confirms it", async () => {
     const { changed, latest } = setup({ vin: "1HGCM82633A004352" });
     expect(changed).not.toHaveBeenCalled();

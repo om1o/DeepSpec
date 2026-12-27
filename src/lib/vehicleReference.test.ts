@@ -20,6 +20,7 @@ describe("vehicle reference boundary", () => {
   });
   it.each([
     { vin: "1HGCM82633A00000" }, { vin: "1HGCM82633A00000Q" }, { vin: "1HGCM82633A00000*" },
+    { vin: "1HGCM82633A0043ß" }, // Case conversion must not turn 16 characters into 17.
     { vin: sample().query.vin, modelYear: "2003" }, { vin: sample().query.vin, modelYear: 1980 },
     { vin: sample().query.vin, modelYear: 2100 }, { vin: sample().query.vin, modelYear: 2003.5 },
     { vin: sample().query.vin, photos: ["private"] }, { vin: sample().query.vin, modelYear: null },

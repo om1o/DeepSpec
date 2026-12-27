@@ -170,6 +170,12 @@ The selected-part pipeline now compares the title with the primary choice after 
 
 In development, one stamped plug follow-up suggested inspecting threads before reinstallation. Another recommended checking headlamp operation at night. For names outside the guide, the server now keeps only simple photo requests and otherwise asks for a view with the surroundings. Regression tests cover both replies and instructions hidden in secondary actions.
 
+### Vehicle identity and pasted VINs
+
+The app requires a [17-character VIN](https://www.nhtsa.gov/vin-decoder) with [no I, O or Q](https://static.nhtsa.gov/nhtsa/downloads/GES/GES15/2015%20FARS%20GES%20Coding%20and%20Validation%20Manual.pdf#page=399) before enabling confirmation. This is a format check. It does not validate a check digit, decode a vehicle or establish fitment.
+
+Partial and overlong entries remain visible for correction within the editor's 120-character field limit. They stay out of provider requests. Saved confirmation metadata cannot make an invalid value usable. Editing a confirmed value clears its confirmation. A previously truncated 17-character value cannot be distinguished from a correctly entered one, so recheck older saved VINs against the vehicle.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.
