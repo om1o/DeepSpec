@@ -4,6 +4,19 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 export const MAX_SCENE_COMPONENTS = 16;
 
+/** One definition for the answer, scene labels and saved retries. */
+export function isUnresolvedPartName(value: string) {
+  const name = value.replace(/\s+/g, " ").trim();
+  return !name || /\b(not a vehicle part|unknown component|unidentified|unknown object)\b/i.test(name)
+    || /^(unknown(?: part| item)?|not identified)[.!?]?$/i.test(name);
+}
+
+/** Both centers must lie inside the other box. Touching edges are not enough. */
+export function shareTargetCenter(a: SelectedPartReference["rectangle"], b: SelectedPartReference["rectangle"]) {
+  return Math.abs((a.x + a.width / 2) - (b.x + b.width / 2)) < Math.min(a.width, b.width) / 2
+    && Math.abs((a.y + a.height / 2) - (b.y + b.height / 2)) < Math.min(a.height, b.height) / 2;
+}
+
 export function normalizePartRectangle(value: unknown): SelectedPartReference["rectangle"] | undefined {
   if (!isRecord(value)) return undefined;
   const { x, y, width, height } = value;

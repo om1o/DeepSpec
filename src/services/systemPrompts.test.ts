@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { hasFirstPhotoIdentityScopePipeline } from "../lib/photoRelationship";
 import { CONDITION_ASSESSMENT_PROMPT, FOLLOWUP_PROMPT, IDENTIFY_PIPELINE_VERSION, IDENTIFY_PROMPT, IDENTIFY_PROMPT_VERSION, PHOTO_REVIEW_PROMPT } from "./systemPrompts";
 
 describe("identify prompt truthfulness", () => {
@@ -45,7 +46,9 @@ describe("identify prompt truthfulness", () => {
     expect(PHOTO_REVIEW_PROMPT).toContain("For independent examples, return disagreements: []");
     expect(PHOTO_REVIEW_PROMPT).toContain("different parts or conditions are not contradictory views");
     expect(IDENTIFY_PROMPT_VERSION).toBe("identify-2026-12-27-selected-evidence-v5");
-    expect(IDENTIFY_PIPELINE_VERSION).toBe("identify-pipeline-2026-12-27-selected-evidence-v7");
+    expect(IDENTIFY_PIPELINE_VERSION).toBe("identify-pipeline-2026-12-28-selected-evidence-v8");
+    expect(hasFirstPhotoIdentityScopePipeline(IDENTIFY_PIPELINE_VERSION)).toBe(true);
+    expect(hasFirstPhotoIdentityScopePipeline("identify-pipeline-2026-12-27-selected-evidence-v7")).toBe(true);
   });
 
   it("requests secondary-photo condition findings without manufacturing complete coverage", () => {

@@ -76,6 +76,40 @@ it("does not share an unfinished request across account changes", async () => {
   expect((await second)?.result.partName).toBe("Alternator");
 });
 
+it("keeps a conflicting pedal identification out of the saved title, training label and follow-up", async () => {
+  vi.stubEnv("VITE_SUPABASE_URL", "");
+  vi.stubEnv("VITE_ENABLE_CLOUD_SYNC", "false");
+  localStorage.clear();
+  setActiveAccount("pedal-check");
+  const frame = { imageBase64: "data:image/jpeg;base64,YWJj", capturedAt: "2026-11-16T00:00:00.000Z" };
+  const photos = [{ ...frame, id: "original", label: "overview" as const }];
+  const selectedPart = { photoId: "original", rectangle: { x: .2, y: .2, width: .3, height: .3 } };
+  const output = { ...fixtureResult, partName: "Accelerator pedal", scanCategory: "unknown",
+    evidence: ["Right of the brake pedal."], whatItDoes: "Accelerator pedal.",
+    sceneObjects: [{ name: "Brake pedal", category: "brakes", rectangle: selectedPart.rectangle, primary: false }],
+  };
+  const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({
+    candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(output) }] } }],
+  }));
+  const response = await createIdentifyResponse({ photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+  if (response.status !== 200) throw new Error(response.body.error.code);
+  const saved = createLookup({ frame, photos, selectedPart, result: response.body.result });
+  expect(saved.ok).toBe(true);
+  const reopened = getLookup(saved.value.id)!;
+  expect(reopened.result?.partName).toBe("Unidentified car part");
+  expect(JSON.stringify(reopened)).not.toMatch(/accelerator|brake pedal/i);
+  spy.mockImplementationOnce(async (_url, options) => {
+    const body = JSON.parse(String(options?.body));
+    expect(body.savedSafetyCritical).toBe(true);
+    expect(body.userMessage).not.toMatch(/accelerator|brake pedal/i);
+    const reply = await createChatResponse(body, { DEEPSPEC_ENABLE_CHAT: "true" });
+    return Response.json(reply.body, { status: reply.status });
+  });
+  const reply = await sendFollowUpDetails(reopened, "What does it do?");
+  expect(reply.message).toMatch(/qualified mechanic/);
+  expect(spy).toHaveBeenCalledTimes(2);
+});
+
 it("locally carries the fixture selection through a saved/reopened scan and both actual provider request builders", async () => {
   // This is request verification with a permitted generated fixture, not model-quality evidence.
   vi.stubEnv("VITE_SUPABASE_URL", "");

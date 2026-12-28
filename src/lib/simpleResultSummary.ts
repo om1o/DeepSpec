@@ -1,5 +1,6 @@
 import type { IdentificationResult } from "../types";
 import { describesVisibleDamage } from "./damageWords";
+import { isUnresolvedPartName } from "./selectedPart";
 
 export type SimpleResultSummary = {
   body: string;
@@ -8,12 +9,9 @@ export type SimpleResultSummary = {
   title: string;
 };
 
-const GENERIC_NON_PART = /\b(not a vehicle part|unknown component|unidentified|unknown object)\b/i;
-const UNRESOLVED_PLACEHOLDER = /^(unknown(?: part| item)?|not identified)[.!?]?$/i;
-
 export function getSimpleResultSummary(result: IdentificationResult, selected = false): SimpleResultSummary {
   const name = result.partName.replace(/\s+/g, " ").trim();
-  const unresolved = !name || GENERIC_NON_PART.test(name) || UNRESOLVED_PLACEHOLDER.test(name);
+  const unresolved = isUnresolvedPartName(name);
   const title = unresolved ? "Identity unresolved" : name;
   const visibleIssue = result.visibleObservations.find((item) => describesVisibleDamage(item));
   const observation = selected ? result.visibleObservations.find(item => !describesVisibleDamage(item)) : result.visibleObservations[0];

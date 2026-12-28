@@ -689,6 +689,38 @@ describe("Result", () => {
     expect(getLookup(saved.id)?.isolatedObjects).toEqual(scan.isolatedObjects);
   });
 
+  it("hides stale crop names on an unsaved unresolved retry before save and after reopening", async () => {
+    const rectangle = { x: 0.1, y: 0.2, width: 0.3, height: 0.4 };
+    const box = { ...rectangle, confidence: 0.8 };
+    const failed: ScanAnalysisState = {
+      frame, selectedPart: { photoId: "original", rectangle },
+      photos: [{ ...frame, id: "original", label: "overview" }],
+      isolatedObjects: [
+        { name: "Accelerator pedal", category: "unknown", primary: true, focusBox: box, isolatedImageBase64: "" },
+        { name: "Brake pedal", category: "brakes", primary: false, focusBox: { ...box, x: .11 }, isolatedImageBase64: "" },
+        { name: "Clutch pedal", category: "unknown", primary: false, focusBox: { ...box, x: .6 }, isolatedImageBase64: "" },
+      ],
+      errorCode: "network", errorMessage: "Network error",
+    };
+    vi.spyOn(aiService, "identifyCapturedFrame").mockResolvedValue({
+      ...successfulScan.result!, partName: "Not identified", needsBetterPhoto: true, confidence: "low",
+    });
+    const mounted = renderResult(failed);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const assertNoStaleNames = async () => {
+      await screen.findByRole("heading", { level: 1, name: "Identity unresolved" });
+      expect(screen.queryAllByRole("button", { name: /accelerator|brake pedal/i })).toHaveLength(0);
+      expect(screen.getByRole("button", { name: "Select Clutch pedal" })).toBeInTheDocument();
+    };
+    await assertNoStaleNames();
+    await userEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
+    const saved = getLookups()[0];
+    expect(saved.isolatedObjects?.map(object => object.name)).toEqual(["Not identified", "Not identified", "Clutch pedal"]);
+    mounted.unmount();
+    renderResult(null, "/result/" + saved.id);
+    await assertNoStaleNames();
+  });
+
   it("does not project a late retry result onto a replacement original photo", async () => {
     const box = { x: 0.1, y: 0.2, width: 0.3, height: 0.4, confidence: 0 };
     const failed: ScanAnalysisState = { frame, focusBox: box, focusMode: "crop",

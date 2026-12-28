@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createIdentifyResponse } from "./identify.shared";
+import { sceneSelectionInputs } from "../src/lib/sceneSelectionInputs";
 
 const rectangle = { x: 0.1, y: 0.2, width: 0.3, height: 0.35 };
 const photos = ["original", "detail"].map((id, i) => ({
@@ -30,6 +31,126 @@ async function identify(output: unknown, request: unknown = { photos, selectedPa
 afterEach(() => vi.restoreAllMocks());
 
 describe("selected image evidence", () => {
+  const pedalBox = { x: 0.714, y: 0.755, width: 0.058, height: 0.076 };
+  const otherPedal = { x: 0.722, y: 0.768, width: 0.035, height: 0.045 };
+  const pedalSelection = { ...selectedPart, rectangle: pedalBox };
+  const pedal = { name: "Accelerator Pedal", rectangle: pedalBox, primary: true, regionLabel: "Selected", category: "unknown" };
+  const neighbor = { ...pedal, name: "Clutch pedal", rectangle: { ...pedalBox, x: 0.632 }, primary: false };
+  const pedalAnswer = {
+    ...scan, partName: pedal.name, scanCategory: "unknown",
+    primaryPart: { ...primary, partName: pedal.name, scanCategory: "unknown" },
+    whatItDoes: "The accelerator pedal controls engine power.",
+    evidence: ["A rectangular pad mounted to the right of the brake pedal."],
+    visibleObservations: ["Accelerator pedal in the footwell."],
+    evidenceRegions: [{ label: "Accelerator pedal", observation: "Right of the brake pedal.", regionLabel: "Footwell" }],
+    concerns: ["The accelerator pedal looks worn."],
+    conditionAssessment: { ...assessment, observations: [{ id: "o1", text: "Worn accelerator pedal.", photoIds: ["original"] }] },
+    photoReview: { version: 1, photos: [{ photoId: "original", status: "observations_returned", summary: "Accelerator pedal" }], disagreements: [] },
+  };
+
+  it.each(["Brake Pedal", "Foot brake pedal", "Brake pedal pad"])("withholds two functions at the same spot, including %s", async name => {
+    const result = await identify({
+      ...pedalAnswer,
+      sceneObjects: [pedal, { ...pedal, name, primary: false, rectangle: otherPedal }, neighbor],
+    }, { photos, selectedPart: pedalSelection });
+    expect(result).toMatchObject({
+      partName: "Unidentified car part", confidence: "low", needsBetterPhoto: true,
+      isSafetyCritical: true, safetyTriage: "needs_professional", scanCategory: "unknown",
+    });
+    expect(result.nextAction).toMatch(/qualified mechanic/);
+    expect(result.confidenceScore).toBeUndefined();
+    expect(JSON.stringify(result)).not.toMatch(/accelerator|brake pedal/i);
+    expect(result.sceneObjects?.map(part => part.name)).toEqual(["Clutch pedal"]);
+    expect(sceneSelectionInputs(result, undefined, pedalSelection).map(part => part.name))
+      .toEqual(["Identity unresolved", "Clutch pedal"]);
+  });
+
+  it.each([
+    { name: "Gas pedal", box: otherPedal },
+    { name: "Brake pedal", box: { ...otherPedal, x: 0.68 } },
+    { name: "Brake pedal", box: undefined },
+    { name: "Pedal pad", box: otherPedal },
+  ])("keeps a valid selection with a separate, unlocated, nested or synonymous $name", async ({ name, box }) => {
+    const result = await identify({
+      ...pedalAnswer, sceneObjects: [pedal, { ...pedal, name, primary: false, rectangle: box }],
+    }, { photos, selectedPart: pedalSelection });
+    expect(result.partName).toBe(pedal.name);
+    expect(result.confidenceScore).toBe(98);
+  });
+
+  it.each(["Unidentified car part", "Unknown component", "Not identified"])("keeps a nested scene caption from overriding %s", async partName => {
+    const result = await identify({
+      ...scan, partName, primaryPart: { ...primary, partName },
+      sceneObjects: [{ ...pedal, name: "Brake pedal", primary: false, rectangle: otherPedal }, neighbor],
+    }, { photos, selectedPart: pedalSelection });
+    expect(result.sceneObjects?.map(object => object.name)).toEqual(["Clutch pedal"]);
+    expect(sceneSelectionInputs(result, undefined, pedalSelection).map(object => object.name))
+      .toEqual(["Identity unresolved", "Clutch pedal"]);
+    expect(result.confidence).toBe("low");
+    expect(result.confidenceScore).toBeUndefined();
+    expect(result.needsBetterPhoto).toBe(true);
+    expect(result.evidence).toContain(cue);
+  });
+
+  it("does not retain either name as another fact after a selected identity conflict", async () => {
+    const result = await identify({
+      ...pedalAnswer, primaryPart: { ...primary, partName: "Brake pedal", scanCategory: "brakes" },
+      sourceLinks: [{ label: "Accelerator pedal", url: "https://example.com/accelerator" }],
+      sceneObjects: [pedal, { ...pedal, name: "Brake pedal", rectangle: undefined, primary: false }, neighbor],
+    }, { photos, selectedPart: pedalSelection });
+    expect(result.partName).toBe("Unidentified car part");
+    expect(JSON.stringify(result)).not.toMatch(/accelerator|brake pedal/i);
+    expect(result.isSafetyCritical).toBe(true);
+  });
+
+  it.each([
+    ["Brake Fluid Reservoir", "The translucent body has a stepped ribbed cap."],
+    ["Clutch fluid reservoir", "A round cap and a small container near the firewall."],
+    ["Brake fluid reservoir", "No connection to the brake master cylinder is visible."],
+    ["Brake fluid reservoir", "The tank normally sits on a brake master cylinder."],
+    ["Brake fluid reservoir", "The reservoir is mounted on the firewall beside the brake master cylinder."],
+    ["Steering gearbox", "A pitman arm is visible nearby."],
+    ["Steering gearbox", "The steering column is in the background."],
+    ["Clutch fluid reservoir", "The clutch master cylinder and its feed hose are obscured."],
+    ["Steering gearbox", "The pitman arm isn't visible. There is a square case and an input shaft."],
+    ["Steering box", "A cast housing with securing bolts and dual output arms linked to rods."],
+  ])("does not establish a safety-related function from generic appearance alone for %s", async (partName, clue) => {
+    const result = await identify({
+      ...scan, partName, primaryPart: { ...primary, partName, evidence: [clue] },
+      visibleObservations: [], evidence: [clue], whatItDoes: partName,
+    });
+    expect(result).toMatchObject({
+      partName: "Unidentified car part", scanCategory: "unknown", needsBetterPhoto: true,
+      confidence: "low", isSafetyCritical: true, safetyTriage: "needs_professional",
+    });
+    expect(result.visibleObservations[0]).toMatch(/connection|shaft|route/i);
+    expect(result.nextAction).toMatch(/qualified mechanic/);
+    expect(JSON.stringify(result).toLowerCase()).not.toContain(partName.toLowerCase());
+  });
+
+  it("requires evidence even when the primary repeats only a generic description", async () => {
+    const result = await identify({
+      ...scan, partName: "Brake fluid reservoir", primaryPart: { ...primary, partName: "Reservoir" },
+    });
+    expect(result.partName).toBe("Unidentified car part");
+    expect(result.isSafetyCritical).toBe(true);
+  });
+
+  it.each([
+    ["Brake fluid reservoir", "The reservoir is seated directly on the brake master cylinder beside the booster."],
+    ["Clutch fluid reservoir", "The feed hose leads to the clutch master cylinder."],
+    ["Steering box", "Input shaft from the steering column and a pitman arm on the output shaft."],
+    ["Steering gearbox", "The steering shaft connects directly to the housing."],
+    ["Clutch fluid reservoir", "A hose runs directly to the clutch master cylinder."],
+  ])("keeps the suggested %s when its connections are described", async (partName, clue) => {
+    const result = await identify({
+      ...scan, partName, primaryPart: { ...primary, partName, evidence: [clue] },
+      visibleObservations: [], evidence: [clue],
+    });
+    expect(result.partName).toBe(partName);
+    expect(result.isSafetyCritical).toBe(true);
+  });
+
   it("keeps badge lettering separate from confirmation of the vehicle engine", async () => {
     const badge = "The central badge features the Lincoln star logo above V8 lettering";
     const claim = badge + ", confirming the engine configuration and brand.";
@@ -241,12 +362,22 @@ describe("selected image evidence", () => {
 
   it("removes an unverified fluid grade from the title and all alternatives", async () => {
     const name = "Brake fluid reservoir (DOT 4)";
-    const main = { ...primary, partName: name, scanCategory: "brakes" };
+    const main = { ...primary, partName: name, scanCategory: "brakes",
+      evidence: ["The tank sits on the brake master cylinder."] };
     const result = await identify({ ...scan, partName: name, scanCategory: "brakes", primaryPart: main, candidateParts: [main] });
     expect(result.partName).toBe("Brake fluid reservoir");
     expect(result.primaryPart?.partName).toBe(result.partName);
     expect(result.isSafetyCritical).toBe(true);
     expect(JSON.stringify(result)).not.toContain("DOT 4");
+  });
+
+  it("does not use a guessed grade as evidence of a particular fluid circuit", async () => {
+    const name = "Brake fluid reservoir (DOT 4)";
+    const main = { ...primary, partName: name, scanCategory: "brakes" };
+    const result = await identify({ ...scan, partName: name, scanCategory: "brakes", primaryPart: main, candidateParts: [main] });
+    expect(result.partName).toBe("Unidentified car part");
+    expect(result.isSafetyCritical).toBe(true);
+    expect(JSON.stringify(result)).not.toMatch(/brake fluid|DOT 4/i);
   });
 
   it("keeps photo references distinct from identifiers printed on a component", async () => {

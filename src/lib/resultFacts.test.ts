@@ -42,6 +42,14 @@ describe("resultFacts", () => {
     expect(overview.primary).toBe(true);
   });
 
+  it("keeps a neighboring object but hides an older suggested name inside an unknown selection", () => {
+    const result = makeResult({ partName: "Not identified", sceneObjects: [overview,
+      { name: "Alternator", category: "engine", primary: false, regionLabel: "left", rectangle: { ...picked, x: .09 } },
+    ] });
+    expect(sceneSelectionInputs(result, undefined, { photoId: "original", rectangle: picked }).map(o => o.name))
+      .toEqual(["Identity unresolved", "Air box"]);
+  });
+
   it("keeps an unselected overview and distinct same-named objects intact", () => {
     const result = makeResult({ sceneObjects: [overview] });
     expect(sceneSelectionInputs(result, { ...picked, confidence: .6 })[0]).toMatchObject({ name: "Air box", box: adjacent });

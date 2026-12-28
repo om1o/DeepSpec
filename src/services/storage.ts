@@ -1,4 +1,4 @@
-import { MAX_SCENE_COMPONENTS, normalizePartRectangle } from "../lib/selectedPart";
+import { isUnresolvedPartName, MAX_SCENE_COMPONENTS, normalizePartRectangle, shareTargetCenter } from "../lib/selectedPart";
 import type { CandidateMatch, CandidatePart, CapturedFrame, ChatMessage, Confidence, CustomerVisibleReport, EvidenceRegion, FitmentConfidence, IdentificationResult, IdentifyModelRun, IdentifyProvider, Lookup, PartMeasurement, PossibleVehicleContext, Rating, ScanAnalysisSource, ScanAnalysisState, ScanCaptureMode, ScanCategory, SceneObject, ScanProvenance, ScanQualityFailureReason, ScanQualitySnapshot, ShopReviewStatus, ShopVehicleContext, SourceLink, TrainingStatus, VisualFocusBox, VisualFocusMode } from "../types";
 
 import type { PartInspectionDraft } from "../types";
@@ -132,6 +132,15 @@ export function saveExistingLookup(lookup: Lookup, retryState?: ScanAnalysisStat
   return write.ok ? { ok: true, value: saved } : { ok: false, value: saved, message: write.message };
 }
 
+// Retry replaces the model answer. Keep the user's geometry, corrections and original cutouts.
+export function retryObjects(scan: Pick<ScanAnalysisState, "selectedPart" | "isolatedObjects">, result?: IdentificationResult) {
+  const box = scan.selectedPart?.rectangle;
+  if (!box || !result || !isUnresolvedPartName(result.partName)) return scan.isolatedObjects;
+  return scan.isolatedObjects?.map(object => object.primary || shareTargetCenter(box, object.focusBox)
+    ? { ...object, name: result.partName, category: "unknown" }
+    : object);
+}
+
 export function withRetriedLookupResult(existing: Lookup, retryState?: ScanAnalysisState | null): Lookup {
   // Rendering an invalid retry must not replace retained evidence or its result.
   // The save boundary reports the invalid metadata without writing either record.
@@ -145,6 +154,7 @@ export function withRetriedLookupResult(existing: Lookup, retryState?: ScanAnaly
     ...existing,
     frame: retryState.frame ?? existing.frame,
     ...retryEvidence,
+    isolatedObjects: retryObjects(retryEvidence ?? existing, retryState.result),
     result: retryState.result,
     analysisAttemptId: retryState.analysisAttemptId,
     analyzedAt: retryState.analyzedAt ?? new Date().toISOString(),
@@ -377,6 +387,7 @@ export function updateLookupResult(
     ...existing,
     frame: frame ?? existing.frame,
     cloudSave: undefined,
+    isolatedObjects: retryObjects(existing, result),
     result: withValidatedConditionAssessment(result, evidencePhotoIds(existing.photos, frame ?? existing.frame)),
     analysisAttemptId: result.modelRun?.runId,
     errorMessage: undefined,

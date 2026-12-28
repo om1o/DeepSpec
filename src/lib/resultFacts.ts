@@ -112,7 +112,7 @@ const RELEVANCE_ALLOW = [
   "part", "component", "assembly", "assemblies", "bracket", "mount", "housing", "panel", "hose", "belt",
   "pipe", "valve", "filter", "pump", "cap", "bolt", "nut", "clip", "seal", "gasket", "bearing", "pulley",
   "gear", "fitting", "rotor", "manifold", "radiator", "compressor", "injector", "spark", "spring",
-  "shock", "strut",
+  "shock", "strut", "pedal",
 ];
 
 /** Whole-word match on any of `words`, each optionally followed by a plural "s"/"es". */

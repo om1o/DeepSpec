@@ -42,7 +42,7 @@ import { readLatestCapturedFrame, readLatestScanState, saveLatestScanState } fro
 import { buildScanReport, downloadTextFile, getScanReportFilename } from "../services/report";
 import { recordManualCorrection } from "../services/scanQualityMetrics";
 import { getShopJob } from "../services/shop";
-import { createLookup, getLookup, normalizeLookup, recordLookupAnalysisFailure, saveExistingLookup, scanStateFromLookup, updateLookup, updateLookupResult, updateLookupVisualSelection, withRetriedLookupResult } from "../services/storage";
+import { createLookup, getLookup, normalizeLookup, recordLookupAnalysisFailure, retryObjects, saveExistingLookup, scanStateFromLookup, updateLookup, updateLookupResult, updateLookupVisualSelection, withRetriedLookupResult } from "../services/storage";
 import type { CapturedFrame, IdentificationResult, Lookup, Rating, ScanAnalysisState, VisualFocusBox, ShopJob as ShopJobRecord } from "../types";
 
 type ResultRestoreStatus = "ready" | "loading" | "not-found" | "error";
@@ -539,6 +539,7 @@ function ResultView({ id }: { id: string | undefined }) {
                 }
                 // Loading a signed original into memory changes its URL, not its coordinate space.
                 const restored = { ...current, ...nextScanState, errorCode: undefined, errorMessage: undefined };
+                restored.isolatedObjects = retryObjects(restored, restored.result);
                 setLiveScanState(restored);
                 saveLatestScanState(restored);
               }}

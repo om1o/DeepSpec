@@ -16,6 +16,7 @@ import {
   scanStateFromLookup,
   updateLookup,
   updateLookupResult,
+  withRetriedLookupResult,
   recordCloudSaveAttempt,
   recordLookupAnalysisFailure,
   subscribeToLookupChanges,
@@ -483,6 +484,30 @@ describe("storage", () => {
       nextAction: PROFESSIONAL_SAFETY_ACTION,
       requiredNextEvidence: [PROFESSIONAL_SAFETY_ACTION],
     });
+  });
+
+  it.each(["Unidentified car part", "Unknown component", "Not identified"])("does not let an old crop label overrule an unresolved retry for %s", (partName) => {
+    const rectangle = { x: 0.1, y: 0.2, width: 0.3, height: 0.3 };
+    const primary = { name: "Accelerator pedal", category: "body", primary: true,
+      focusBox: { ...rectangle, confidence: 0.9 }, isolatedImageBase64: "", correctedAt: "2026-05-16T00:00:00.000Z" };
+    const second = { ...primary, name: "Brake pedal", primary: false, focusBox: { ...primary.focusBox, x: 0.2, width: 0.1 } };
+    const outside = { ...second, name: "Door handle", focusBox: { ...primary.focusBox, x: 0.6 } };
+    const frame = { imageBase64: "data:image/jpeg;base64,YWJj", capturedAt: primary.correctedAt };
+    const selectedPart = { photoId: "photo-1", rectangle };
+    const saved = createLookup({ frame, selectedPart, isolatedObjects: [primary, second, outside], errorCode: "network" });
+    expect(saved.ok).toBe(true);
+    const result = { ...scanState.result!, partName, scanCategory: "unknown" as const,
+      needsBetterPhoto: true, isSafetyCritical: true, safetyTriage: "needs_professional" as const };
+    const local = withRetriedLookupResult(saved.value, { frame, selectedPart, result });
+    expect(updateLookupResult(saved.value.id, result, undefined, frame, saved.value).ok).toBe(true);
+    for (const lookup of [local, getLookup(saved.value.id)]) {
+      expect(lookup?.isolatedObjects).toEqual([
+        { ...primary, name: result.partName, category: "unknown" },
+        { ...second, name: result.partName, category: "unknown" }, outside,
+      ]);
+      expect(lookup?.selectedPart).toEqual(selectedPart);
+    }
+    expect(saved.value.isolatedObjects?.[0].name).toBe("Accelerator pedal");
   });
 
   it("updates AI result on successful retry", () => {

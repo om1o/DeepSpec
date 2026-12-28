@@ -1,4 +1,4 @@
-import { MAX_SCENE_COMPONENTS, normalizePartRectangle } from "../src/lib/selectedPart.js";
+import { isUnresolvedPartName, MAX_SCENE_COMPONENTS, normalizePartRectangle, shareTargetCenter } from "../src/lib/selectedPart.js";
 import { partHints, referenceFor, vehicleOptions } from "./partReference.js";
 import { withoutFitmentClaims } from "./fitmentClaims.js";
 import { geminiRetryAt, retryWaitMs } from "./geminiBusy.js";
@@ -2153,6 +2153,41 @@ function describeRecognizedPart(partName: string, scanCategory: ScanCategory) {
   return null;
 }
 
+// Compare controls only at the selection, never with a different pedal in the same footwell.
+function pedalName(name: string) {
+  const guide = referenceFor(stripDeepSpecPartPrefix(name).replace(/ (?:pad|assembly)$/i, ""));
+  return guide && ["Accelerator pedal", "Brake pedal", "Clutch pedal"].includes(guide.name) ? guide.name : undefined;
+}
+
+const safetyConnections = new Set(["Brake fluid reservoir", "Clutch fluid reservoir", "Steering gearbox"]);
+
+function selectedFunctionGap(result: IdentificationResult, selectedPart: SelectedPartReference, guide?: string) {
+  const pedal = pedalName(result.partName) ?? (result.primaryPart && pedalName(result.primaryPart.partName));
+  if (pedal && result.sceneObjects?.some(item => {
+    const other = pedalName(item.name);
+    return other && other !== pedal && item.rectangle && shareTargetCenter(selectedPart.rectangle, item.rectangle);
+  })) return "The scan assigned two different functions to the same pedal. Its position in the row is unresolved.";
+
+  if (!guide || !safetyConnections.has(guide)) return;
+  // A description of how the part normally works or a request for another photo is not a sighting.
+  const uncertain = /\b(?:no|not|without|cannot|\w+n['’]t|unclear|hidden|obscured|assum\w*|possibly|likely|usually|normally|typically|often|may|might|if|could|would|should|check|show me)\b/i;
+  const clues = [...result.evidence, ...result.visibleObservations, ...(result.primaryPart?.evidence ?? [])]
+    .flatMap(line => line.split(/[.!?;\n]/))
+    .filter(line => !uncertain.test(line));
+  if (guide === "Steering gearbox") {
+    const input = /\b(?:input shaft|coupling) (?:from|to|connected to) (?:the )?steering (?:column|shaft)\b/i;
+    const shaft = /\bsteering (?:column|shaft) (?:connects|attaches|leads|runs)(?: directly)? (?:to|into) (?:the )?(?:case|housing|gearbox|box|input shaft)\b/i;
+    const output = /\bpitman arm (?:mounted |attached |bolted )?(?:on|to) (?:the )?(?:output|sector) shaft\b/i;
+    if (!clues.some(line => input.test(line) || shaft.test(line) || output.test(line)))
+      return "The housing and arms alone do not establish the function. The input shaft connection is unclear.";
+    return;
+  }
+  const circuit = guide === "Brake fluid reservoir" ? "brake" : "clutch";
+  const connection = /\b(?:(?:sits?|mounted|seated|attached|connected|leads?|feeds?|runs?|linked|bolted)(?: directly)? (?:on|to|into|atop)|feeds) (?:the |a )?(brake|clutch) master cylinder\b/i;
+  if (!clues.some(line => connection.exec(line)?.[1].toLowerCase() === circuit))
+    return "The reservoir shape and cap alone do not identify the circuit. The fluid line connection is unclear.";
+}
+
 function normalizeIdentificationResult(
   result: IdentificationResult,
   ocrText: string | null,
@@ -2171,17 +2206,37 @@ function normalizeIdentificationResult(
     const primaryGuide = primary && referenceFor(stripDeepSpecPartPrefix(primary.partName));
     // The title and primary both claim to name the selection. Alternatives and
     // nearby objects can legitimately differ. Never guess based on a substring.
-    if (primary && titleGuide && primaryGuide && titleGuide !== primaryGuide) {
-      preserveSafety ||= isSafetyCriticalCategory(getTrustedCandidateCategory(primary.scanCategory, primary.partName));
+    const guide = primaryGuide?.name ?? titleGuide?.name;
+    preserveSafety ||= Boolean(guide && safetyConnections.has(guide));
+    const gap = selectedFunctionGap(result, selectedPart, guide);
+    if (gap || (primary && titleGuide && primaryGuide && titleGuide !== primaryGuide)) {
+      preserveSafety ||= Boolean(gap || (primary && isSafetyCriticalCategory(getTrustedCandidateCategory(primary.scanCategory, primary.partName))));
+      const reason = gap ?? "The scan returned conflicting names for the selected area.";
       const request = evidence.needsCloseUp ? result.nextAction
         : "Show the selected area in one wider photo with its visible edges and connections.";
+      // Do not copy a rejected name into the saved evidence or follow-up context.
       result = withSelectedRequest({
-        ...result,
-        partName: "Unidentified car part", primaryPart: undefined, candidateParts: [], candidateMatches: [],
-        visibleObservations: [], whatItDoes: "The scan returned conflicting names for the selected area.",
-        confidence: "low", confidenceScore: undefined, confidenceRange: undefined,
+        partName: "Unidentified car part", candidateMatches: [], scanCategory: "unknown", confidence: "low",
+        visibleObservations: [reason], whatItDoes: reason, evidence: [], evidenceRegions: [], sceneObjects: result.sceneObjects,
+        concerns: [], sourceLinks: [], isSafetyCritical: preserveSafety, safetyTriage: "needs_better_photo", nextAction: request,
+        conditionAssessment: result.conditionAssessment && {
+          version: 2, observations: [{ id: "selection", text: reason, photoIds: [selectedPart.photoId] }],
+          possibleCauses: [], unknowns: ["The identity and condition of the selected part are unverified."],
+          nextEvidence: result.conditionAssessment.nextEvidence,
+        },
         needsBetterPhoto: true, confirmationNeed: evidence.needsCloseUp ? "reference_needed" : "one_more_angle",
       }, request, evidence.needsCloseUp);
+    }
+    if (isUnresolvedPartName(stripDeepSpecPartPrefix(result.partName))) {
+      // A second name for the same box must not turn an abstention into an identification.
+      const sceneObjects = result.sceneObjects?.filter(item => {
+        if (!item.rectangle) return false;
+        if (!shareTargetCenter(selectedPart.rectangle, item.rectangle)) return true;
+        preserveSafety ||= isSafetyCriticalCategory(getTrustedCandidateCategory(resolveScanCategory(item.category), item.name));
+        return false;
+      }).map(item => ({ ...item, primary: false }));
+      result = { ...result, sceneObjects, primaryPart: undefined, confidence: "low", confidenceScore: undefined,
+        confidenceRange: undefined, needsBetterPhoto: true };
     }
   }
   // Whole-scene keywords have no coordinates and cannot corroborate a selected component.
