@@ -92,6 +92,8 @@ describe("createChatResponse", () => {
     ["It fits your car, so do not drive until inspected.", "do not drive until inspected."],
     ["I can't guarantee an exact fit, yet it fits your car.", "I can't guarantee an exact fit"],
     ["It will fit over the filler neck.", "It will fit over the filler neck."],
+    ["The part appears to be an alternator. A catalog check is still needed to confirm exact fit.", "A catalog check is still needed to confirm exact fit."],
+    ["You need to verify the exact replacement in a licensed parts catalog.", "verify the exact replacement in a licensed parts catalog."],
   ])("keeps explicit limits, safety warnings and geometry in %s", async (message, kept) => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
       candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],

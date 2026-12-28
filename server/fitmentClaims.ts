@@ -12,6 +12,7 @@ function assertsFitment(value: string) {
   const after = line.slice(claim.index + claim[0].length);
   return !/\b(?:cannot|can't|can’t|not|never|isn't|isn’t|no|unable to|unsure|whether)(?: (?:confirm|guarantee|verify|establish|that|it|a|an|the|this|part)){0,5} $/i.test(before)
     && !/^(?:please\s+)?(?:check|verify|confirm|ensure)\b/i.test(before)
+    && !/\b(?:needs? to|needed to|required to|must|should) (?:check|verify|confirm) (?:the |an )?$/i.test(before)
     && !/^\s+(?:(?:is|has)\s+)?(?:not|unverified|unknown|uncertain|cannot|can't|can’t|depends|needs|requires)\b/i.test(after);
 }
 
