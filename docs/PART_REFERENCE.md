@@ -6,7 +6,8 @@ When a selection matches a known component, the server requests an already visib
 
 ## Coverage
 
-- The eight guide files cover 1,017 component families, 2,085 aliases and 3,061 possible visual cues. The tests check that every one of the 3,102 names and aliases resolves to a single guide. Designs vary and a catalog match does not prove a visual identification.
+- The eight guide files cover 1,023 component families, 2,150 aliases and 3,082 possible visual cues. The tests check that every one of the 3,173 names and aliases resolves to a single guide. Designs vary and a catalog match does not prove a visual identification.
+- The photo comparisons use [steering gear anatomy](https://static.nhtsa.gov/odi/tsbs/2023/MC-10245039-0001.pdf#page=8), [lever arm dampers](https://www.mgocspares.co.uk/parts/mg/mgb/suspension-steering/front-suspension/shock-absorbers-crossmember), [Schrader valve cores](https://schrader-pacific.com/wp-content/uploads/Valve-Core.pdf#page=2), [HELLA trailer connectors](https://www.hella.com/australiansolutions/assets/documents_global/Towing-and-Trailer-Lighting-Connectors.pdf#page=1), [Ford controls](https://www.fordservicecontent.com/Ford_Content/catalog/owner_guides/04f96og3e.pdf#page=105), [hydraulic reservoirs](https://www.fordservicecontent.com/Ford_Content/catalog/owner_guides/98f23og1e.pdf#page=155) and [US charging connectors](https://afdc.energy.gov/fuels/electricity-stations). See also the catalog examples for [headlamp wipers](https://www.skandix.de/en/spare-parts/body/wipers-parts/headlight-cleaning-system/wiper-arm-headlight-cleaning-left/1017041/) and [corner lamps](https://www.proparts.se/en/artiklar/corner-lamp-double-reflector-left.html).
 - The [mechanical](../server/mechanicalParts.ts) and [vehicle](../server/vehicleParts.ts) guides use terminology from [DENSO](https://www.denso-am.eu/products/engine-management-systems/mass-air-flow-sensors), [Bosch](https://www.bosch-mobility.com/en/solutions/fuel-supply/fuel-rail-di/), [DOE](https://afdc.energy.gov/vehicles/how-do-all-electric-cars-work), [MOOG](https://www.moogparts.com/parts-matter/all-about-tie-rods.html), [Bosch radar](https://www.bosch-mobility.com/en/solutions/sensors/radar-sensor/), [HELLA](https://www.hella.com/techworld/uk/technical/exhaust-systems/exhaust-gas-aftertreatment-design-diagnostics/) and [DOE plug-in hybrids](https://afdc.energy.gov/vehicles/how-do-plug-in-hybrid-electric-cars-work).
 - [Body](../server/bodyParts.ts), [cabin](../server/cabinParts.ts) and [electrical](../server/electricalParts.ts) components include closures, trim, controls, harnesses, lighting and charging equipment. High-voltage internals can be compared only in an existing image.
 - [Powertrain details](../server/powertrainDetails.ts) cover items such as coolant lines, turbo hardware and fuel return lines. See [Garrett](https://www.garrettmotion.com/racing-and-performance/choosing-a-turbocharger/water-cooling-for-your-turbo/), [Bosch fuel rail](https://www.bosch-mobility.com/en/solutions/fuel-supply/high-pressure-rail-for-common-rail-systems/), [Cummins](https://www.cummins.com/en-eu/components/aftertreatment/how-it-works) and [HELLA cooling](https://www.hella.com/techworld/us/technical/car-cooling-system/engine-cooling/).
@@ -202,6 +203,25 @@ Partial and overlong entries remain visible for correction within the editor's 1
 The app answers “Which vehicle did I confirm?” from the confirmed year, make and model. It omits missing or edited fields. A model name like F-150 can appear in this recap without being mistaken for a number on the selected part. A question such as “Will it fit?” returns the catalog requirement locally. Neither question needs a model call. The safety action still takes precedence when appropriate.
 
 Pipeline v7 also filters common unsupported compatibility claims in English from scan text and ordinary follow-ups. Regression tests distinguish a fitment guarantee from a physical description such as a cap sitting over a filler neck. The filter cannot recognize every paraphrase. Even an accurate part name, a visible marking and a matching vehicle record do not prove interchangeability. Check the exact part against the vehicle in an authorized catalog.
+
+### Public workshop photos, December 27 (Eastern)
+
+The local handler on `f598258b` sent the selected crop and original to Gemini 3.5 Flash-Lite. The prompt contained no expected names or filenames. The scores below use the same targets and aliases that were committed before the run. The chat check asks for a part and one clue on the first selection of each group.
+
+| Group | Primary and display names | Chat | What required review |
+| --- | ---: | ---: | --- |
+| Workshop | 3/5 | Pass | Steering box for a lever arm damper, plug for a trailer socket |
+| Cabin | 5/6 | Fail | Accelerator for the middle brake pedal. The follow-up described the A/C switch but used two alternative names. |
+| Underhood | 4/6 | Pass | Intake bellows for the duct, brake reservoir for the photographer's clutch reservoir. The oil cap clue also triggered review. |
+| Charging | 2/5 | Fail | Both inlets received the generic port name. The unlock button got a broader release label. Chat lost the connector layout when a comparison included a code. |
+| Wheels | 2/4 | Pass | Stem for the valve core. The title identified the tire and only the explanation mentioned the sidewall. |
+| Lighting | 5/6 | Pass | The answer called the corner lamp a marker light. The exact signaling function was not established. |
+
+That gives 21/32 strict name matches on 15 photos and 4/6 chat checks. Some misses are differences in specificity. High confidence on the brake pedal and reservoir errors shows why confidence alone cannot establish identity. The first wheel request failed in transport before any response. A separate run completed the four cases. The underhood check recovered from one 503.
+
+The six marking targets on these photos passed. Gemini read ENGINE OIL, F-150 and 205/55R16 and declined three blank targets. The additional PLATINUM text is visible on the truck badge. Replaying the earlier messages with a stricter check for alphabetic readings kept the latest run at 6/6.
+
+The car-context run reused two existing public photos. Inspection of the outgoing requests verified two images, user-confirmed year, make and model, unknown engine and VIN, and the appropriate EPA configurations. The alternator, dipstick, cover and intake duct passed 4/4 after one 503 retry. Fitment stayed unverified. The cover explanation incorrectly described V8 lettering as confirmation of the engine configuration. These reused photos are development checks only.
 
 ## Rebuild and verify
 

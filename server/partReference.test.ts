@@ -27,6 +27,48 @@ const text = (answer: unknown) => new Response(JSON.stringify({
 afterEach(() => vi.restoreAllMocks());
 
 describe("visual reference", () => {
+  it.each([
+    ["brake pedal", "Brake pedal", /accelerator.*clutch/],
+    ["steering gear box", "Steering gearbox", /steering shaft.*dampers/],
+    ["trailer light socket", "Trailer wiring socket", /socket from a plug/],
+    ["Schrader valve core", "Tire valve core", /pin.*stem/],
+    ["side air vent", "Cabin air vent", /louvers/],
+    ["lever action shock absorber", "Lever arm shock absorber", /pivot arm/],
+    ["clutch master cylinder reservoir", "Clutch fluid reservoir", /brake reservoir/],
+    ["charge plug release button", "Charge connector unlock button", /button symbol/],
+    ["charge port dust cap", "Charge inlet cap", /outer charge door/],
+    ["headlight wiper", "Headlamp wiper", /washer jet/],
+    ["front corner light", "Front corner lamp", /main lamp/],
+    ["CCS1 charge inlet", "EV charge port", /two large lower contacts/],
+    ["CHAdeMO charge inlet", "EV charge port", /round face/],
+    ["air intake duct", "Air intake hose", /filter box.*coolant hose/],
+    ["automotive battery", "12V battery", /terminal clamps.*fuse box/],
+    ["radiator filler cap", "Radiator cap", /pressure markings.*oil cap/i],
+    ["brake caliper assembly", "Brake caliper", /disc edge.*rotor/],
+    ["front radiator grille", "Grille", /bumper cover/],
+    ["tire sidewall", "Tire", /valve stem/],
+    ["front fog lamp assembly", "Fog light", /main headlight/],
+    ["tail lamp assembly", "Tail light", /rear body panel/],
+  ] as const)("grounds the photo request for %s in the %s guide", (alias, name, detail) => {
+    const entry = referenceFor(alias);
+    expect(entry?.name).toBe(name);
+    expect(entry?.photo).toMatch(detail);
+    expect(partHints("Which visible feature helps?", alias)).toContain(name + ":");
+    expect(partHints("Is this a " + alias + "?").split("\n")).toHaveLength(2);
+  });
+
+  it("does not assign an ambiguous AC charging port or valve core to a system on its own", () => {
+    expect(referenceFor("AC charging port")).toBeUndefined();
+    expect(partHints("Where is the AC charging port?")).not.toContain("A/C service port:");
+    expect(referenceFor("A/C recharge port")?.name).toBe("A/C service port");
+    expect(referenceFor("Valve core")).toBeUndefined();
+    expect(referenceFor("Tire valve core")?.name).toBe("Tire valve core");
+  });
+
+  it("keeps each suggested comparison photo short enough for the scanner", () => {
+    for (const part of [...mechanicalParts, ...vehicleParts]) expect(part.photo.length, part.name).toBeLessThanOrEqual(150);
+  });
+
   it("resolves each name and alias to one guide with visible comparison features", () => {
     const seen = new Set<string>();
     const requests = new Set<string>();
