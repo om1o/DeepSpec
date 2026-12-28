@@ -34,6 +34,25 @@ Use `--inspection` to select a separate set of six targets across three addition
 
 Live checks now return a failing exit code for a missing, repeated or failed case, a wrong primary label, missing evidence or a positive fitment claim on these unverified vehicles. The [accepted names](../scripts/part-photo-fixtures.mjs) apply only to development checks. Alternatives in evidence and compound guesses receive no credit. Run `node scripts/check-gemini-photos.mjs --replay artifacts/pilot/parts/live-crop.log` to rescore one saved log locally. Use `--inspection` for inspection logs. Replay never calls the model. Manually review the evidence, next actions and any chat reply. A label match cannot establish visual reasoning, safety or accuracy on unseen cases. These checks exclude hosted sign-in, scan credits and storage.
 
+### Additional public photos and vehicle context
+
+The [workshop set](../server/fixtures/parts/workshop/README.md) adds 15 public domain or CC0 photos and 32 selected regions. Run one group at a time. These commands are offline by default.
+
+```sh
+node scripts/check-gemini-photos.mjs --workshop --selection
+node scripts/check-gemini-photos.mjs --cabin --selection
+node scripts/check-gemini-photos.mjs --underhood --selection
+node scripts/check-gemini-photos.mjs --charging --selection
+node scripts/check-gemini-photos.mjs --wheels --selection
+node scripts/check-gemini-photos.mjs --lighting --selection
+node scripts/check-gemini-photos.mjs --labels
+node scripts/check-gemini-photos.mjs --vehicles --selection
+```
+
+The first six groups each contain four to six targets. The separate labels check uses six crops from the same photos. It tests a dipstick marking, a truck badge, tire size and three areas without readable text. Do not combine label checks with `--with-chat`. For a replay, use only the group flag and `--replay` with its log path.
+
+Only `--vehicles` adds the public year, make and model to the request. It revisits two selected parts on the [1991 Camry](../server/fixtures/parts/exterior/README.md) and two on the [2006 Lincoln LS](../server/fixtures/parts/inspection/README.md). It uses the app's confirmation function to simulate owner input and withholds the engine and trim. The vehicle record can narrow possibilities but cannot establish which part is in the box. The scorer rejects logs with missing or switched vehicle fields. Every picture, including its original download and intermediate copies, stays out of the held-out comparison.
+
 ### Live Gemini development run, December 26, 2026
 
 The local server called Gemini 3.5 Flash-Lite with the unchanged public images. The first four-target run identified the alternator, dipstick handle and tire. The control arm request failed after a 503 and a truncated retry. The tire result also carried an unrelated damage dataset label. Selected-part normalization now skips text-only dataset associations, and selected-part rescues request structured JSON with the same output limit as the primary request.

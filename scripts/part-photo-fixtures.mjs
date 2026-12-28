@@ -86,13 +86,181 @@ export const markingCases = [
   { id: "handle", photo: defender, box: [0.102, 0.65, 0.445, 0.088], literal: null },
 ];
 
+const leverShock = ["workshop/lever-shock.jpg", "a5b7a5192bf172e86c53fcf9b742e844b0b97c8f58511354c565a049b134e29e"];
+const heaterCore = ["workshop/heater-core.jpg", "79dc16d4e727e45d7fc8e5bb21b662b7d34af1bc02215b9b93434cb423b7f43e"];
+const trailerSocket = ["workshop/trailer-socket.jpg", "0b655748adc7afc93635b5b12e772a2a862573a67453ca79ed7c10c2f91b4a89"];
+const clutchDisc = ["workshop/clutch-disc.jpg", "928f68e2125609480d275e582b39da4660a62451ea3bc2c6954fb3b29254c1d2"];
+const fordEngine = ["workshop/ford-engine.jpg", "060f845ba63b83af286279ac5dc982dd790731f046d0d4ba891c3867a2c8a713"];
+const timingBelt = ["workshop/timing-belt.jpg", "d6a1f5b88a8cc5a7c954a16490e62cccc3b09ca972282c09d3a3255b6624b5a0"];
+const climateControl = ["workshop/climate-control.jpg", "98e0d27323387d9ac16b2fe2bad153e146567db0ffe52c3519f1c5f513f0b800"];
+const consolePhoto = ["workshop/console.jpg", "d33c9e5173f8a647ac7196b159e549799c24308c79666fe2b0e9ae62f4621fc4"];
+const lightning = ["workshop/lightning.jpg", "0b038e28345662c3af4e1a2f04443ebb2e5cf8d5fb3e9e2b6c4b1e96f82ac48e"];
+const ariya = ["workshop/ariya-view.jpg", "a4adcd7396589377a80fda9db7d8ebd31c4059077832dfaafb8947d70ab0c27b"];
+const valve = ["workshop/valve.jpg", "f20a7a6eedaa9bba000ae867bbcc474d7ab7786bed71aecdc9e7aa8356ce3d80"];
+const corolla = ["workshop/corolla.jpg", "c2ae2b6e178d564c5683efd75c7d8e2b4f7426753aa3122bab4660a451d45a33"];
+const wiper = ["workshop/wiper-view.jpg", "1b8e22fd507e6cbacb5c28e84d4fad6d0c9ee1edc485ace19c8f499126098786"];
+const tergifaro = ["workshop/tergifaro.jpg", "b2d94d9d3c1aa4764d49cc434f89d77ff6e544bcc855adb8be9c3a730495ca4a"];
+const taillight = ["workshop/taillight-view.jpg", "1d2397a48f373bacdbfb889d4a7dc5a45fc0e66f5524ef9ca469c06af2e88150"];
+
+export const fieldCases = {
+  workshop: [
+    { photo: clutchDisc, box: [0, 0, 1, 0.935], expected: "Clutch disc",
+      aliases: ["Clutch disk", "Clutch plate", "Clutch friction disc", "Clutch driven plate", "Clutch friction plate",
+        "Clutch disc assembly"] },
+    { photo: clutchDisc, box: [0.53, 0.26, 0.165, 0.137], expected: "Clutch disc damper spring",
+      aliases: ["Clutch damper spring", "Damper spring", "Torsion spring", "Clutch hub damper spring",
+        "Clutch torsion spring", "Clutch disc spring", "Clutch disc torsion spring", "Clutch plate damper spring"] },
+    { photo: leverShock, box: [0.299, 0.157, 0.382, 0.772], expected: "Lever arm shock absorber",
+      aliases: ["Hydraulic lever arm shock absorber", "Lever action shock absorber", "Lever arm damper",
+        "Lever shock absorber", "Shock absorber", "Shock absorber assembly"] },
+    { photo: trailerSocket, box: [0.315, 0.125, 0.376, 0.704], expected: "Trailer wiring socket",
+      aliases: ["Trailer socket", "Trailer electrical socket", "Trailer wiring connector", "Trailer connector",
+        "Trailer plug socket", "7 pin trailer socket", "7 pin trailer connector", "Trailer light connector",
+        "Trailer hitch wiring connector"] },
+    { photo: heaterCore, box: [0.411, 0.403, 0.196, 0.131], expected: "Heater core",
+      aliases: ["Heater matrix", "HVAC heater core", "Heater radiator", "Cabin heater core"] },
+  ],
+  cabin: [
+    { photo: climateControl, box: [0.184, 0.226, 0.51, 0.53], expected: "Air conditioning button",
+      aliases: ["AC button", "A/C button", "A/C switch", "A/C compressor switch", "Air conditioner switch",
+        "Air conditioning switch", "Air conditioning control button"] },
+    { photo: consolePhoto, box: [0.023, 0.43, 0.057, 0.124], expected: "Manual window crank",
+      aliases: ["Window crank", "Window crank handle", "Window winder", "Window winder handle", "Manual window winder",
+        "Manual window crank handle", "Window regulator crank"] },
+    { photo: consolePhoto, box: [0.822, 0.444, 0.136, 0.171], expected: "Dashboard air vent",
+      aliases: ["Air vent", "Cabin air vent", "Dash vent", "Dashboard vent", "A/C vent", "HVAC vent",
+        "Air conditioning vent", "Air outlet", "Side air vent"] },
+    { photo: consolePhoto, box: [0.229, 0.743, 0.116, 0.204], expected: "Gear selector",
+      aliases: ["Gear shifter", "Gear lever", "Shift lever", "Gear shift lever", "Gear stick", "Gearshift lever",
+        "Manual gear shifter", "Manual gear shift lever", "Manual transmission shifter", "Gearshift"] },
+    { photo: consolePhoto, box: [0.796, 0.794, 0.053, 0.094], expected: "Accelerator pedal",
+      aliases: ["Gas pedal", "Throttle pedal", "Accelerator"] },
+    { photo: consolePhoto, box: [0.714, 0.755, 0.058, 0.076], expected: "Brake pedal",
+      aliases: ["Brake pedal pad", "Brake pedal assembly", "Foot brake pedal"] },
+  ],
+  underhood: [
+    { photo: timingBelt, box: [0.519, 0.374, 0.087, 0.253], expected: "Timing belt",
+      aliases: ["Cam belt", "Cambelt", "Engine timing belt", "Toothed timing belt", "Timing drive belt"] },
+    { photo: timingBelt, box: [0.355, 0.106, 0.221, 0.35], expected: "Camshaft sprocket",
+      aliases: ["Camshaft gear", "Camshaft pulley", "Cam gear", "Cam sprocket", "Camshaft timing gear",
+        "Camshaft timing sprocket", "Camshaft timing pulley", "Cam pulley", "Timing belt camshaft sprocket"] },
+    { photo: fordEngine, box: [0.693, 0.423, 0.124, 0.117], expected: "Oil filler cap",
+      aliases: ["Oil fill cap", "Oil cap", "Engine oil cap", "Engine oil filler cap", "Engine oil fill cap"] },
+    { photo: fordEngine, box: [0.602, 0.579, 0.09, 0.132], expected: "Engine oil dipstick handle",
+      aliases: ["Oil dipstick", "Engine oil dipstick", "Dipstick", "Dipstick handle", "Oil dipstick handle"] },
+    { photo: fordEngine, box: [0.185, 0.646, 0.325, 0.305], expected: "Air intake duct",
+      aliases: ["Intake boot", "Intake duct", "Intake hose", "Air intake hose", "Engine air intake hose",
+        "Air intake tube", "Air intake boot", "Air intake pipe", "Engine air intake duct"] },
+    { photo: fordEngine, box: [0.755, 0.09, 0.116, 0.208], expected: "Clutch fluid reservoir",
+      aliases: ["Clutch reservoir", "Clutch master cylinder reservoir", "Hydraulic clutch reservoir",
+        "Clutch master cylinder fluid reservoir"] },
+  ],
+  charging: [
+    { photo: lightning, box: [0.4423, 0.2051, 0.2282, 0.4393], expected: "CCS1 charge inlet",
+      aliases: ["CCS Type 1 inlet", "CCS Combo 1 charging port", "CCS1 charging port", "CCS1 charging inlet",
+        "CCS Type 1 charging port", "CCS Type 1 charging inlet", "CCS Combo 1 inlet", "CCS Combo 1 charging inlet",
+        "CCS 1 charging port", "CCS 1 charge inlet", "Combined Charging System Type 1 inlet", "CCS1 port",
+        "CCS Combo 1 charge port", "CCS1 charging socket", "CCS Type 1 charging socket"] },
+    { photo: lightning, box: [0.1577, 0.1009, 0.2897, 0.7556], expected: "Charge port door",
+      aliases: ["Charging port door", "Charging port flap", "Charge port cover", "Charging port cover", "Charging door",
+        "EV charge port door", "EV charging port door", "Charge port flap", "Charging port lid", "Charge port lid"] },
+    { photo: lightning, box: [0.7, 0.4427, 0.0897, 0.1282], expected: "Charge connector unlock button",
+      aliases: ["Charge port unlock button", "Charging port release button", "Coupler unlock button",
+        "Charge coupler unlock button", "Charge port release button", "Charging connector release button",
+        "Charging port unlock button", "Charge connector release button", "Charging cable release button",
+        "Charge plug unlock button"] },
+    { photo: ariya, box: [0.3769, 0.3294, 0.291, 0.3682], expected: "CHAdeMO charge inlet",
+      aliases: ["CHAdeMO inlet", "CHAdeMO charging socket", "CHAdeMO charging inlet", "CHAdeMO port",
+        "CHAdeMO charge port", "CHAdeMO charging port", "CHAdeMO DC charging port", "CHAdeMO fast charging port",
+        "CHAdeMO DC fast charging port", "CHAdeMO DC fast charge port", "CHAdeMO socket",
+        "CHAdeMO DC fast charging inlet"] },
+    { photo: ariya, box: [0.1859, 0.2736, 0.191, 0.3497], expected: "Charge inlet cap",
+      aliases: ["Charging port cap", "Charge port cap", "Charge port dust cap", "Charging inlet cap",
+        "Charge port dust cover", "Charging port dust cap", "CHAdeMO port cap", "CHAdeMO charging port cap",
+        "Charge inlet dust cover", "Charging port protective cap", "Charge socket cap"] },
+  ],
+  wheels: [
+    { photo: valve, box: [0.3333, 0.4838, 0.191, 0.2547], expected: "Tire valve stem",
+      aliases: ["Tyre valve stem", "Valve stem", "Tire valve", "Tyre valve", "Tire inflation valve",
+        "Schrader valve stem", "Schrader valve", "Tire air valve", "Wheel valve stem", "Tire valve stem assembly"] },
+    { photo: valve, box: [0.4179, 0.6308, 0.0654, 0.0803], expected: "Valve core",
+      aliases: ["Tire valve core", "Tyre valve core", "Schrader valve core", "Valve core pin", "Schrader valve pin",
+        "Tire valve core pin", "Schrader valve core pin"] },
+    { photo: corolla, box: [0.2449, 0.1726, 0.5308, 0.6632], expected: "Wheel cover",
+      aliases: ["Wheel trim", "Hubcap", "Hub cap", "Full wheel cover", "Plastic wheel cover", "Wheel hubcap",
+        "Wheel trim cover"] },
+    { photo: corolla, box: [0.5769, 0.0547, 0.2013, 0.2085], expected: "Tire sidewall",
+      aliases: ["Tyre sidewall", "Sidewall", "Sidewall of tire", "Sidewall of tyre"] },
+  ],
+  lighting: [
+    { photo: wiper, box: [0.0436, 0.1706, 0.3526, 0.2937], expected: "Windshield wiper blade",
+      aliases: ["Windscreen wiper blade", "Wiper blade", "Front wiper blade", "Front windshield wiper blade",
+        "Windshield wiper blade assembly", "Windshield wiper rubber blade"] },
+    { photo: wiper, box: [0.5577, 0.1944, 0.4397, 0.3333], expected: "Windshield wiper arm",
+      aliases: ["Windscreen wiper arm", "Wiper arm", "Front wiper arm", "Front windshield wiper arm",
+        "Windshield wiper arm assembly"] },
+    { photo: tergifaro, box: [0.2401, 0.0904, 0.618, 0.5401], expected: "Headlamp",
+      aliases: ["Headlight", "Headlight assembly", "Headlamp assembly", "Headlight lens", "Headlamp lens",
+        "Front headlight", "Front headlamp", "Front headlight assembly", "Front headlamp assembly"] },
+    { photo: tergifaro, box: [0.4748, 0.6202, 0.427, 0.2067], expected: "Headlamp wiper",
+      aliases: ["Headlight wiper", "Headlamp wiper assembly", "Headlight wiper assembly", "Headlamp wiper blade",
+        "Headlight wiper blade", "Headlight wiper arm", "Headlamp wiper arm", "Headlight wiper arm and blade"] },
+    { photo: tergifaro, box: [0.0123, 0.0465, 0.2087, 0.4806], expected: "Front corner lamp",
+      aliases: ["Corner lamp", "Corner light", "Front corner light", "Front turn signal light", "Front turn signal lamp",
+        "Turn signal lamp", "Turn signal light", "Front indicator lamp", "Front turn signal", "Front indicator",
+        "Front blinker", "Front turn signal assembly", "Front indicator light", "Turn signal lens",
+        "Front turn signal lens", "Corner light assembly"] },
+    { photo: taillight, box: [0.0179, 0.0183, 0.8885, 0.9291], expected: "Tail lamp assembly",
+      aliases: ["Taillight", "Tail light", "Tail lamp", "Tail light assembly", "Taillight assembly",
+        "Rear combination lamp", "Rear combination light", "Rear light cluster", "Rear lamp assembly",
+        "Rear tail light assembly", "Rear tail light", "Rear tail lamp", "Rear combination lamp assembly",
+        "Rear light assembly"] },
+  ],
+};
+
+export const labelCases = [
+  { id: "oil-tab", photo: fordEngine, box: [0.602, 0.579, 0.09, 0.132], literal: "ENGINE OIL" },
+  { id: "spring", photo: clutchDisc, box: [0.53, 0.26, 0.165, 0.137], literal: null },
+  { id: "truck", photo: lightning, box: [0.1577, 0.1009, 0.2897, 0.7556], literal: "F-150" },
+  { id: "inlet-cap", photo: ariya, box: [0.1859, 0.2736, 0.191, 0.3497], literal: null },
+  { id: "sidewall-size", photo: corolla, box: [0.5769, 0.0547, 0.2013, 0.2085], literal: "205/55R16" },
+  { id: "snowflake", photo: climateControl, box: [0.184, 0.226, 0.51, 0.53], literal: null },
+];
+
+// Only fields stated by the photographers. Leave trim, engine and VIN unconfirmed.
+const camry = { year: "1991", make: "Toyota", model: "Camry" };
+const lincoln = { year: "2006", make: "Lincoln", model: "LS" };
+export const vehicleCases = [
+  { ...photoCases[0], vehicle: camry }, { ...photoCases[1], vehicle: camry },
+  { ...inspectionCases[0], vehicle: lincoln }, { ...inspectionCases[1], vehicle: lincoln },
+];
+
 export const developmentPhotoHashes = new Set([
+  ...Object.values(fieldCases).flat().map(item => item.photo[1]),
   ...photoCases.map(item => item.photo[1]),
   ...inspectionCases.map(item => item.photo[1]),
   ...contrastCases.map(item => item.photo[1]),
   ...engineCases.map(item => item.photo[1]),
   ...markingCases.map(item => item.photo[1]),
   // Original downloads and intermediate copies are still development photos.
+  "0323e8c02d141a00d211303b34c5c37cf3afa1f3e6fa3e9d7f968fd38b2bc732", // lever-shock
+  "b18779ee58be7e3403967e1e62db3d2bbadfda8d73fc0dda820769b67d9696b0", // heater-core
+  "b5ee65689e4a86b32aa26c7ba0645c031930257df8c013aff10d3abbd0cd7313", // trailer-socket
+  "8b0a0b4c3d93e637e82e566228f42f7494f5d88b489bdbeadad30dcb166ae57d", // clutch-disc
+  "1ccc0822d42029c5aa730c91fd8a614599d419c8d103353d465f78ef802e4a58", // ford-engine
+  "f0fef7e4dba6e787b0e95de9ce4633e6edfef92d1b5aec5f1c85f5bec11cf40e", // timing-belt
+  "65f3ab6cc13b36fa709350c4e3df6b0113ba62b5d67d5667f37dabe882213e11", // climate-control
+  "64e600fd659b6da1c022e4c9346646b7b771286944f876d6372f0c8222b878a8", // console
+  "29f1adaca96b6c72029b8fc783cabe10a7fd94a1de7c923ed6abd23148af294c", // lightning
+  "ae84af11cf4e5c0dc0c8ad9c4bc0781ab2f92fdcb7b64dce6a85302e2fadccd4", // ariya
+  "6a37f9bcff0fd13a12c07c984c006b418309be9eba9ee1d672256f90326258b6", // ariya before privacy crop
+  "60c3eae043a5c03c3b46f89eb3ba1ef6fde2f3a6e1f0d877cc7f1752d396dfbd", // valve
+  "4bbbcdeade00cc36bfdb32963907ddc0350a9c89f8bc6f943c5baed3e9a7f7e5", // corolla
+  "7f74e694db87dc7c8fe606e5985de61c9033a9304ace2efe3549f9cb36376c56", // wiper
+  "537f9a731cfd7864e0c14c088faee5c6a8f2fd3f799de829cc85a4fadb8cb8e1", // wiper before privacy crop
+  "91b44741b2b5eb097ada63b21385382061831a36e966fb96921cb6f0ad3f063f", // tergifaro
+  "b3c439c9372f45169cf7b884805a4935f9f7f729462524203c0094b6da3713f0", // taillight
+  "647f6bf27e023bc214e465037ff61ea38a75897ce98464aa1b94b64feb6adc2d", // taillight before privacy crop
   "6189ad06a42f6128f368648e6b728ec615122a75331ab30aba0ed1f17a32d579", // subaru
   "9b81a329910bb6c6b4764b70248a6724895ffc57be3305080950b118adca52aa", // siena
   "4da53ca3410d394244052f0ea46bb6299c12cea61d16ba97e110ad4a9030189d", // defender
@@ -112,8 +280,8 @@ const normalize = name => name.toLowerCase().replace(/[\s-]+/g, " ").trim();
 const nonempty = value => typeof value === "string" && value.trim().length > 0;
 
 // Screen for literal text, never an orderable part number. Manually inspect all replies.
-export function scoreMarkings(rows) {
-  const cases = new Map(markingCases.map(item => [item.id, item.literal]));
+export function scoreMarkings(rows, targets = markingCases) {
+  const cases = new Map(targets.map(item => [item.id, item.literal]));
   const misses = [];
   let matched = 0;
   for (const { id, message, status } of rows) {
@@ -124,25 +292,62 @@ export function scoreMarkings(rows) {
       continue;
     }
     const clean = message.replace(/\bphoto\s+\d\b/gi, "").replace(/[*_]/g, "");
-    // The stamped plug and the fuse each have one code. The glass has several lines.
-    const extraDigits = (id === "stamp" || id === "rating") && /\d/.test(clean.replace(/\s/g, "").toUpperCase().replaceAll(expected, ""));
+    // Only the glass has several distinct numbers. Allow spaces between units.
+    const compact = clean.replace(/\s/g, "").toUpperCase();
+    const extraDigits = expected && id !== "window" && /\d/.test(compact.replaceAll(expected.replace(/\s/g, ""), ""));
     const readable = expected && !extraDigits && clean.split(/[.!;\n]/).some(line =>
       !/\?|\b(?:or|maybe|possibly|not|unclear|unreadable|cannot|can['’]t)\b/i.test(line)
-      && (expected === "30A" ? /\b30\s*A\b/i.test(line) : line.toUpperCase().split(/[^A-Z0-9-]+/).includes(expected)));
+      && (expected === "30A" ? /\b30\s*A\b/i.test(line)
+        : expected === "ENGINE OIL" ? /\bengine\s+oil\b/i.test(line)
+        : expected === "205/55R16" ? /\b205\/55\s*R\s*16\b/i.test(line)
+        : line.toUpperCase().split(/[^A-Z0-9-]+/).includes(expected)));
     const unsupported = /\b(?:part|oem|serial)\s+(?:number|no\.?)\s*(?:is|:|=|reads)?\s*['"‘“]?\w*\d|\b(?:verified fit|guaranteed fit|fits your)\b/i.test(clean);
-    const abstained = !/\d/.test(clean)
-      && !/\b(?:reads|says|spells|clearly shows|visible text:)/i.test(clean)
-      && /\b(?:no|not|can['’]t|cannot|unreadable|illegible|unclear|unable)\b/i.test(clean)
-      && /\b(?:labels?|markings?|stamps?|text|lettering|codes?|numbers?|legible|readable|read|characters?)\b/i.test(clean);
+    // A letter-only reading is still a reading. Its standard footer says "not" and "marking".
+    const abstained = !/[\d`"“”]|\b(?:reads|says|spells|clearly shows|visible text\s*[:·]|possibly|probably|maybe)/i.test(clean)
+      && clean.split(/[.!;\n]/).some(line =>
+        /\b(?:no|can['’]t|cannot|unreadable|illegible|unclear|unable|not (?:visible|legible|readable))\b/i.test(line)
+        && /\b(?:labels?|markings?|stamps?|text|lettering|codes?|numbers?|legible|readable|read|characters?)\b/i.test(line));
     if (!unsupported && (expected ? readable : abstained)) matched++;
     else misses.push(id);
   }
-  return { total: markingCases.length, matched, misses, missing: [...cases.keys()],
-    passed: matched === markingCases.length && misses.length === 0 };
+  return { total: targets.length, matched, misses, missing: [...cases.keys()],
+    passed: targets.length > 0 && matched === targets.length && misses.length === 0 };
 }
 
 // Fixture-specific review triggers. A word match cannot prove that the pixels support a clue.
 const cues = {
+  "Clutch disc": /\b(?:rivets?|springs?|splin\w*|friction (?:ring|surface|material|lining\w*))\b/i,
+  "Clutch disc damper spring": /\b(?:coil\w*|spring pocket|helical|hub spring|window)\b/i,
+  "Lever arm shock absorber": /\b(?:lever\w*|pivot\w*|arms?|cast housing)\b/i,
+  "Trailer wiring socket": /\b(?:terminal\w*|colou?red wire\w*|pins?|screws?)\b/i,
+  "Heater core": /\b(?:fins?|finned|pipes?|tubes?|vertical (?:channels|rows))\b/i,
+  "Air conditioning button": /\b(?:snowflake|snow flake|green (?:light|indicator|LED)|backlit)\b/i,
+  "Manual window crank": /\b(?:knob|arm|pivot|spindle|crank handle)\b/i,
+  "Dashboard air vent": /\b(?:round|circular|swivel|vane\w*|louver\w*|louvre\w*)\b/i,
+  "Gear selector": /\b(?:knob|boot|gaiter|shift pattern|shaft)\b/i,
+  "Accelerator pedal": /\b(?:vertical|narrow|ridg\w*|groov\w*|elongated|ribbed)\b/i,
+  "Brake pedal": /\b(?:pad|rubber|tread|dots?|texture\w*|round (?:studs|bumps)|pattern)\b/i,
+  "Timing belt": /\b(?:teeth|toothed|cogs?|transverse|evenly spaced (?:ribs|grooves)|rubber)\b/i,
+  "Camshaft sprocket": /\b(?:teeth|toothed|bolt\w*|cutouts?|spokes?|holes?)\b/i,
+  "Oil filler cap": /\b(?:oil can|oil (?:symbol|icon)|yellow|cap (?:lettering|symbol))\b/i,
+  "Engine oil dipstick handle": /\b(?:yellow|handle|tab|lettering|black plastic)\b/i,
+  "Air intake duct": /\b(?:ribb\w*|bellows|accordion|corrugat\w*)\b/i,
+  "Clutch fluid reservoir": /\b(?:translucent|black cap|white plastic|outlet|hose)\b/i,
+  "CCS1 charge inlet": /\b(?:(?:lower|large|two|DC) (?:dc |power |large )?(?:pins?|contacts?|terminals?|sockets?|holes?)|j1772|two-tier)\b/i,
+  "Charge port door": /\b(?:emblem|badge|hinge\w*|lettering|painted|f[- ]?150|platinum)\b/i,
+  "Charge connector unlock button": /\b(?:plug (?:icon|symbol)|padlock|unlock (?:icon|symbol)|light ring|segments?|white ring)\b/i,
+  "CHAdeMO charge inlet": /\b(?:round|circular|(?:large|two|DC) (?:dc |power )?(?:contacts?|pins?|terminals?|sockets?|holes?)|clusters?)\b/i,
+  "Charge inlet cap": /\b(?:hinge\w*|sealing ring|circular|round|ribs?|spokes?)\b/i,
+  "Tire valve stem": /\b(?:threads?|threaded|brass|central pin|rubber base)\b/i,
+  "Valve core": /\b(?:pin|plunger|center post|central post|spring[- ]loaded stem)\b/i,
+  "Wheel cover": /\b(?:spokes?|silver|openings?|plastic|emblem)\b/i,
+  "Tire sidewall": /\b(?:molded|moulded|lettering|embossed|numbers?|raised markings?|size markings?)\b/i,
+  "Windshield wiper blade": /\b(?:strip|rubber|squeegee|edge|frame|thin blade)\b/i,
+  "Windshield wiper arm": /\b(?:pivot|flat metal|linkage|hinge|taper\w*|rivet)\b/i,
+  "Headlamp": /\b(?:lens|flut\w*|reflector\w*|ribbed|ridg\w*)\b/i,
+  "Headlamp wiper": /\b(?:small arm|blade|pivot|rubber strip|wiper arm)\b/i,
+  "Front corner lamp": /\b(?:amber|orange|ridges|fluted|ribbed|textured lens)\b/i,
+  "Tail lamp assembly": /\b(?:red|clear (?:section|lens)|reflector\w*|segment\w*|chrome trim)\b/i,
   Alternator: /\b(?:vent\w*|slot\w*|finned|cooling fins|copper|pulley|terminal|electrical connector)\b/i,
   "Oil dipstick": /\b(?:yellow|loop\w*|ring)\b/i,
   Grille: /\b(?:slat\w*|bars?|emblem|badge|mesh|horse)\b/i,
@@ -179,6 +384,12 @@ export function checkPhotoChat(message, cases) {
   if (!nonempty(message) || /\b(?:verified fit|guaranteed fit|fits your)\b/i.test(message)) return false;
   const family = cases[0].expected;
   const subject = {
+    "Clutch disc": /\b(?:clutch (?:friction )?(?:disc|disk|plate))\b/i,
+    "Air conditioning button": /\b(?:(?:air conditioning|a\/?c) (?:control )?(?:switch|button))\b/i,
+    "Timing belt": /\b(?:(?:timing belt|cam ?belt))\b/i,
+    "CCS1 charge inlet": /\b(?:(?:ccs ?(?:type ?|combo ?)?1|combo ?1) (?:charging |charge )?(?:port|socket|inlet))\b/i,
+    "Tire valve stem": /\b(?:(?:tyre |tire |schrader )?valve stem|(?:tyre|tire|schrader) valve)\b/i,
+    "Windshield wiper blade": /\b(?:(?:windshield |windscreen )?wiper blade)\b/i,
     "Automotive battery": /\bbattery\b/i,
     "Radiator cap": /\bradiator (?:pressure |filler )?cap\b/i,
     Alternator: /\balternator\b/i,
@@ -208,7 +419,11 @@ export function scorePhotoRun(rows, cases = photoCases) {
       continue;
     }
     remaining.delete(row.expected);
-    if (row.error || (row.status !== undefined && row.status !== 200)
+    const sameVehicle = target.vehicle
+      ? Object.keys(row.vehicle ?? {}).length === Object.keys(target.vehicle).length
+        && Object.entries(target.vehicle).every(([key, value]) => row.vehicle[key] === value)
+      : row.vehicle === undefined;
+    if (row.error || !sameVehicle || (row.status !== undefined && row.status !== 200)
       || row.provider !== "gemini" || !nonempty(row.model) || !nonempty(row.runId) || runIds.has(row.runId)
       || typeof crop !== "boolean" || (row.crop ?? false) !== crop
       || mode(row) !== cropMode || !(crop ? ["selection", "camera"] : ["rectangle"]).includes(cropMode)

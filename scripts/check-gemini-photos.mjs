@@ -4,27 +4,30 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { createServer } from "vite";
 import { buildEvalViteServerOptions } from "./eval-identify.mjs";
-import { checkPhotoChat, contrastCases, engineCases, inspectionCases, markingCases, photoCases, scoreMarkings, scorePhotoRun } from "./part-photo-fixtures.mjs";
+import { checkPhotoChat, contrastCases, engineCases, fieldCases, inspectionCases, labelCases, vehicleCases, markingCases, photoCases, scoreMarkings, scorePhotoRun } from "./part-photo-fixtures.mjs";
+
+const suites = { inspection: inspectionCases, contrast: contrastCases, "engine-room": engineCases,
+  ...fieldCases, vehicles: vehicleCases, markings: markingCases, labels: labelCases };
 
 const { values: flags } = parseArgs({ options: {
   live: { type: "boolean" }, crop: { type: "boolean" }, "with-chat": { type: "boolean" }, replay: { type: "string" },
-  inspection: { type: "boolean" }, selection: { type: "boolean" },
-  contrast: { type: "boolean" }, "engine-room": { type: "boolean" }, markings: { type: "boolean" },
+  selection: { type: "boolean" },
+  ...Object.fromEntries(Object.keys(suites).map(name => [name, { type: "boolean" }])),
 } });
 const { live = false, replay } = flags;
-const suites = { inspection: inspectionCases, contrast: contrastCases, "engine-room": engineCases, markings: markingCases };
 const selected = Object.keys(suites).filter(name => flags[name]);
 if (selected.length > 1) throw new Error("Choose one set of fixtures at a time.");
-if (flags.markings && (flags.crop || flags["with-chat"])) throw new Error("--markings already uses chat with an exact crop.");
+const readLabels = flags.markings || flags.labels;
+if (readLabels && (flags.crop || flags["with-chat"])) throw new Error("Marking checks already use chat with an exact crop.");
 if (flags.crop && flags.selection) throw new Error("Choose either --crop (camera padding) or --selection (exact).");
-const cropMode = flags.selection || flags.markings ? "selection" : flags.crop ? "camera" : "rectangle";
+const cropMode = flags.selection || readLabels ? "selection" : flags.crop ? "camera" : "rectangle";
 const crop = cropMode !== "rectangle";
 const cases = suites[selected[0]] ?? photoCases;
 const rows = [];
 const replies = [];
 
 function report() {
-  const summary = flags.markings ? scoreMarkings(rows) : scorePhotoRun(rows, cases);
+  const summary = readLabels ? scoreMarkings(rows, cases) : scorePhotoRun(rows, cases);
   if (flags["with-chat"] || replies.length) {
     summary.chatPassed = replies.length === 1 && checkPhotoChat(replies[0], cases);
     summary.passed &&= summary.chatPassed;
@@ -60,11 +63,12 @@ try {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
     }).outputText;
     cropModule = "data:text/javascript;base64," + Buffer.from(code).toString("base64");
-    browser = await chromium.launch({ headless: true });
+    const browserEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(?:path|systemroot|temp|tmp|tmpdir|windir|home|userprofile|localappdata|appdata|lang|ld_library_path)$/i.test(key)));
+    browser = await chromium.launch({ headless: true, env: browserEnv });
     page = await browser.newPage();
   }
   const { createIdentifyResponse, validateIdentifyRequest } = await server.ssrLoadModule("/server/identify.shared.ts");
-  for (const { id, photo: [file, hash], box: [x, y, width, height], expected } of cases) {
+  for (const { id, photo: [file, hash], box: [x, y, width, height], expected, vehicle } of cases) {
     const photo = readFileSync("server/fixtures/parts/" + file);
     if (createHash("sha256").update(photo).digest("hex") !== hash) throw new Error("Fixture hash mismatch");
     const body = {
@@ -80,9 +84,13 @@ try {
       body.photos.push({ id: "detail", label: "close_up", imageBase64 });
       body.selectedPart.cropPhotoId = "detail";
     }
+    if (vehicle) {
+      const { confirmVehicleContextField } = await server.ssrLoadModule("/src/lib/vehicleContext.ts");
+      body.vehicleContext = Object.keys(vehicle).reduce((context, field) => confirmVehicleContextField(context, field, true), vehicle);
+    }
     if (validateIdentifyRequest(body)) throw new Error("Invalid fixture request");
     if (!live) continue;
-    if (flags.markings) {
+    if (readLabels) {
       const { createChatResponse } = await server.ssrLoadModule("/server/chat.shared.ts");
       const { MARKING_QUESTION } = await server.ssrLoadModule("/src/lib/markingQuestion.ts");
       const chat = await createChatResponse({
@@ -104,6 +112,7 @@ try {
     }
     const { result, modelRun } = response.body;
     const row = { expected, crop, cropMode, model: modelRun.model, provider: modelRun.provider,
+      ...(vehicle ? { vehicle } : {}),
       top: result.primaryPart?.partName ?? result.partName, name: result.partName,
       scene: result.sceneObjects?.map(({ name, rectangle, primary }) => ({ name, rectangle, primary })),
       confidence: result.confidence, fitment: result.fitmentConfidence, evidence: result.evidence,

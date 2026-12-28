@@ -93,7 +93,7 @@ describe("selected-part product comparison", () => {
   it("keeps every original car part fixture out of held-out comparisons", async () => {
     const root = join(process.cwd(), "server", "fixtures", "parts");
     const files = (await readdir(root, { recursive: true })).filter(file => /\.jpe?g$/i.test(file));
-    expect(files.length).toBeGreaterThanOrEqual(16);
+    expect(files.length).toBeGreaterThanOrEqual(31);
     for (const file of files) {
       const input = comparison();
       input.cases[0].photoSha256 = createHash("sha256").update(await readFile(join(root, file))).digest("hex");
@@ -105,6 +105,12 @@ describe("selected-part product comparison", () => {
     "4da53ca3410d394244052f0ea46bb6299c12cea61d16ba97e110ad4a9030189d", // unrotated source
     "ddc92c98e0368cfcbe50d1f4046b3c22bc07e3af64935f68ab7eccc9d9f629b2", // public source before cropping
     "67baf8a33d043fd936c74aa248ca19ee9392d5fe35ba09a8b7ff5d3b43d1f0ee", // camera-normalized intermediate
+    "ae84af11cf4e5c0dc0c8ad9c4bc0781ab2f92fdcb7b64dce6a85302e2fadccd4", // ariya source
+    "6a37f9bcff0fd13a12c07c984c006b418309be9eba9ee1d672256f90326258b6", // ariya before privacy crop
+    "7f74e694db87dc7c8fe606e5985de61c9033a9304ace2efe3549f9cb36376c56", // wiper source
+    "537f9a731cfd7864e0c14c088faee5c6a8f2fd3f799de829cc85a4fadb8cb8e1", // wiper before privacy crop
+    "b3c439c9372f45169cf7b884805a4935f9f7f729462524203c0094b6da3713f0", // taillight source
+    "647f6bf27e023bc214e465037ff61ea38a75897ce98464aa1b94b64feb6adc2d", // taillight before privacy crop
   ])("excludes a source even if the committed example was transformed: %s", hash => {
     const input = comparison();
     input.cases[0].photoSha256 = hash;

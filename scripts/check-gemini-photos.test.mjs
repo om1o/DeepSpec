@@ -1,7 +1,16 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { checkPhotoChat, contrastCases, engineCases, inspectionCases, markingCases, photoCases, scoreMarkings, scorePhotoRun } from "./part-photo-fixtures.mjs";
+import { checkPhotoChat, contrastCases, engineCases, fieldCases, inspectionCases, labelCases, vehicleCases, markingCases, photoCases, scoreMarkings, scorePhotoRun } from "./part-photo-fixtures.mjs";
 
 const features = new Map([
+  [vehicleCases, ["Vented case", "Yellow loop", "Raised V8 badge", "Ribbed hose"]],
+  [fieldCases.workshop, ["Ring of friction material", "A series of coils", "Two pivot arms", "Colored wires", "Vertical fins"]],
+  [fieldCases.cabin, ["Snowflake", "Round knob on the arm", "Round outlet", "The shift boot", "Vertical ribs", "Round dots"]],
+  [fieldCases.underhood, ["Toothed band", "Central bolt", "An oil can symbol", "Yellow lettering", "Accordion ribs", "Black cap"]],
+  [fieldCases.charging, ["Two large pins", "Raised badge", "Padlock symbol", "Circular opening", "Hinged cap"]],
+  [fieldCases.wheels, ["Brass threads", "Central pin", "Silver spokes", "Raised lettering"]],
+  [fieldCases.lighting, ["Rubber strip", "Arm pivot", "Fluted lens", "Small arm", "Amber reflector", "Red lens"]],
   [photoCases, ["Vented case", "Yellow loop", "Horizontal slats", "Radial spokes", "Tread grooves", "Triangular arm"]],
   [inspectionCases, ["Raised emblem", "Ribbed tube", "Yellow needles", "Horn pad", "Retaining spring", "Friction ring"]],
   [contrastCases, ["Two cable terminals", "Metal latches", "Illuminated lens", "Lower bumper", "Key cylinder", "Four bolts"]],
@@ -13,6 +22,68 @@ const run = (cases = photoCases) => cases.map(({ expected }, i) => ({
 }));
 
 describe("Gemini development photo checks", () => {
+  it("rejects replayed vehicle runs with missing, extra or switched vehicle details", () => {
+    const rows = run(vehicleCases).map((row, i) => ({ ...row, vehicle: vehicleCases[i].vehicle }));
+    expect(scorePhotoRun(rows, vehicleCases)).toMatchObject({ passed: true, matched: 4 });
+    expect(scorePhotoRun(run(vehicleCases), vehicleCases).passed).toBe(false);
+    expect(scorePhotoRun(rows, photoCases).passed).toBe(false);
+    for (const extra of [{ engine: "2.0" }, { trim: "LE" }, { vin: "" }]) {
+      rows[0].vehicle = { ...vehicleCases[0].vehicle, ...extra };
+      expect(scorePhotoRun(rows, vehicleCases).failures).toEqual(["Alternator"]);
+    }
+    rows[0].vehicle = rows[2].vehicle;
+    expect(scorePhotoRun(rows, vehicleCases).failures).toEqual(["Alternator"]);
+    for (const { vehicle } of vehicleCases) expect(Object.keys(vehicle).sort()).toEqual(["make", "model", "year"]);
+  });
+
+  it("checks 32 distinct targets in bounded batches against their stored photos", () => {
+    const seen = new Set(), images = new Set();
+    for (const cases of Object.values(fieldCases)) {
+      expect(cases.length).toBeLessThanOrEqual(6);
+      expect(scorePhotoRun(run(cases), cases)).toMatchObject({ passed: true });
+      expect(checkPhotoChat(cases[0].expected + ". " + features.get(cases)[0], cases)).toBe(true);
+      expect(checkPhotoChat("Not a " + cases[0].expected + ". " + features.get(cases)[0], cases)).toBe(false);
+      for (const { photo: [file, sha], box: [x, y, w, h] } of cases) {
+        expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
+        expect(Math.min(w, h)).toBeGreaterThan(0);
+        expect(Math.max(x + w, y + h)).toBeLessThanOrEqual(1);
+        seen.add([file, x, y, w, h].join(","));
+        const image = readFileSync("server/fixtures/parts/" + file);
+        expect(createHash("sha256").update(image).digest("hex")).toBe(sha);
+        expect(image.includes(Buffer.from("Exif\0\0"))).toBe(false);
+        images.add(sha);
+      }
+    }
+    expect(seen.size).toBe(32);
+    expect(images.size).toBe(15);
+    for (const { photo, box } of labelCases) expect(seen.has([photo[0], ...box].join(","))).toBe(true);
+  });
+
+  it("rejects neighboring objects, missing cues and mixed field views", () => {
+    const cases = fieldCases.charging;
+    const rows = run(cases);
+    rows[0].top = cases[1].expected;
+    rows[1].evidence = ["Pins in the socket"];
+    rows[2].crop = false;
+    expect(scorePhotoRun(rows, cases)).toMatchObject({
+      passed: false, misses: [cases[0].expected], reviewEvidence: [cases[1].expected], failures: [cases[2].expected],
+    });
+  });
+
+  it("keeps oil text, sidewall size, raised badge and three blank selections separate from the original six", () => {
+    const rows = labelCases.map(({ id, literal }) => ({ id, status: 200, message: literal || "No readable marking." }));
+    expect(scoreMarkings(rows, labelCases)).toMatchObject({ matched: 6, passed: true });
+    expect(scoreMarkings(rows).passed).toBe(false);
+    rows[0].message = "Engine oil 5W-30";
+    rows[1].message = "CR9EK";
+    rows[2].message = "F-1500";
+    rows[4].message = "205/55R16. Also 215/45R17.";
+    expect(scoreMarkings(rows, labelCases)).toMatchObject({ matched: 2, passed: false });
+    rows[0].message = "Engine oil";
+    rows[4].message = "205/55 R16";
+    expect(scoreMarkings(rows, labelCases).matched).toBe(4);
+  });
+
   it("checks a literal, a rating, a glass mark and three unreadable selections independently", () => {
     const messages = [
       "The visible stamp reads CR9EK.", "No legible markings.", "It reads 30 A.",
@@ -27,6 +98,20 @@ describe("Gemini development photo checks", () => {
     results[4].message = "The glass says 43R-000987.";
     results[5].message = "The handle appears to be black.";
     expect(scoreMarkings(results)).toMatchObject({ matched: 0, passed: false });
+  });
+
+  it.each([
+    "Visible text · unverified\n`AC`\n\nCheck the original. A marking alone does not confirm fit.",
+    "Visible text: ABC. No other markings.",
+    "No number is visible. `AC`",
+    "No clear marking, maybe AC.",
+    "The letters “ABC” are not a part number.",
+    "AC. Check the original. A marking alone does not confirm fit.",
+  ])("does not count an alphabetic reading as a blank selection: %s", message => {
+    const targets = [...markingCases, ...labelCases].filter(x => !x.literal);
+    expect(targets).toHaveLength(6);
+    const rows = targets.map(({ id }) => ({ id, status: 200, message }));
+    expect(scoreMarkings(rows, targets)).toMatchObject({ passed: false, matched: 0, missing: [] });
   });
 
   it("cannot pass missing, failed or duplicated marking checks", () => {
