@@ -52,6 +52,46 @@ describe("selected-part provider transport", () => {
     expect(reply).not.toMatch(/compatible with|ABC-123/);
   });
 
+  it.each(["Part number ALT-492.", "This unit fits your vehicle."])("preserves readable lines around a filtered claim (%s)", async claim => {
+    const message = "### Vehicle\n* 2006 Lincoln LS\n* Trim unknown\n\n" + claim + "\n\n### Visible features\n* Raised emblem\n* Plain black cover";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
+    }));
+    const response = await createChatResponse({ userMessage: "What is visible?", photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    expect(response.status).toBe(200);
+    if (response.status !== 200) throw new Error("Missing chat answer");
+    expect(response.body.message).toContain("### Vehicle\n* 2006 Lincoln LS\n* Trim unknown");
+    expect(response.body.message).toContain("\n\n### Visible features\n* Raised emblem\n* Plain black cover");
+    expect(response.body.message).not.toContain(claim);
+  });
+
+  it("keeps the port layout when an unsupported code appears in a parenthetical comparison", async () => {
+    const message = "It is a charging port. The upper circular section (typical of a J1772 connector) sits above two large contacts.";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
+    }));
+    const response = await createChatResponse({ userMessage: "Which component is selected?", photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    expect(response).toMatchObject({ status: 200, body: {
+      message: "It is a charging port. The upper circular section sits above two large contacts.",
+    } });
+  });
+
+  it.each([
+    ["V8 lettering is visible, confirming the engine configuration and brand.", "V8 lettering is visible", /confirming the engine/i],
+    ["The badge confirms it is a V8 engine. Check the registration.", "Check the registration.", /confirms it/i],
+    ["The badge does not confirm the engine type.", "does not confirm", /implies/i],
+    ["You confirmed the engine type yourself.", "confirmed the engine type yourself", /implies/i],
+    ["The port has two pins. It fits your car (part number J1772).", "two pins", /fits your car|J1772/i],
+  ] as const)("keeps the observation or explicit limit in %s", async (message, kept, disallowed) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: message }] } }],
+    }));
+    const response = await createChatResponse({ userMessage: "Which component is selected?", photos, selectedPart }, { GEMINI_API_KEY: "test-key" });
+    expect(response.status).toBe(200);
+    expect(JSON.stringify(response.body)).toContain(kept);
+    expect(JSON.stringify(response.body)).not.toMatch(disallowed);
+  });
+
   it("keeps the marking reader on one crop and displays only the literal lines", async () => {
     const lines = ["ENGINE OIL", "30A", "E2 43R-000981", "DO NOT OPEN HOT", "USE ONLY DOT 3"];
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({

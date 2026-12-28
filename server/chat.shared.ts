@@ -596,8 +596,13 @@ function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest
   const codes = markingCodes(answer);
   const requested = asksForMarking(request.currentQuestion);
   if (!requested && (codes.length || claimsReading(answer))) {
-    const kept = answer.split(/(?<=[.!?])\s+|[;\n]+/).filter(line => !markingCodes(line).length && !claimsReading(line));
-    return formatMarkingAnswer(kept.join(" ").trim()) || REQUEST_SELECTED_LABEL;
+    // Preserve readable paragraphs and the shape around a parenthetical example.
+    const kept = answer.replace(/[ \t]*\((?:typical of|similar to|like|such as) [^()\n]{1,90}\)/gi,
+      comparison => markingCodes(comparison).length ? "" : comparison)
+      .split("\n").map(line => line.split(/(?<=[.!?])\s+|;+/)
+        .filter(part => !markingCodes(part).length && !claimsReading(part)).join(" "))
+      .join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    return formatMarkingAnswer(kept) || REQUEST_SELECTED_LABEL;
   }
   const display = formatMarkingAnswer(message) || REQUEST_SELECTED_LABEL;
   if (!codes.length) {

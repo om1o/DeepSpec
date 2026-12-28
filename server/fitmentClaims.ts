@@ -2,6 +2,9 @@
 // Keep descriptions of physical position and explicit limits on an answer.
 function assertsFitment(value: string) {
   const line = value.replace(/[*_]/g, "").replace(/\s+/g, " ").trim();
+  // A cover or badge may have been replaced. Its lettering does not verify the engine.
+  if (/^(?:confirming|proving|establishing)\s+(?:the |your |its )?(?:engine|trim|powertrain)\b/i.test(line)
+    || /\b(?:badge|emblem|cover|lettering|photo|logo|image)\s+(?:clearly\s+)?(?:confirms?|proves?|establishes?)\b.{0,60}\b(?:engine|trim|powertrain|v[468]|v10|v12)\b/i.test(line)) return true;
   const claim = /\b(?:exact|guaranteed|perfect|direct|verified|confirmed)\s+(?:fit(?:ment)?|replacement)\b/i.exec(line)
     ?? /\b(?:fitment|compatibility)\s+(?:is\s+)?(?:confirmed|verified|guaranteed)\b/i.exec(line)
     ?? /\b(?:compatible|interchangeable)\s+(?:with|for)\b|\b(?:is|are)\s+(?:fully\s+)?(?:compatible|interchangeable)\b/i.exec(line)
@@ -17,10 +20,10 @@ function assertsFitment(value: string) {
 }
 
 export function withoutFitmentClaims(value: string) {
-  const parts = value.split(/(?<=[.!?])\s+|[;\n]+|,?\s+(?:but|however|yet)\s+|,\s+(?:so\s+)?(?=do not|don't|don’t|never|avoid|have a qualified)/i);
-  const kept = parts.filter(part => !assertsFitment(part));
-  if (kept.length === parts.length) return value;
+  const lines = value.split("\n").map(line => line.split(/(?<=[.!?])\s+|;+|,?\s+(?:but|however|yet)\s+|,\s+(?:so\s+)?(?=do not|don't|don’t|never|avoid|have a qualified|confirming|proving|establishing)/i));
+  if (!lines.some(parts => parts.some(assertsFitment))) return value;
   // Removing the premise must not leave approval or a purchase instruction.
-  return kept.filter(part => !/^\s*(?:yes|sure|absolutely|definitely|correct|go ahead|(?:you can |you should )?(?:buy|order|install))\b/i.test(part))
-    .join(" ").trim();
+  const approval = /^[\s*_-]*(?:yes|sure|absolutely|definitely|correct|go ahead|(?:you can |you should )?(?:buy|order|install))\b/i;
+  return lines.map(parts => parts.filter(part => !assertsFitment(part) && !approval.test(part)).join(" "))
+    .join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }

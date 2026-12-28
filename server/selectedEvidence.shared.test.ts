@@ -30,6 +30,18 @@ async function identify(output: unknown, request: unknown = { photos, selectedPa
 afterEach(() => vi.restoreAllMocks());
 
 describe("selected image evidence", () => {
+  it("keeps badge lettering separate from confirmation of the vehicle engine", async () => {
+    const badge = "The central badge features the Lincoln star logo above V8 lettering";
+    const claim = badge + ", confirming the engine configuration and brand.";
+    const result = await identify({
+      ...scan, partName: "Engine cover", primaryPart: { ...primary, partName: "Engine cover", evidence: [claim] },
+      visibleObservations: [claim], evidence: [claim], whatItDoes: "The badge confirms it is a V8 engine.",
+    });
+    expect(result.evidence[0]).toContain(badge);
+    expect(result.primaryPart?.evidence[0]).toContain(badge);
+    expect(JSON.stringify(result)).not.toMatch(/confirming the engine|confirms it is a V8/i);
+  });
+
   it.each([true, false])("filters unsupported fitment from the summary and evidence, selected=%s", async selected => {
     const guarantee = "This is a guaranteed exact fit for your Civic.";
     const promise = "Confirmed compatible with your Civic.";
