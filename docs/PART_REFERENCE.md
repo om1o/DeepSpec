@@ -223,6 +223,25 @@ The six marking targets on these photos passed. Gemini read ENGINE OIL, F-150 an
 
 The car-context run reused two existing public photos. Inspection of the outgoing requests verified two images, user-confirmed year, make and model, unknown engine and VIN, and the appropriate EPA configurations. The alternator, dipstick, cover and intake duct passed 4/4 after one 503 retry. Fitment stayed unverified. The cover explanation incorrectly described V8 lettering as confirmation of the engine configuration. These reused photos are development checks only.
 
+### Locating small parts in a row
+
+On `d9db0d42` we repeated 12 difficult targets from the workshop set. These were chosen because they were challenging. They are unsuitable for measuring overall accuracy. A match required both the returned part and the displayed name to pass the frozen alias check.
+
+| Gemini 3.5 Flash-Lite experiment | Names matched | Mean input tokens | Mean reported latency |
+| --- | ---: | ---: | ---: |
+| Existing detail and original | 3/12 | 5,156 | 5.1 s |
+| More comparison instructions | 4/12 | 5,265 | 4.9 s |
+| Higher reasoning setting (low) | 5/12 | 5,107 | 4.6 s |
+| Extra outlined view, minimal reasoning | 8/12 | 6,297 | 6.0 s |
+
+Each pair used the same original and detail bytes. The experimental outline went to every case in that comparison. It improved the middle brake pedal, tire valve core and sidewall on this run. It did not resolve the fluid circuit, lever damper or the two charging standards. Response variation and the very small sample matter.
+
+We then tested a server-generated view using three selections each for the brake and accelerator on one photo, plus three other controls. Both versions of the view got all six pedal names right. Asking for position evidence helped explain the choice, but some responses still described tread alone. In one control, Gemini mentioned a valve core inside the stem and named the stem. Describing a feature does not establish that the containing assembly is the selection.
+
+The app limits the extra view to small selected targets with a detail crop. It draws the outline on a temporary copy of the surrounding area only. Geometry, storage, photo identifiers and marking reads continue to use the original inputs. Large selections and unsupported images follow the existing path. A retry reuses the same derived bytes. The server withholds a specific pedal function without position evidence or when the names disagree. A claim about the steering idler arm needs a visible frame and center link connection. These checks cannot verify the model's description of the pixels.
+
+Reference points include the [pedal diagram in the vehicle handbook](https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/502706/FOI2016-00702_2320-D-128-201_Final.pdf#page=160), [adapted controls](https://www.nsw.gov.au/driving-boating-and-transport/driver-and-rider-licences/health-conditions-and-disability/driving-or-riding-disability/driving-assessments) and [Mevotech's linkage description](https://www.mevotech.com/product/steering-components/). The layout of one vehicle does not prove the layout of another.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

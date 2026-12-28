@@ -34,6 +34,7 @@ import {
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseInspectionPhotos, photoCaption, geminiPhotoParts, buildPhotoEvidencePrompt, type InspectionPhoto } from "./inspectionPhotos.shared.js";
+import { selectionLocator } from "./selectionLocator.js";
 
 type JsonObject = Record<string, unknown>;
 type LabelRescueTrigger = "too_blurry";
@@ -43,6 +44,7 @@ type ParsedIdentifyRequest = {
   photos: InspectionPhoto[];
   photoRelationship: PhotoRelationship;
   selectedPart?: SelectedPartReference;
+  locator?: Promise<string | undefined>;
   userMessage: string;
   labelRescueTrigger: LabelRescueTrigger | null;
   measurementContext: MeasurementContext | null;
@@ -1203,7 +1205,20 @@ function extractOllamaText(responseBody: JsonObject | null) {
   return null;
 }
 
-function fetchGeminiIdentify(
+async function identificationImages(parsed: ParsedIdentifyRequest) {
+  const parts = geminiPhotoParts(parsed.photos, parsed.selectedPart);
+  if (parsed.selectedPart?.cropPhotoId && !asksForMarking(parsed.userMessage)) {
+    // Retries use the same pixels, never another decode or an image from a different request.
+    parsed.locator ??= selectionLocator(parsed.photos[0], parsed.selectedPart);
+    const view = await parsed.locator;
+    if (view) parts.splice(2, 0,
+      { text: "Orientation aid derived from the same original. The turquoise outline marks the target within a wider view. Distinguish it from neighbors on both sides. Count any row in image order. The border is artificial. Do not cite the border or report coordinates on this view. Use the original for geometry. If the target is a pedal, first locate all visible pedals from left to right. In evidence state which position is outlined and what lies next to it. If the order is unclear, leave its function unresolved. Tread alone cannot establish function." },
+      { inline_data: { mime_type: "image/jpeg", data: view } });
+  }
+  return parts;
+}
+
+async function fetchGeminiIdentify(
   model: string,
   parsed: ParsedIdentifyRequest,
   ocr: { text: string; model: string } | null,
@@ -1217,6 +1232,7 @@ function fetchGeminiIdentify(
     return Promise.resolve(null);
   }
 
+  const images = await identificationImages(parsed);
   return fetch(endpoint, {
     method: "POST",
     signal: getGeminiFetchSignal(env, signal),
@@ -1232,7 +1248,7 @@ function fetchGeminiIdentify(
         {
           role: "user",
           parts: [
-            ...geminiPhotoParts(parsed.photos, parsed.selectedPart),
+            ...images,
             ...(ocr?.text ? [{ text: buildOcrContext(ocr.text) }] : []),
             ...(sourceContext ? [{ text: sourceContext }] : []),
             { text: buildIdentifyContextPrompt(parsed, true) },
@@ -1251,7 +1267,7 @@ function fetchGeminiIdentify(
   }).catch(() => null);
 }
 
-function fetchGeminiRescueIdentify(
+async function fetchGeminiRescueIdentify(
   model: string,
   parsed: ParsedIdentifyRequest,
   ocr: { text: string; model: string } | null,
@@ -1264,6 +1280,7 @@ function fetchGeminiRescueIdentify(
     return Promise.resolve(null);
   }
 
+  const images = await identificationImages(parsed);
   return fetch(endpoint, {
     method: "POST",
     signal: providerFetchSignal(Math.min(getIdentifyProviderTimeoutMs(env), 15_000), signal),
@@ -1288,7 +1305,7 @@ function fetchGeminiRescueIdentify(
         {
           role: "user",
           parts: [
-            ...geminiPhotoParts(parsed.photos, parsed.selectedPart),
+            ...images,
             ...(ocr?.text ? [{ text: buildOcrContext(ocr.text) }] : []),
             { text: buildIdentifyContextPrompt(parsed, true) },
             { text: parsed.userMessage },
@@ -2159,21 +2176,40 @@ function pedalName(name: string) {
   return guide && ["Accelerator pedal", "Brake pedal", "Clutch pedal"].includes(guide.name) ? guide.name : undefined;
 }
 
-const safetyConnections = new Set(["Brake fluid reservoir", "Clutch fluid reservoir", "Steering gearbox"]);
+const safetyConnections = new Set(["Brake fluid reservoir", "Clutch fluid reservoir", "Steering gearbox", "Idler arm"]);
 
 function selectedFunctionGap(result: IdentificationResult, selectedPart: SelectedPartReference, guide?: string) {
-  const pedal = pedalName(result.partName) ?? (result.primaryPart && pedalName(result.primaryPart.partName));
-  if (pedal && result.sceneObjects?.some(item => {
+  const titlePedal = pedalName(result.partName);
+  const primaryPedal = result.primaryPart && pedalName(result.primaryPart.partName);
+  const pedal = titlePedal ?? primaryPedal;
+  if ((titlePedal && primaryPedal && titlePedal !== primaryPedal) || (pedal && result.sceneObjects?.some(item => {
     const other = pedalName(item.name);
     return other && other !== pedal && item.rectangle && shareTargetCenter(selectedPart.rectangle, item.rectangle);
-  })) return "The scan assigned two different functions to the same pedal. Its position in the row is unresolved.";
+  }))) return "The scan assigned two different functions to the same pedal. Its position in the row is unresolved.";
 
-  if (!guide || !safetyConnections.has(guide)) return;
+  if (!pedal && (!guide || !safetyConnections.has(guide))) return;
   // A description of how the part normally works or a request for another photo is not a sighting.
   const uncertain = /\b(?:no|not|without|cannot|\w+n['’]t|unclear|hidden|obscured|assum\w*|possibly|likely|usually|normally|typically|often|may|might|if|could|would|should|check|show me)\b/i;
   const clues = [...result.evidence, ...result.visibleObservations, ...(result.primaryPart?.evidence ?? [])]
-    .flatMap(line => line.split(/[.!?;\n]/))
-    .filter(line => !uncertain.test(line));
+    .flatMap(line => line.split(/[.!;\n]/))
+    .filter(line => !uncertain.test(line) && !/\?|\b(?:neighbor\w*|neighbour\w*|another|adjacent|nearby|other (?:arm|pedal))\b/i.test(line));
+  if (pedal) {
+    // A right-hand footwell in the original is not the rightmost control in the row.
+    const relative = pedal === "Brake pedal"
+      ? /\b(?:(?:is|matches|on) (?:the )?(?:middle|cent(?:er|re)) pedal|between (?:the )?clutch and (?:the )?(?:gas|accelerator)|left of (?:the )?(?:gas|accelerator|throttle)|right of (?:the )?clutch)\b/i
+      : pedal === "Accelerator pedal"
+        ? /\b(?:(?:is|matches|on|at) (?:the )?(?:right[- ]?most|far right)|right of (?:the )?(?:brake|other|two|remaining) pedals?)\b/i
+        : /\b(?:left[- ]?most of (?:the )?(?:three|3) pedals|left of (?:the )?brake pedal)\b/i;
+    if (!clues.some(line => relative.test(line)))
+      return "The pedal row is unclear. The tread and the shape of a pad alone do not establish which pedal it is.";
+    return;
+  }
+  if (guide === "Idler arm") {
+    const linkage = /\b(?:pivot|arm|joint) (?:supports|attaches to|connects to|is linked to) (?:the )?cent(?:er|re) link\b/i;
+    if (!clues.some(line => /\b(?:frame|chassis)\b/i.test(line) && linkage.test(line)))
+      return "The bracket and pivot alone do not establish the function. The center link connection is unclear.";
+    return;
+  }
   if (guide === "Steering gearbox") {
     const input = /\b(?:input shaft|coupling) (?:from|to|connected to) (?:the )?steering (?:column|shaft)\b/i;
     const shaft = /\bsteering (?:column|shaft) (?:connects|attaches|leads|runs)(?: directly)? (?:to|into) (?:the )?(?:case|housing|gearbox|box|input shaft)\b/i;
@@ -2207,7 +2243,8 @@ function normalizeIdentificationResult(
     // The title and primary both claim to name the selection. Alternatives and
     // nearby objects can legitimately differ. Never guess based on a substring.
     const guide = primaryGuide?.name ?? titleGuide?.name;
-    preserveSafety ||= Boolean(guide && safetyConnections.has(guide));
+    preserveSafety ||= Boolean((guide && safetyConnections.has(guide)) || pedalName(result.partName)
+      || (primary && pedalName(primary.partName)));
     const gap = selectedFunctionGap(result, selectedPart, guide);
     if (gap || (primary && titleGuide && primaryGuide && titleGuide !== primaryGuide)) {
       preserveSafety ||= Boolean(gap || (primary && isSafetyCriticalCategory(getTrustedCandidateCategory(primary.scanCategory, primary.partName))));

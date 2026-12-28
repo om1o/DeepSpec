@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import sharp from "sharp";
+import * as locator from "./selectionLocator";
 import { createIdentifyResponse } from "./identify.shared";
 import { sceneSelectionInputs } from "../src/lib/sceneSelectionInputs";
 
@@ -31,6 +33,74 @@ async function identify(output: unknown, request: unknown = { photos, selectedPa
 afterEach(() => vi.restoreAllMocks());
 
 describe("selected image evidence", () => {
+  it("locates a small target between the unchanged detail and original with no third photo id", async () => {
+    // The phone stored this image rotated. In the displayed 600x400 original the target is red.
+    const image = await sharp({ create: { width: 400, height: 600, channels: 3, background: "white" } })
+      .composite([{ input: { create: { width: 40, height: 60, channels: 3, background: "red" } }, left: 80, top: 120 }])
+      .withMetadata({ orientation: 6 }).jpeg().toBuffer();
+    const base64 = image.toString("base64");
+    const selected = { ...selectedPart, rectangle: { x: 0.7, y: 0.2, width: 0.1, height: 0.1 } };
+    const input = [{ ...photos[0], imageBase64: "data:image/jpeg;base64," + base64 }, photos[1]];
+    const answer = await identify(scan, { photos: input, selectedPart: selected });
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
+    const body = JSON.parse(String(vi.mocked(globalThis.fetch).mock.calls[0][1]?.body));
+    const parts = body.contents[0].parts;
+    expect(parts[0].text).toContain("Photo 2");
+    expect(parts[1].inline_data.data).toBe("Y3JvcA==");
+    expect(parts[2].text).toContain("turquoise outline");
+    expect(parts[3].inline_data.mime_type).toBe("image/jpeg");
+    expect(parts[4].text).toContain("Photo 1");
+    expect(parts[5].inline_data.data).toBe(base64);
+    expect(parts[6].text).toContain(JSON.stringify(selected));
+    expect(parts[6].text).not.toContain("Photo 3");
+    expect(JSON.stringify(answer)).not.toContain(parts[3].inline_data.data);
+    const view = sharp(Buffer.from(parts[3].inline_data.data, "base64"));
+    expect((await view.metadata()).exif).toBeUndefined();
+    const { data, info } = await view.raw().toBuffer({ resolveWithObject: true });
+    expect(info).toMatchObject({ width: 640, height: 341, channels: 3 });
+    const pixel = (x: number, y: number) => [...data.subarray((y * info.width + x) * 3, (y * info.width + x) * 3 + 3)];
+    expect(pixel(320, 170)[0]).toBeGreaterThan(230);
+    expect(pixel(320, 170)[1]).toBeLessThan(30);
+    const [red, green, blue] = pixel(253, 170);
+    expect(green - red).toBeGreaterThan(100);
+    expect(blue - red).toBeGreaterThan(80);
+  });
+
+  it("keeps the outline visible at a corner and reuses it on a compact retry", async () => {
+    const image = await sharp({ create: { width: 400, height: 400, channels: 3, background: "white" } }).png().toBuffer();
+    const input = [{ ...photos[0], imageBase64: "data:image/png;base64," + image.toString("base64") }, photos[1]];
+    const build = vi.spyOn(locator, "selectionLocator");
+    const spy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("{}", { status: 503 }))
+      .mockResolvedValueOnce(Response.json({
+        candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(scan) }] } }],
+      }));
+    const response = await createIdentifyResponse({
+      photos: input, selectedPart: { ...selectedPart, rectangle: { x: 0, y: 0, width: 0.1, height: 0.1 } },
+    }, { GEMINI_API_KEY: "test-key" });
+    expect(response.status).toBe(200);
+    const views = spy.mock.calls.map(call => JSON.parse(String(call[1]?.body)).contents[0].parts[3].inline_data.data);
+    expect(views).toEqual([views[0], views[0]]);
+    expect(build).toHaveBeenCalledOnce();
+    const { data, info } = await sharp(Buffer.from(views[0], "base64")).raw().toBuffer({ resolveWithObject: true });
+    for (const offset of [60, 60 * info.width]) {
+      expect(data[offset * 3 + 1] - data[offset * 3]).toBeGreaterThan(90);
+    }
+  });
+
+  it.each(["marking", "large", "tiny", "malformed", "mismatched"])("omits the locator for a %s input", async variant => {
+    const image = await sharp({ create: { width: 200, height: 200, channels: 3, background: "grey" } }).png().toBuffer();
+    const data = variant === "malformed" ? "iVBORw0KGgoAAAANSUhEUg==" : image.toString("base64");
+    const mime = variant === "mismatched" ? "image/jpeg" : "image/png";
+    const input = [{ ...photos[0], imageBase64: "data:" + mime + ";base64," + data }, photos[1]];
+    const size = variant === "large" ? 0.5 : variant === "tiny" ? 0.001 : 0.1;
+    await identify(scan, { photos: input, selectedPart: { ...selectedPart, rectangle: { x: 0, y: 0, width: size, height: size } },
+      userMessage: variant === "marking" ? "Read the selected marking." : undefined });
+    const body = JSON.parse(String(vi.mocked(globalThis.fetch).mock.calls[0][1]?.body));
+    expect(body.contents[0].parts[3].inline_data.data).toBe(data);
+    expect(JSON.stringify(body)).not.toContain("turquoise outline");
+  });
+
   const pedalBox = { x: 0.714, y: 0.755, width: 0.058, height: 0.076 };
   const otherPedal = { x: 0.722, y: 0.768, width: 0.035, height: 0.045 };
   const pedalSelection = { ...selectedPart, rectangle: pedalBox };
@@ -63,6 +133,52 @@ describe("selected image evidence", () => {
     expect(result.sceneObjects?.map(part => part.name)).toEqual(["Clutch pedal"]);
     expect(sceneSelectionInputs(result, undefined, pedalSelection).map(part => part.name))
       .toEqual(["Identity unresolved", "Clutch pedal"]);
+  });
+
+  it.each([
+    ["Accelerator pedal", "Textured pad near the right side of the footwell."],
+    ["Gas pedal", "A pedal with vertical ribs, possibly rightmost in the row."],
+    ["Accelerator pedal", "The center pedal has round bumps."],
+    ["Accelerator pedal", "The selected pedal is in the center. The rightmost pedal is narrow."],
+    ["Accelerator pedal", "Is this pedal the rightmost of three pedals?"],
+    ["Accelerator pedal", "The neighboring pedal is right of the brake pedal."],
+    ["Clutch pedal", "The pedal is the leftmost of two pedals."],
+    ["Brake pedal", "The pad is rectangular with rubber grips."],
+    ["Clutch pedal", "A pedal pad on the left of the photo."],
+  ])("does not identify a selected %s from its tread or an unsupported position", async (partName, clue) => {
+    const result = await identify({
+      ...pedalAnswer, partName, primaryPart: { ...primary, partName, evidence: [clue] },
+      evidence: [clue], visibleObservations: [], sceneObjects: [{ ...pedal, name: partName }],
+    }, { photos, selectedPart: pedalSelection });
+    expect(result).toMatchObject({ partName: "Unidentified car part", confidence: "low",
+      needsBetterPhoto: true, isSafetyCritical: true, safetyTriage: "needs_professional" });
+    expect(result.visibleObservations[0]).toMatch(/pedal row/i);
+    expect(result.sceneObjects).toEqual([]);
+    expect(result.nextAction).toMatch(/qualified mechanic/);
+  });
+
+  it.each([
+    ["Brake pedal", "The rectangular pad matches the center pedal in the row."],
+    ["Accelerator pedal", "The long pad is the rightmost of three pedals."],
+    ["Clutch pedal", "The selected pedal is to the left of the brake pedal."],
+  ])("keeps %s when the selected pedal's relative position is described", async (partName, clue) => {
+    const result = await identify({
+      ...scan, partName, primaryPart: { ...primary, partName, evidence: [clue] }, evidence: [], visibleObservations: [clue],
+    }, { photos, selectedPart: pedalSelection });
+    expect(result.partName).toBe(partName);
+    expect(result.isSafetyCritical).toBe(true);
+  });
+
+  it.each([
+    ["Accelerator pedal", "Brake pedal pad"],
+    ["Throttle pedal assembly", "Clutch pedal"],
+  ])("clears both %s and its contradictory primary %s even without scene boxes", async (partName, alternative) => {
+    const result = await identify({
+      ...pedalAnswer, partName, primaryPart: { ...primary, partName: alternative }, sceneObjects: [],
+    }, { photos, selectedPart: pedalSelection });
+    expect(result).toMatchObject({ partName: "Unidentified car part", confidence: "low",
+      needsBetterPhoto: true, isSafetyCritical: true, safetyTriage: "needs_professional" });
+    expect(JSON.stringify(result)).not.toMatch(/accelerator|brake pedal|clutch pedal|throttle/i);
   });
 
   it.each([
@@ -104,6 +220,10 @@ describe("selected image evidence", () => {
   });
 
   it.each([
+    ["Idler arm", "The arms and pivoting bracket are attached to the frame."],
+    ["Idler arm", "The neighboring arm connects to the center link."],
+    ["Steering idler arm", "Another frame-mounted pivot arm supports the center link."],
+    ["Steering idler arm", "A pivot bracket next to another arm attached to the center link."],
     ["Brake Fluid Reservoir", "The translucent body has a stepped ribbed cap."],
     ["Clutch fluid reservoir", "A round cap and a small container near the firewall."],
     ["Brake fluid reservoir", "No connection to the brake master cylinder is visible."],
@@ -137,6 +257,7 @@ describe("selected image evidence", () => {
   });
 
   it.each([
+    ["Steering idler arm", "The frame-mounted pivot arm supports the center link at its free end."],
     ["Brake fluid reservoir", "The reservoir is seated directly on the brake master cylinder beside the booster."],
     ["Clutch fluid reservoir", "The feed hose leads to the clutch master cylinder."],
     ["Steering box", "Input shaft from the steering column and a pitman arm on the output shaft."],
