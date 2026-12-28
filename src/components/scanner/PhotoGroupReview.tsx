@@ -1,6 +1,6 @@
 import { SCAN_PHOTO_LABELS, type PhotoRelationship, type ScanPhoto, type ScanPhotoLabel, type ShopVehicleContext, type VisualFocusBox } from "../../types";
 import { photoRelationshipDescription, photoRelationshipOrUnknown } from "../../lib/photoRelationship";
-import { vehicleContextDetails } from "../../lib/vehicleContext";
+import { vehicleContextDetails, vehicleDisplayName } from "../../lib/vehicleContext";
 import { PHOTO_LABEL_TEXT } from "../../lib/photoLabels";
 import { Link } from "react-router-dom";
 import { useRef, useState, type ReactNode } from "react";
@@ -32,6 +32,8 @@ export function PhotoGroupReview({ photos, photoRelationship, busy, message, com
   const [editing, setEditing] = useState<ScanPhoto | null>(null);
   const chooseButton = useRef<HTMLButtonElement>(null);
   const singleUpload = allowPartSelection && photos.length === 1;
+  const car = vehicleDisplayName(vehicleContext);
+  const firstOnly = photos.length > 1 && photoRelationshipOrUnknown(photoRelationship) !== "same_part_or_area";
   const analyze = <button type="button" disabled={busy} onClick={() => onAnalyze()} className="min-h-11 rounded-lg bg-white px-3 py-2 text-sm font-bold text-slate-950 disabled:opacity-40">{savedActionLabel ?? (savedForComponent ? "Finish component link" : `Analyze ${photos.length} ${photos.length === 1 ? "photo" : "photos"}`)}</button>;
   if (allowPartSelection && editing && editing.id === photos[0]?.id && editing.imageBase64 === photos[0].imageBase64) {
     const cancel = () => {
@@ -83,7 +85,13 @@ export function PhotoGroupReview({ photos, photoRelationship, busy, message, com
       </fieldset> : null}
       {referenceNode}
       {componentMapId ? <p className="rounded border border-white/20 p-3">This scan is linked to a component in your saved overview. The photo relationship is recorded separately. <Link to={`/result/${encodeURIComponent(componentMapId)}`} className="underline">Open component map</Link>{savedForComponent ? " The scan is already saved. Resume its link without running AI again." : ""}</p> : null}
-      {vehicleContext ? <details className="rounded border border-white/20 p-3"><summary className="cursor-pointer font-semibold">{photos.length > 1 && photoRelationshipOrUnknown(photoRelationship) !== "same_part_or_area" ? "Car details for Photo 1" : "Car details saved with these photos"}</summary><dl className="mt-2 space-y-2">{vehicleContextDetails(vehicleContext).map(([label, value]) => <div key={label}><dt className="font-semibold">{label}</dt><dd>{value}</dd></div>)}</dl></details>
+      {vehicleContext ? <details className="rounded border border-white/20 [overflow-wrap:anywhere]">
+        <summary className="min-h-11 cursor-pointer px-3 py-2 font-semibold">
+          {firstOnly ? "Car details for Photo 1" : car ? "Car details" : "Car details saved with these photos"}
+          {car && <span className="block truncate text-sm font-normal text-cyan-100">{car}</span>}
+        </summary>
+        <dl className="space-y-2 p-3 pt-0">{vehicleContextDetails(vehicleContext).map(([label, value]) => <div key={label}><dt className="font-semibold">{label}</dt><dd>{value}</dd></div>)}</dl>
+      </details>
         : singleUpload ? null : <p className="text-sm text-slate-300">{vehicleContext === undefined && componentMapId ? "These older component photos use the saved overview's vehicle details." : "No vehicle details were saved with these photos. Analysis can describe visible features; vehicle-specific details need confirmation."}</p>}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{photos.map((photo, index) => <article key={photo.id} className="rounded-xl border border-white/20 p-3">
         {index === 0 && !singleUpload ? <p className="mb-2 text-sm font-semibold">Main photo · identification and component selection</p> : null}

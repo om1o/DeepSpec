@@ -888,7 +888,8 @@ describe("Scanner", () => {
       expect.objectContaining({ id: "photo-1", label: "overview", imageBase64: savedLookups[0].frame.imageBase64 }),
       expect.objectContaining({ id: "photo-2", label: "close_up", imageBase64: "data:image/jpeg;base64,target-crop" }),
     ]);
-    await userEvent.click(screen.getByRole("button", { name: "2. Close-up" }));
+    expect(savedLookups[0].selectedPart?.cropPhotoId).toBe("photo-2");
+    await userEvent.click(screen.getByRole("button", { name: "2. Selected area" }));
     expect(screen.getByAltText("Reviewed scan photo")).toHaveAttribute("src", "data:image/jpeg;base64,target-crop");
     expect(screen.getByTestId("focused-part-overlay")).toHaveAttribute("data-focus-mode", "full_frame");
     expect(screen.queryByTestId("isolated-part-image")).not.toBeInTheDocument();
@@ -2205,6 +2206,21 @@ describe("Scanner", () => {
     expect(getLookups().find((lookup) => lookup.id === target.lookupId)?.photos?.[0].label).toBe("close_up");
     expect(getLookups().find((lookup) => lookup.id === target.lookupId)?.vehicleContext).toMatchObject({ year: "2015", make: "Honda", model: "Civic", engine: "1.8L" });
     await waitFor(() => expect(draftStore.has("test-user:capture")).toBe(false));
+  });
+
+  it("shows the saved car and returns focus after canceling a change", async () => {
+    expect(saveVehicleProfile({ year: "2006", make: "Lincoln", model: "LS", vin: "1HGCM82633A004352", notes: "private" }).ok).toBe(true);
+    render(<MemoryRouter><Scanner /></MemoryRouter>);
+    const open = screen.getByRole("button", { name: "Car details" });
+    expect(open).toHaveTextContent("2006 Lincoln LS");
+    expect(open).not.toHaveTextContent(/1HGCM|private/);
+    await userEvent.click(open);
+    const dialog = screen.getByRole("dialog", { name: "Car details for new photos" });
+    await userEvent.clear(within(dialog).getByRole("textbox", { name: "Model" }));
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    await waitFor(() => expect(open).toHaveFocus());
+    expect(open).toHaveTextContent("2006 Lincoln LS");
+    expect(dialog).not.toBeInTheDocument();
   });
 
   it("freezes selected vehicle details before camera analysis and bypasses the image-only cache", async () => {

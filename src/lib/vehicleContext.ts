@@ -22,6 +22,11 @@ function validTimestamp(value: unknown): value is string {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value) && Number.isFinite(Date.parse(value));
 }
 
+/** Short display for a selected car. Exclude VIN, notes and other job fields. */
+export function vehicleDisplayName(context?: VehicleContext | null) {
+  return [context?.year, context?.make, context?.model].map(value => value?.trim()).filter(Boolean).join(" ");
+}
+
 export function vinFormatHint(vin?: string) {
   if (vin?.trim() && !normalizeVehicleReferenceQuery({ vin })) {
     return "To confirm a VIN, check all 17 letters and digits. The letters I, O and Q are excluded.";

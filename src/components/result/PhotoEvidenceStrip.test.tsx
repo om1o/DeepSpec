@@ -17,9 +17,11 @@ describe("photo relationship beside the original-photo strip", () => {
     const { rerender } = render(<PhotoEvidenceStrip photos={group} selectedPart={{ photoId: photos[0].id, cropPhotoId: crop.id, rectangle }}
       photoRelationship="independent" onSelect={vi.fn()} />);
     expect(screen.getByText(/Photo 3 is a crop of Photo 1/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "3. Selected area" })).toBeVisible();
     expect(screen.getByLabelText("Photo relationship")).toHaveTextContent("Independent examples");
     rerender(<PhotoEvidenceStrip photos={group} selectedPart={{ photoId: photos[0].id, rectangle }} onSelect={vi.fn()} />);
     expect(screen.queryByText(/is a crop/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "3. Close-up" })).toBeVisible();
   });
   it.each([
     ["same_part_or_area", "Same part or area of one car — reported by the user, not independently verified."],

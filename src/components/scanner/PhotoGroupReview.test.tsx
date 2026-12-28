@@ -12,6 +12,16 @@ const callbacks = () => ({ onChange: vi.fn(), onRelationshipChange: vi.fn(), onA
 const guide: RequestedEvidenceGuide = { version: 1, kind: "marking", request: "Photograph the stamped number beside the lower bolt.", purpose: "A readable marking may distinguish the two candidate housings.", photoIds: ["earlier-photo"] };
 
 describe("PhotoGroupReview", () => {
+  it("shows the car attached to the draft before analysis without exposing private details in the summary", () => {
+    const context = { year: "1991", make: "Toyota", model: "Camry", vin: "1HGCM82633A004352", notes: "PRIVATE", customerName: "PRIVATE" };
+    const { rerender } = render(<PhotoGroupReview photos={[photos[0]]} allowPartSelection vehicleContext={context} busy={false} message={null} {...callbacks()} />);
+    const summary = screen.getByText("1991 Toyota Camry").closest("summary");
+    expect(summary).toBeVisible();
+    expect(summary).not.toHaveTextContent(/1HGCM|PRIVATE|confirmed/i);
+    rerender(<PhotoGroupReview photos={photos} allowPartSelection photoRelationship="independent" vehicleContext={context} busy={false} message={null} {...callbacks()} />);
+    expect(screen.getByText("1991 Toyota Camry").closest("summary")).toHaveTextContent(/Photo 1/);
+  });
+
   it("places both choices with the single upload and restores keyboard focus on cancel", async () => {
     const actions = callbacks();
     render(<PhotoGroupReview photos={[photos[0]]} allowPartSelection busy={false} message={null} {...actions} />);

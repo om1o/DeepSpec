@@ -459,7 +459,7 @@ describe("Result", () => {
     expect(screen.getByAltText("Captured car part")).toHaveAttribute("src", frame.imageBase64);
     expect(screen.getByText(/Photo 2 is a crop of Photo 1/)).toBeVisible();
     expect(screen.queryByText(/Relationship unknown/)).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "2. Close-up" }));
+    await userEvent.click(screen.getByRole("button", { name: "2. Selected area" }));
     expect(screen.getByAltText("Captured car part")).toHaveAttribute("src", detailImage);
   });
 

@@ -29,7 +29,7 @@ export function PhotoEvidenceStrip({ photos, photoRelationship, pipelineVersion,
         }}
         className={preview ? "min-w-0 rounded-xl border border-white/25 bg-white/5 p-2 text-sm font-semibold last:border-cyan-300/60 last:text-cyan-100" : "min-w-28 rounded-lg border border-white/25 p-2 text-left text-xs aria-pressed:border-white aria-pressed:bg-slate-700"}>
         <img src={photo.imageBase64} alt="" className={preview ? "mb-1 h-[clamp(76px,16dvh,160px)] w-full rounded object-contain" : "mb-1 h-12 w-full rounded object-contain"} />
-        {index + 1}. {index === cropIndex && previous ? "Earlier crop" : preview && index === cropIndex ? "Selected area" : PHOTO_LABEL_TEXT[photo.label]}
+        {index + 1}. {index === cropIndex ? (previous ? "Earlier crop" : "Selected area") : PHOTO_LABEL_TEXT[photo.label]}
       </button>)}
     </div>
     {changeNotice}

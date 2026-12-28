@@ -32,7 +32,7 @@ import { ScanSources } from "../components/result/ScanSources";
 import { CropBox } from "../components/scanner/CropBox";
 import { PhotoGroupReview, RequestedEvidenceCaptureGuide } from "../components/scanner/PhotoGroupReview";
 import { VehicleContextEditor } from "../components/vehicle/VehicleContextEditor";
-import { normalizeVehicleContext, vehicleContextsMatch } from "../lib/vehicleContext";
+import { normalizeVehicleContext, vehicleContextsMatch, vehicleDisplayName } from "../lib/vehicleContext";
 import { readVehicleProfile, saveVehicleProfile } from "../services/vehicleProfile";
 import { MAX_INSPECTION_PHOTOS, photoGroupsMatch, photoDraftsMatch, componentCaptureTargetsMatch, comparisonCaptureTargetsMatch, hasPhotoDraftContext, hasPhotoDraftComparison, upgradePhotoDraft, readPhotoDraftEnvelope, replacePhotoDraftEnvelopeIfMatches, type PhotoDraftEnvelope, type PhotoDraftKind } from "../services/photoDraft";
 import { isCropBoxEnabled } from "../components/scanner/cropBoxGeometry";
@@ -226,6 +226,12 @@ export default function Scanner() {
   const [vehicleProfile, setVehicleProfile] = useState<ShopVehicleContext | undefined>(() => initialVehicleProfile.ok ? initialVehicleProfile.value : undefined);
   const [vehicleEdit, setVehicleEdit] = useState<ShopVehicleContext | undefined>(vehicleProfile);
   const [showVehicleEditor, setShowVehicleEditor] = useState(false);
+  const carDetailsButton = useRef<HTMLButtonElement>(null);
+  const selectedCar = vehicleDisplayName(vehicleProfile);
+  function closeVehicleEditor() {
+    setShowVehicleEditor(false);
+    requestAnimationFrame(() => carDetailsButton.current?.focus());
+  }
   const [vehicleMessage, setVehicleMessage] = useState<string | null>(() => initialVehicleProfile.ok ? null : initialVehicleProfile.message);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [uploadEnvelope, setPhotoDraft] = useState<PhotoDraftEnvelope | null>(null);
@@ -1445,12 +1451,28 @@ export default function Scanner() {
         <div className="flex flex-col items-center">
           <BrandLockup size="sm" />
         </div>
-        {!activeShopJob && !routeCaptureTarget && !routeComparisonTarget ? <button type="button" disabled={isAnalyzing || photoDraftBusy || Boolean(scanReview)} onClick={() => { setVehicleEdit(vehicleProfile); setShowVehicleEditor(true); }} className="min-h-11 rounded-full border border-white/25 bg-slate-950/80 px-3 py-2 text-sm disabled:opacity-40">Car details</button> : <div className="size-10" aria-hidden="true" />}
+        {!activeShopJob && !routeCaptureTarget && !routeComparisonTarget ? <button type="button" ref={carDetailsButton}
+          disabled={isAnalyzing || photoDraftBusy || Boolean(scanReview)} aria-label="Car details" aria-description={selectedCar || undefined}
+          onClick={() => { setVehicleEdit(vehicleProfile); setShowVehicleEditor(true); }}
+          className="min-h-11 min-w-0 max-w-[38%] rounded-2xl border border-white/25 bg-slate-950/80 px-3 py-2 text-sm disabled:opacity-40">
+          Car details
+          {vehicleProfile && <span className="block truncate text-xs text-cyan-100">{selectedCar || "In use"}</span>}
+        </button> : <div className="size-10" aria-hidden="true" />}
       </header>
 
-      {showVehicleEditor ? <section role="dialog" aria-modal="true" aria-label="Car details for new photos" className="fixed inset-0 z-[90] overflow-y-auto bg-slate-950 p-5 text-white">
+      {showVehicleEditor ? <dialog aria-modal="true" aria-label="Car details for new photos"
+        className="fixed inset-0 z-[90] m-0 h-full max-h-none w-full max-w-none overflow-y-auto border-0 bg-slate-950 p-5 text-white"
+        ref={dialog => {
+          if (!dialog || dialog.open) return;
+          if (dialog.showModal) dialog.showModal();
+          else dialog.open = true;
+        }}
+        onCancel={event => { event.preventDefault(); closeVehicleEditor(); }}>
         <div className="mx-auto max-w-3xl space-y-5">
-          <h2 className="text-xl font-semibold">Car details for new photos</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-xl font-semibold">Car details for new photos</h2>
+            <button type="button" onClick={closeVehicleEditor} className="min-h-11 rounded border border-white/30 px-3 text-sm">Close</button>
+          </div>
           <p>Save the car you are inspecting. These details are remembered on this device for new photos. Saved scans and unfinished photo groups keep their original details.</p>
           <VehicleContextEditor value={vehicleEdit} onChange={setVehicleEdit} />
           {vehicleMessage ? <p role="status">{vehicleMessage}</p> : null}
@@ -1458,14 +1480,14 @@ export default function Scanner() {
             <button type="button" onClick={() => {
               const saved = saveVehicleProfile(vehicleEdit, accountScopeRef.current);
               if (!saved.ok) { setVehicleMessage(saved.message); return; }
-              setVehicleProfile(saved.value); setVehicleEdit(saved.value); setVehicleMessage(null); setShowVehicleEditor(false);
+              setVehicleProfile(saved.value); setVehicleEdit(saved.value); setVehicleMessage(null); closeVehicleEditor();
               retakeVehicleSnapshotRef.current = null; pendingGuidedRetakeRef.current = false;
             }} className="rounded bg-white px-4 py-3 font-semibold text-slate-950">Use these details for new photos</button>
             <button type="button" onClick={() => { setVehicleEdit(undefined); setVehicleMessage("No car selected. Save to use no vehicle details for new photos."); }} className="rounded border px-4 py-3">Clear selected car</button>
-            <button type="button" onClick={() => setShowVehicleEditor(false)} className="rounded border px-4 py-3">Cancel</button>
+            <button type="button" onClick={closeVehicleEditor} className="rounded border px-4 py-3">Cancel</button>
           </div>
         </div>
-      </section> : null}
+      </dialog> : null}
 
       {routeCaptureError && !showPhotoDraft ? <p role="alert" className={`${captureNoticePosition} z-30 rounded-xl bg-slate-950/90 p-3 text-sm`}>{routeCaptureError}</p> : null}
       {activeComparisonTarget && !showPhotoDraft && !scanReview ? <div className={`${captureNoticePosition} z-30 max-h-[40vh] space-y-3 overflow-y-auto rounded-xl bg-slate-950/95 p-3 text-sm`}>
@@ -2161,11 +2183,11 @@ function ScanResultCard({
       {!collapsed ? (
       <div className="mt-4 space-y-3">
         {review.lookup ? <div className="grid grid-cols-2 gap-2">
-          <Link to={`/result/${review.lookup.id}`} state={withAccountRouteState({ ...review.scanState, savedLookup: review.lookup })} className="rounded-full border border-white/20 bg-white/5 px-3 py-3 text-center text-xs font-extrabold">
+          <Link to={`/result/${review.lookup.id}`} state={withAccountRouteState({ ...review.scanState, savedLookup: review.lookup })} className="flex min-h-11 items-center justify-center rounded-full border border-white/20 bg-white/5 px-3 py-3 text-center text-sm font-extrabold">
             {!result && !needsSignIn && !["scan_limit_reached", "unsupported_photo_count", "response_blocked", "quality_rejected"].includes(review.scanState.errorCode ?? "") ? "Review and retry" : "Open AI view"}
           </Link>
           {result ? (
-            <Link to={`/result/${review.lookup.id}/chat`} className="rounded-full border border-white/70 bg-[linear-gradient(180deg,#fff,#dce4eb)] px-3 py-3 text-center text-xs font-extrabold text-[#0b1520] shadow-[inset_0_1px_0_#fff,0_6px_18px_rgba(0,0,0,.18)]">Ask DeepSpec</Link>
+            <Link to={`/result/${review.lookup.id}/chat`} className="flex min-h-11 items-center justify-center rounded-full border border-white/70 bg-[linear-gradient(180deg,#fff,#dce4eb)] px-3 py-3 text-center text-sm font-extrabold text-[#0b1520] shadow-[inset_0_1px_0_#fff,0_6px_18px_rgba(0,0,0,.18)]">Ask DeepSpec</Link>
           ) : review.scanState.errorCode === "scan_limit_reached" ? (
             <Link to="/account" className="rounded-full bg-white px-3 py-3 text-center text-xs font-extrabold text-[#0b1520]">View account</Link>
           ) : review.scanState.errorCode === "unsupported_photo_count" ? (
