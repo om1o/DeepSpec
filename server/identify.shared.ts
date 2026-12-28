@@ -2191,14 +2191,14 @@ function selectedFunctionGap(result: IdentificationResult, selectedPart: Selecte
   // A description of how the part normally works or a request for another photo is not a sighting.
   const uncertain = /\b(?:no|not|without|cannot|\w+n['’]t|unclear|hidden|obscured|assum\w*|possibly|likely|usually|normally|typically|often|may|might|if|could|would|should|check|show me)\b/i;
   const clues = [...result.evidence, ...result.visibleObservations, ...(result.primaryPart?.evidence ?? [])]
-    .flatMap(line => line.split(/[.!;\n]/))
+    .flatMap(line => line.split(/[.!;\n]/).map(clause => clause.split(/\badjacent to\b/i)[0]))
     .filter(line => !uncertain.test(line) && !/\?|\b(?:neighbor\w*|neighbour\w*|another|adjacent|nearby|other (?:arm|pedal))\b/i.test(line));
   if (pedal) {
     // A right-hand footwell in the original is not the rightmost control in the row.
     const relative = pedal === "Brake pedal"
       ? /\b(?:(?:is|matches|on) (?:the )?(?:middle|cent(?:er|re)) pedal|between (?:the )?clutch and (?:the )?(?:gas|accelerator)|left of (?:the )?(?:gas|accelerator|throttle)|right of (?:the )?clutch)\b/i
       : pedal === "Accelerator pedal"
-        ? /\b(?:(?:is|matches|on|at) (?:the )?(?:right[- ]?most|far right)|right of (?:the )?(?:brake|other|two|remaining) pedals?)\b/i
+        ? /\b(?:(?:is|matches|on|at|positioned as) (?:the )?(?:right[- ]?most|far right)|right of (?:the )?(?:brake|other|two|remaining) pedals?)\b/i
         : /\b(?:left[- ]?most of (?:the )?(?:three|3) pedals|left of (?:the )?brake pedal)\b/i;
     if (!clues.some(line => relative.test(line)))
       return "The pedal row is unclear. The tread and the shape of a pad alone do not establish which pedal it is.";

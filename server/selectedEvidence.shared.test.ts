@@ -142,6 +142,8 @@ describe("selected image evidence", () => {
     ["Accelerator pedal", "The selected pedal is in the center. The rightmost pedal is narrow."],
     ["Accelerator pedal", "Is this pedal the rightmost of three pedals?"],
     ["Accelerator pedal", "The neighboring pedal is right of the brake pedal."],
+    ["Accelerator pedal", "The adjacent pedal is positioned as the rightmost pedal in the row."],
+    ["Accelerator pedal", "The pedal is adjacent to the pad on the rightmost side of the row."],
     ["Clutch pedal", "The pedal is the leftmost of two pedals."],
     ["Brake pedal", "The pad is rectangular with rubber grips."],
     ["Clutch pedal", "A pedal pad on the left of the photo."],
@@ -160,6 +162,7 @@ describe("selected image evidence", () => {
   it.each([
     ["Brake pedal", "The rectangular pad matches the center pedal in the row."],
     ["Accelerator pedal", "The long pad is the rightmost of three pedals."],
+    ["Accelerator pedal", "It is positioned as the rightmost pedal in the footwell adjacent to the center console structure."],
     ["Clutch pedal", "The selected pedal is to the left of the brake pedal."],
   ])("keeps %s when the selected pedal's relative position is described", async (partName, clue) => {
     const result = await identify({
