@@ -66,6 +66,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
   const [searchSuggestionsByMessage, setSearchSuggestionsByMessage] = useState<Record<string, string>>({});
   const pendingOptionsRef = useRef<ResearchOptions | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const lastAnswerRef = useRef<HTMLElement | null>(null);
   const questionRef = useRef<HTMLTextAreaElement | null>(null);
   const isChatDisabled = errorCode === "feature_disabled";
 
@@ -154,7 +155,10 @@ function ChatConversation({ id }: { id: string | undefined }) {
 
   useEffect(() => {
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    messagesEndRef.current?.scrollIntoView?.({ behavior: reducedMotion ? "auto" : "smooth", block: "end" });
+    const answer = isSending ? null : lastAnswerRef.current;
+    (answer ?? messagesEndRef.current)?.scrollIntoView?.({
+      behavior: reducedMotion ? "auto" : "smooth", block: answer ? "start" : "end",
+    });
   }, [lookup?.chatHistory.length, isSending]);
 
   useEffect(() => {
@@ -459,9 +463,10 @@ function ChatConversation({ id }: { id: string | undefined }) {
 
             <div className="ds-chat-log" role="log" aria-label="Conversation" aria-live="polite">
               {visibleMessages.length > 0 ? (
-                visibleMessages.map((message) => (
+                visibleMessages.map((message, index) => (
                   <article
                     key={message.id}
+                    ref={index === visibleMessages.length - 1 && message.role === "assistant" ? lastAnswerRef : undefined}
                     className={message.role === "user" ? "ds-chat-message ds-chat-message-user ml-auto" : "ds-chat-message ds-chat-message-assistant mr-auto"}
                   >
                     <p className="mb-1 text-xs font-bold opacity-80">{message.role === "user" ? "You" : "DeepSpec"}

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { IdentificationResult, Lookup, VisualFocusBox } from "../../types";
 import { answerPredatesSelection } from "../../lib/selectedPart";
+import { vehicleDisplayName } from "../../lib/vehicleContext";
 import { ScanSources } from "../result/ScanSources";
 import ScanThumb from "../ui/ScanThumb";
 import { getTrustedFocusBox } from "./scanEvidenceGeometry";
@@ -28,6 +29,9 @@ export function ScanEvidencePanel({ lookup, onDraftQuestion }: ScanEvidencePanel
   const items = useMemo(() => result ? buildEvidenceItems(result) : [], [result]);
   const [selectedId, setSelectedId] = useState<EvidenceItem["id"]>("identity");
   const [viewedPhotoId, setSelectedPhotoId] = useState<string>();
+  const [expandedReply, setExpandedReply] = useState<string>();
+  const reply = changed ? undefined : lookup.chatHistory.filter(message => message.role === "assistant").at(-1)?.id;
+  const compact = Boolean(reply && expandedReply !== reply);
   const cropPhotoId = lookup.photos?.find((photo) => photo.id === lookup.selectedPart?.cropPhotoId)?.id;
   const selectedPhotoId = viewedPhotoId ?? cropPhotoId;
   const selectedPhoto = lookup.photos?.find((photo) => photo.id === selectedPhotoId);
@@ -38,12 +42,15 @@ export function ScanEvidencePanel({ lookup, onDraftQuestion }: ScanEvidencePanel
   const modelRun = result?.modelRun;
 
   return (
-    <aside className="ds-evidence-panel" aria-label="Scan evidence workspace">
+    <aside className="ds-evidence-panel" aria-label="Scan evidence workspace" data-compact={compact}>
       <header className="ds-evidence-heading">
         <div>
-          <p className="ds-eyebrow">PHOTO EVIDENCE</p>
+          <p className="ds-eyebrow">{vehicleDisplayName(lookup.vehicleContext) || "PHOTO EVIDENCE"}</p>
           <h2>{partName}</h2>
         </div>
+        {reply && <button type="button" className="ds-evidence-toggle"
+          aria-expanded={!compact} aria-label={compact ? "Show photos and scan details" : "Hide photos and scan details"}
+          onClick={() => setExpandedReply(compact ? reply : undefined)}>{compact ? "Photos" : "Hide photos"}</button>}
         <Link to={`/result/${lookup.id}`} className="ds-evidence-open">Full result</Link>
       </header>
 

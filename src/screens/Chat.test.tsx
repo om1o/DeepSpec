@@ -79,6 +79,36 @@ describe("Chat", () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
+  it("opens a saved conversation at the latest answer and lets the reader bring back photo evidence", async () => {
+    const saved = { ...lookup, vehicleContext: { year: "2006", make: "Lincoln", model: "LS", notes: "private workshop note" },
+      chatHistory: [createChatMessage("user", "What can you see?"), createChatMessage("assistant", "### Observations\n* Raised emblem\n* Molded cover")] };
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([saved]));
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      renderChat(`/result/${lookup.id}/chat`);
+      const answer = (await screen.findByText("Raised emblem")).closest("article");
+      expect(scroll.mock.contexts.at(-1)).toBe(answer);
+      expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({ block: "start" }));
+      const panel = screen.getByRole("complementary", { name: "Scan evidence workspace" });
+      const toggle = within(panel).getByRole("button", { name: "Show photos and scan details" });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(panel).toHaveAttribute("data-compact", "true");
+      expect(panel).toHaveTextContent("2006 Lincoln LS");
+      expect(panel).not.toHaveTextContent("private workshop note");
+      await userEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(panel).toHaveAttribute("data-compact", "false");
+      await userEvent.click(toggle);
+      expect(toggle).toHaveFocus();
+      expect(sendFollowUpDetailsMock).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(Element.prototype, "scrollIntoView", original);
+      else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
   it("shows the professional safety action on a safety-critical conversation", async () => {
     const critical = { ...lookup, result: { ...lookup.result!, scanCategory: "brakes" as const, isSafetyCritical: true, safetyTriage: "needs_professional" as const } };
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([critical]));
