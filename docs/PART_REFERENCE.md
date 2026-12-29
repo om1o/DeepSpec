@@ -250,6 +250,10 @@ The preset asks for one distinguishing feature or a useful next photo. It rebuil
 
 Editing the draft keeps the same photo boundary. Asking for a marking narrows it to the detail alone. Choose **Use full chat** for other photos or research. A rescan in another tab invalidates the original draft or reply even when the rectangle stays the same. No guide supplies a part number or confirms replacement fit.
 
+On `34539223`, three local phone-width journeys with live Gemini completed after an initial connection failure. Chromium at 320 and 430 pixels showed the Camry alternator and kept the safety follow-up local. WebKit at 390 pixels showed the Lincoln engine cover and sent the saved original and a fresh crop to Gemini for comparison. Sign-in and storage were simulated. These checks used public development photos and do not measure accuracy on new vehicles.
+
+The first Lincoln comparison took 186 words and named two alternatives. Asking for 45 words still produced 75 and attributed a cooling function to visible ridges. The preset now asks for one visible clue and one lookalike in two short sentences. With identical image hashes, the next reply took 23 words and contrasted the ribbed panel with lid clips on an air filter housing. The answer survived reload. Gemini can still exceed the requested length. Editing the question preserves the selected photo boundary and lets the driver ask for more detail.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.

@@ -374,6 +374,12 @@ describe("offline integration with real photo bytes and simulated model answers"
     expect(body).toContain("Selected part reference:");
     expect(body).toContain("2.5 L");
     expect(body).toContain("one plausible lookalike");
+    const system = JSON.parse(body).system_instruction.parts[0].text;
+    expect(system).toContain("one lookalike only");
+    expect(system).toContain("45 words");
+    expect(system).toContain("visible clue");
+    expect(system).toContain("do not infer its function");
+    expect(system).toContain("would show");
     if (savedIdentityScope === "first_photo") {
       expect(body).toContain("oil cap cutout");
       expect(body).toContain("lid clips");
@@ -393,5 +399,6 @@ describe("offline integration with real photo bytes and simulated model answers"
     expect(body).toContain("smaller parallel solenoid");
     expect(body).toContain("copper windings");
     expect(body).toContain("2.5 L");
+    expect(JSON.parse(body).system_instruction.parts[0].text).not.toContain("one lookalike only");
   });
 });
