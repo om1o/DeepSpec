@@ -78,6 +78,23 @@ describe("readCloudLookupForReport", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
+  it("keeps the original Gemini input summary without accepting extra or unknown data", async () => {
+    const row = reportRow();
+    const { readCloudLookupForReport } = await import("./cloudHistory");
+    const read = async (selectionInput: unknown) => {
+      const modelRun = { provider: "gemini", model: "gemini-test", runId: "run-test", selectionInput };
+      mocks.select.mockReturnValue({ data: [{ ...row, result_json: { ...row.result_json, modelRun } }], error: null });
+      const saved = await readCloudLookupForReport("scan-1");
+      if (!saved.ok) throw new Error("Expected a cloud report");
+      return saved.value?.result?.modelRun?.selectionInput;
+    };
+    const input = { originals: 1, view: "crop", epa: "question" };
+    expect(await read({ ...input, vin: "omitted" })).toEqual(input);
+    expect(await read({ ...input, epa: "verified" })).toBeUndefined();
+    expect(await read({ ...input, view: "other" })).toBeUndefined();
+    expect(await read([])).toBeUndefined();
+  });
+
   it("restores a suggested first-photo component rectangle from the saved cloud result", async () => {
     const scene = { name: "Dipstick", category: "engine", primary: false, regionLabel: "upper left",
       rectangle: { x: .11, y: .28, width: .08, height: .13 } };

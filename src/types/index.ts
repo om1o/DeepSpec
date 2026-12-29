@@ -321,6 +321,12 @@ export type SourceLink = {
 
 export type IdentifyProvider = "gemini" | "huggingface" | "groq" | "ollama" | "on-device";
 
+export type SelectionInput = {
+  originals: number;
+  view: "box" | "crop" | "located_crop";
+  epa: "none" | "options" | "tests" | "question";
+};
+
 export type IdentifyModelRun = {
   runId?: string;
   promptVersion?: string;
@@ -330,6 +336,7 @@ export type IdentifyModelRun = {
   latencyMs: number;
   fallbackReason?: string;
   ocrUsed: boolean;
+  selectionInput?: SelectionInput;
 };
 
 export type IdentificationResult = {

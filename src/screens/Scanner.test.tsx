@@ -1641,6 +1641,33 @@ describe("Scanner", () => {
     }
   });
 
+  it("shows the retry link before the large photo after a selected upload fails", async () => {
+    const { AIServiceError } = await import("../services/aiService");
+    identifyCapturedFrame.mockRejectedValueOnce(new AIServiceError("provider_error", "Internal diagnostics"));
+    render(<MemoryRouter><Scanner /></MemoryRouter>);
+    await userEvent.upload(screen.getByLabelText("Upload photo"), new File(["part"], "part.jpg", { type: "image/jpeg" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Choose a part" }, { timeout: 10000 }));
+    await userEvent.click(screen.getByRole("button", { name: "Analyze selected part" }));
+
+    const retry = await screen.findByRole("link", { name: "Review and retry" }, { timeout: 10000 });
+    expect(screen.getByRole("heading", { name: "No answer yet" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Open intake draft" })).toBeNull();
+    const saved = getLookups()[0];
+    expect(retry).toHaveAttribute("href", "/result/" + saved.id);
+    expect(screen.queryByTestId("scan-workspace-photo")).toBeNull();
+    expect(screen.getByText(/try this area again/i)).toBeVisible();
+    expect(screen.queryByText("Internal diagnostics")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Compare lookalikes" })).toBeNull();
+    const detail = screen.getByRole("button", { name: "2. Selected area" });
+    expect(detail.querySelector("img")).toHaveAttribute("src", saved.photos?.[1].imageBase64);
+    await userEvent.click(detail);
+    expect(screen.getByTestId("scan-workspace-photo")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Back to review" }));
+    expect(screen.queryByTestId("scan-workspace-photo")).toBeNull();
+    expect(screen.getByRole("link", { name: "Review and retry" })).toBeVisible();
+    expect(identifyCapturedFrame).toHaveBeenCalledTimes(1);
+  });
+
   it("separates a neighboring hub observation from the selected caliper without hiding the safety advice", async () => {
     const safety = "Have a qualified mechanic inspect this safety-related item before driving or repairing.";
     const issue = "Corrosion and surface rust are visible on the metal surfaces of the wheel hub and rotor hat.";
@@ -2734,6 +2761,38 @@ describe("Scanner", () => {
     expect(identifyCapturedFrame).not.toHaveBeenCalled();
   });
 
+  it("keeps cancel above an open part picker when draft verification stalls", async () => {
+    render(<MemoryRouter><Scanner /></MemoryRouter>);
+    await userEvent.upload(screen.getByLabelText("Upload photo"), new File(["part"], "part.jpg", { type: "image/jpeg" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Choose a part" }, { timeout: 10000 }));
+    let finish!: (matched: boolean) => void;
+    replacePhotoDraftIfMatches.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await userEvent.click(screen.getByRole("button", { name: "Analyze selected part" }));
+
+    const progress = screen.getByRole("dialog", { name: "Scan in progress" });
+    expect(progress).toHaveAttribute("open");
+    expect(within(progress).getByRole("button", { name: "Cancel scan" })).toHaveFocus();
+    const escape = new Event("cancel", { cancelable: true });
+    fireEvent(progress, escape);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(identifyCapturedFrame).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("scan-analyzing-overlay")).toBeNull();
+    const retry = screen.getByRole("button", { name: "Analyze selected part" });
+    expect(retry).toBeEnabled();
+    expect(retry).toHaveFocus();
+
+    let recheck!: (matched: boolean) => void;
+    replacePhotoDraftIfMatches.mockImplementationOnce(() => new Promise((resolve) => { recheck = resolve; }));
+    await userEvent.click(retry);
+    expect(recheck).toBeTypeOf("function");
+    await act(async () => finish(true));
+    expect(identifyCapturedFrame).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Cancel scan" })).toBeEnabled();
+    identifyCapturedFrame.mockResolvedValueOnce(makeScanResult("Water pump"));
+    await act(async () => recheck(true));
+    await waitFor(() => expect(identifyCapturedFrame).toHaveBeenCalledTimes(1));
+  });
+
   it("cancels while draft verification is pending and does not call the provider afterward", async () => {
     render(<MemoryRouter><Scanner /></MemoryRouter>);
     await userEvent.upload(screen.getByLabelText("Upload photo"), new File(["engine"], "engine.jpg", { type: "image/jpeg" }));
@@ -3026,6 +3085,7 @@ describe("Scanner", () => {
 
     expect(screen.getAllByText("Opening camera")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Open gallery" })).toBeEnabled();
+    expect(screen.getByLabelText("Upload photo")).not.toBeVisible();
     expect(screen.getByRole("button", { name: "Scan now" })).toBeDisabled();
   });
 

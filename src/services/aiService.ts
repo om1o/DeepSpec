@@ -663,14 +663,14 @@ export function getAIErrorDetails(code: string | undefined | null): AIErrorDetai
     case "provider_error":
       return {
         category: "provider_unavailable",
-        description: "Treat this as provider health, not model quality. Retry after the provider recovers.",
+        description: "Wait a moment, then try again.",
         retryLabel: "Try again",
         title: "AI provider is unavailable",
       };
     case "invalid_response":
       return {
         category: "model_response",
-        description: "The provider responded, but Deep Spec could not read the model output. This should count as a model or prompt failure.",
+        description: "DeepSpec couldn’t read the reply. Try again.",
         retryLabel: "Try again",
         title: "AI response was unreadable",
       };

@@ -5,6 +5,7 @@ import { getAuthClient, isSupabaseAuthConfigured } from "./auth";
 import { normalizePartInspection } from "../lib/partInspection";
 import { normalizeConditionAssessment } from "../lib/conditionAssessment";
 import { normalizePhotoReview } from "../lib/photoReview";
+import { selectionInputFields } from "../lib/photoRelationship";
 import { normalizeVehicleContext } from "../lib/vehicleContext";
 import { withSafeGuidance } from "../lib/safetyGuidance";
 import { evidencePaths, isOwnedOriginalPath, parseEvidenceBundle, restoreEvidenceBundle } from "./visualEvidence";
@@ -456,6 +457,7 @@ function parseIdentifyModelRun(value: unknown): IdentifyModelRun | undefined {
   return {
     provider: value.provider,
     model: model.slice(0, 160),
+    ...selectionInputFields(value),
     ...Object.fromEntries(["runId", "promptVersion", "pipelineVersion"].flatMap((key) =>
       isString(value[key]) && /^[a-zA-Z0-9._:-]{1,160}$/.test(value[key]) ? [[key, value[key]]] : [])),
     latencyMs: typeof value.latencyMs === "number" && Number.isFinite(value.latencyMs) && value.latencyMs >= 0

@@ -12,7 +12,7 @@ import { electricalParts } from "./electricalParts";
 import { powertrainDetails } from "./powertrainDetails";
 import { undercarriageDetails } from "./undercarriageDetails";
 import { vehicleDetails } from "./vehicleDetails";
-import { partHints, referenceFor, vehicleOptions } from "./partReference";
+import { partHints, referenceFor, referencePhoto, vehicleOptions } from "./partReference";
 
 const camry = { year: "2019", make: "Toyota", model: "Camry" };
 const confirmCar = (car: typeof camry) => (["make", "year", "model"] as const).reduce(
@@ -33,7 +33,7 @@ describe("visual reference", () => {
     ["steering gear box", "Steering gearbox", /steering shaft.*dampers/],
     ["trailer light socket", "Trailer wiring socket", /socket from a plug/],
     ["Schrader valve core", "Tire valve core", /pin.*stem/],
-    ["side air vent", "Cabin air vent", /louvers/],
+    ["dashboard side air vent", "Cabin air vent", /louvers/],
     ["lever action shock absorber", "Lever arm shock absorber", /pivot arm/],
     ["clutch master cylinder reservoir", "Clutch fluid reservoir", /brake reservoir/],
     ["charge plug release button", "Charge connector unlock button", /button symbol/],
@@ -64,6 +64,50 @@ describe("visual reference", () => {
     expect(referenceFor("A/C recharge port")?.name).toBe("A/C service port");
     expect(referenceFor("Valve core")).toBeUndefined();
     expect(referenceFor("Tire valve core")?.name).toBe("Tire valve core");
+  });
+
+  it.each([
+    ["Side dashboard air vent", "Cabin air vent"],
+    ["Turbocharger wastegate actuator", "Wastegate actuator"],
+    ["Manual window crank handle", "Manual window crank"],
+    ["12-volt vehicle battery", "12V battery"],
+    ["Pneumatic tire", "Tire"],
+    ["EV charging port dust cap", "Charge inlet cap"],
+    ["Manual transmission gear shift lever", "Gear selector"],
+    ["Manual transmission shifter knob", "Gear shift knob"],
+    ["Manual transmission gear shift lever knob", "Gear shift knob"],
+    ["Tyre tread", "Tire"],
+  ])("looks up the complete component in %s", (name, family) => {
+    expect(referenceFor(name)?.name).toBe(family);
+    const lines = partHints("What is this " + name + "?").split("\n").slice(1);
+    expect(lines.map(line => line.split(":")[0])).toEqual([family]);
+  });
+
+  it.each([
+    ["A/C compressor switch", "dashboard controls"],
+    ["EV charging port release button", "cable handle"],
+    ["side air vent", "outside bodywork"],
+    ["Side air vent assembly", "outside bodywork"],
+    ["Corner marker light", "front from rear"],
+    ["Trailer wiring connector", "cable entry"],
+    ["Valve core", "stem or fitting"],
+    ["Battery", "voltage marking"],
+    ["Clutch torsion spring", "both ends"],
+    ["Wheel and tire assembly", "feature you mean"],
+  ])("asks for context without choosing a family for %s", (name, clue) => {
+    expect(referenceFor(name)).toBeUndefined();
+    const view = referencePhoto(name);
+    expect(view).toContain(clue);
+    expect(partHints("What is this " + name + "?").split("\n").slice(1)).toEqual(["If the target is unclear: " + view]);
+    expect(partHints(COMPARE_QUESTION, name)).toContain(clue);
+  });
+
+  it("keeps specific and unrelated guides available beside an ambiguous control", () => {
+    expect(partHints("A/C compressor switch or starter motor?")).toContain("Starter motor:");
+    expect(partHints("A/C compressor switch or starter motor?")).not.toContain("A/C compressor:");
+    expect(partHints("A/C compressor")).toContain("A/C compressor:");
+    expect(partHints("Tire valve core")).not.toContain("stem or fitting");
+    expect(partHints("Battery terminal clamp")).not.toContain("voltage marking");
   });
 
   it("keeps each suggested comparison photo short enough for the scanner", () => {
@@ -178,6 +222,28 @@ describe("visual reference", () => {
     expect(hint.length).toBeLessThan(360);
   });
 
+  it.each([
+    ["2020", "Lexus", "IS 300", "drivetrain"],
+    ["2024", "Toyota", "RAV4", "hybrid status"],
+    ["2026", "Lincoln", "Corsair AWD", "hybrid status"],
+    ["2026", "Ford", "F150", "hybrid status"],
+    ["2026", "Ford", "F-150", "body style"],
+  ])("asks about a distinct version before giving a single configuration for %s %s %s", (year, make, model, detail) => {
+    const car = { year, make, model };
+    expect(vehicleOptions(car)).toBe("");
+    const hint = vehicleOptions(confirmCar(car));
+    expect(hint).toContain(detail);
+    expect(hint).toMatch(/ask.*trim/i);
+    expect(hint).not.toMatch(/\d L\b|\d cyl|transmission|automatic|gasoline|electricity|\bAWD\b|\bHEV\b/i);
+  });
+
+  it("keeps exact variant data separate from spelling hints", () => {
+    const car = { year: "2026", make: "Ford", model: "F150 HEV" };
+    expect(vehicleOptions(confirmCar(car))).toContain("3.5 L, 6 cyl");
+    expect(vehicleOptions(confirmCar({ ...car, model: "F-150 HEV" }))).toBe("");
+    expect(vehicleOptions(confirmCar({ ...car, model: "F-15" }))).toBe("");
+  });
+
   it("does not present one bare-model engine as the answer for a trim indexed separately", () => {
     const car = confirmCar({ year: "2022", make: "Toyota", model: "Camry" });
     for (const input of [car, confirmVehicleContextField({ ...car, buildDetails: "LE" }, "buildDetails", true)]) {
@@ -235,6 +301,21 @@ const targets = [
 ] as const;
 
 describe("offline integration with real photo bytes and simulated model answers", () => {
+  it.each([
+    [camry, "options", "US EPA vehicle options"],
+    [accord, "tests", "US EPA test configurations"],
+    [{ year: "2024", make: "Toyota", model: "RAV4" }, "question", "hybrid status"],
+  ] as const)("records only the type of vehicle reference sent for %j", async (vehicle, epa, phrase) => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(text(result));
+    const answer = await createIdentifyResponse({
+      imageBase64: "data:image/jpeg;base64,aGVsbG8=", vehicleContext: confirmCar(vehicle),
+      selectedPart: { photoId: "photo-1", rectangle: { x: 0.1, y: 0.2, width: 0.5, height: 0.55 } },
+    }, env);
+    if (answer.status !== 200) throw new Error("Expected a vehicle result");
+    expect(String(spy.mock.calls[0][1]?.body)).toContain(phrase);
+    expect(answer.body.modelRun.selectionInput).toEqual({ originals: 1, view: "box", epa });
+  });
+
   it("limits related model names to a question for both scans and follow-ups", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(text(result)).mockResolvedValueOnce(text("A part."));
     const input = { imageBase64: "data:image/jpeg;base64,aGVsbG8=", vehicleContext: {
@@ -246,6 +327,20 @@ describe("offline integration with real photo bytes and simulated model answers"
     for (const [, init] of spy.mock.calls) {
       expect(String(init?.body)).toContain("door count");
       expect(String(init?.body)).not.toMatch(/private-customer|1.5 L, 4 cyl|2.0 L, 4 cyl|Civic 2dr|Civic 4dr|Civic 5dr/i);
+    }
+  });
+
+  it("asks about hybrid status on both requests even when displacement is identical", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(text(result)).mockResolvedValueOnce(text("A part."));
+    const input = { imageBase64: "data:image/jpeg;base64,aGVsbG8=", vehicleContext: confirmCar({
+      year: "2024", make: "Toyota", model: "RAV4",
+    }) };
+    expect((await createIdentifyResponse(input, env)).status).toBe(200);
+    expect((await createChatResponse({ ...input, userMessage: "What is this part?" }, env)).status).toBe(200);
+    expect(spy).toHaveBeenCalledTimes(2);
+    for (const [, init] of spy.mock.calls) {
+      expect(String(init?.body)).toContain("hybrid status");
+      expect(String(init?.body)).not.toMatch(/2\.5 L|4 cyl|47374|47392|RAV4 Hybrid/i);
     }
   });
 
@@ -328,6 +423,22 @@ describe("offline integration with real photo bytes and simulated model answers"
       nextAction: guide.photo, requiredNextEvidence: [guide.photo], confidence: "low",
       visibleObservations: result.visibleObservations, evidence: result.evidence,
     });
+  });
+
+  it("keeps a request for missing location out of the evidence for a selected vent", async () => {
+    const partName = "Side air vent assembly";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(text({ ...result, partName, scanCategory: "body" }));
+    const response = await createIdentifyResponse({
+      imageBase64: "data:image/jpeg;base64,aGVsbG8=",
+      selectedPart: { photoId: "photo-1", rectangle: { x: 0.2, y: 0.23, width: 0.17, height: 0.2 } },
+    }, env);
+    expect(response.status).toBe(200);
+    if (response.status !== 200) return;
+    const photo = referencePhoto(partName);
+    expect(response.body.result).toMatchObject({
+      nextAction: photo, requiredNextEvidence: [photo], confidence: "low",
+    });
+    expect(response.body.result.evidence).not.toContain(photo);
   });
 
   it("keeps a specific label request ahead of generic reference guidance", async () => {

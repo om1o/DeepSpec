@@ -22,21 +22,22 @@ describe("AnalyzingOverlay", () => {
     vi.useRealTimers();
   });
 
-  it("shows the step first, then swaps to progress copy with a visible elapsed counter at 8s", () => {
-    render(<AnalyzingOverlay onCancel={() => {}} step="Reading photo" />);
+  it("shows the step once and keeps it current without estimating when a slow scan will finish", () => {
+    const { rerender } = render(<AnalyzingOverlay onCancel={() => {}} step="Reading photo" />);
 
     expect(screen.getByTestId("scan-brand-animation")).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByRole("status")).toHaveTextContent("Reading photo");
     expect(document.querySelector('img[src="/brand/deepspec-scan-badge-glass.webp"]')).toHaveAttribute("alt", "");
     expect(screen.getByText("0s elapsed")).toBeInTheDocument();
-    expect(screen.getAllByText("Reading photo")).toHaveLength(2);
+    expect(screen.getByText("Reading photo")).toBeVisible();
 
     act(() => {
       vi.advanceTimersByTime(7000);
     });
 
     expect(screen.getByText("7s elapsed")).toBeInTheDocument();
-    expect(screen.getAllByText("Reading photo")).toHaveLength(2);
+    expect(screen.getByText("Reading photo")).toBeVisible();
+    expect(screen.queryByText(/still working/i)).toBeNull();
     expect(screen.queryByText("Almost done.")).not.toBeInTheDocument();
 
     act(() => {
@@ -44,7 +45,12 @@ describe("AnalyzingOverlay", () => {
     });
 
     expect(screen.getByText("8s elapsed")).toBeInTheDocument();
-    expect(screen.getByText("Almost done.")).toBeInTheDocument();
+    expect(screen.getByText(/still working/i)).toBeVisible();
+    rerender(<AnalyzingOverlay onCancel={() => {}} step="Saving" />);
+    act(() => vi.advanceTimersByTime(22000));
+    expect(screen.getByText("30s elapsed")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("Saving");
+    expect(screen.queryByText("Almost done.")).toBeNull();
   });
 
   it("keeps visible timer ticks outside live regions without mutating the status", () => {
@@ -68,7 +74,8 @@ describe("AnalyzingOverlay", () => {
       }
 
       act(() => vi.advanceTimersByTime(1000));
-      expect(status).toHaveTextContent("Almost done.");
+      expect(status).toHaveTextContent("Still working");
+      expect(status).toHaveTextContent("Checking part details");
       expect(observer.takeRecords().length).toBeGreaterThan(0);
 
       act(() => vi.advanceTimersByTime(5000));
@@ -109,7 +116,8 @@ describe("AnalyzingOverlay", () => {
     expect(status).toHaveTextContent("Downloading offline model... 75%");
 
     act(() => reportProgress({ stage: "ready", percent: 100 }));
-    expect(status).toHaveTextContent("Almost done.");
+    expect(status).toHaveTextContent("Checking part details");
+    expect(status).toHaveTextContent("Still working");
     expect(status).not.toHaveTextContent(/Downloading/);
   });
 
@@ -118,6 +126,9 @@ describe("AnalyzingOverlay", () => {
     const { unmount } = render(<AnalyzingOverlay onCancel={onCancel} step="Reading photo" />);
     const cancel = screen.getByRole("button", { name: "Cancel scan" });
     expect(cancel).toBeEnabled();
+    expect(cancel).toHaveFocus();
+    // Flush the selection change queued by focusing the button before counting the interval.
+    act(() => vi.advanceTimersByTime(0));
     expect(screen.getByRole("status")).not.toContainElement(cancel);
 
     fireEvent.click(cancel);

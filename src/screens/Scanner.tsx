@@ -268,7 +268,8 @@ export default function Scanner() {
   const selectedPhoto = scanReview?.scanState.photos?.find((photo) => photo.id === selectedPhotoId);
   const isOverviewPhoto = !selectedPhoto || selectedPhoto.id === scanReview?.scanState.photos?.[0]?.id;
   const target = scanReview?.scanState.selectedPart;
-  const uploadPair = scanReview?.scanState.provenance?.captureMode === "upload" && scanReview.scanState.result
+  const uploadPair = scanReview?.scanState.provenance?.captureMode === "upload"
+    && Boolean(scanReview.scanState.result || scanReview.scanState.errorMessage)
     && scanReview.scanState.photos?.length === 2 && (target?.cropPhotoId ?? target?.previousCropPhotoId) === scanReview.scanState.photos[1].id;
   const previewSelection = uploadPair && !selectedPhoto;
   const [scanSave, setScanSave] = useState<{ lookupId: string; status: "pending" | "saved" | "local" | "failed" } | null>(null);
@@ -285,6 +286,7 @@ export default function Scanner() {
   const cancelScanRef = useRef(false);
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const activeIdentifyRef = useRef<ActiveScanRequest | null>(null);
+  const draftTriggerRef = useRef<HTMLButtonElement | null>(null);
   const qualityFailureInAttemptRef = useRef(false);
   const lastQualityFailureRef = useRef<ScanQualityCoachIssue | null>(null);
   const activeScanStartedAtRef = useRef(0);
@@ -866,7 +868,7 @@ export default function Scanner() {
       return persistAnalyzedReview(
         {
           frame,
-          errorMessage: getSimpleScanErrorMessage(analysisError) + (analysisError instanceof AIServiceError && isAIRequestId(analysisError.requestId) ? ` Reference: ${analysisError.requestId}` : ""),
+          errorMessage: getSimpleScanErrorMessage(analysisError, Boolean(selectedPart)) + (analysisError instanceof AIServiceError && isAIRequestId(analysisError.requestId) ? ` Reference: ${analysisError.requestId}` : ""),
           photos: evidencePhotos,
           photoRelationship: scanPhotoRelationship,
           selectedPart,
@@ -1158,6 +1160,12 @@ export default function Scanner() {
     }
   };
 
+  useEffect(() => {
+    if (isAnalyzing) return;
+    draftTriggerRef.current?.focus();
+    draftTriggerRef.current = null;
+  }, [isAnalyzing]);
+
   const analyzePhotoDraft = useCallback(async (area?: VisualFocusBox) => {
     if (!isAccountScopeCurrent(accountScopeRef.current) || isAnalyzing || activeIdentifyRef.current) {
       return;
@@ -1165,6 +1173,7 @@ export default function Scanner() {
     if (!activeDraftEnvelope || photoDraftBusyRef.current) return;
     const reviewedDraft = upgradePhotoDraft(activeDraftEnvelope);
     const reviewedPhotos = reviewedDraft.photos;
+    draftTriggerRef.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
 
     const activeRequest = beginScanRequest();
     const { requestId } = activeRequest;
@@ -1173,7 +1182,12 @@ export default function Scanner() {
       setIsAnalyzing(true);
       setAnalysisStep("Checking saved photos before analysis");
       setCaptureError(null);
-      const matched = await replacePhotoDraftEnvelopeIfMatches(activeDraftEnvelope, reviewedDraft, accountScopeRef.current, photoDraftKind);
+      // A canceled draft check can finish late. Release only this check, never an in-flight identification.
+      const { signal } = activeRequest.controller;
+      const cancelCheck = () => finishScanRequest(activeRequest);
+      signal.addEventListener("abort", cancelCheck, { once: true });
+      const matched = await replacePhotoDraftEnvelopeIfMatches(activeDraftEnvelope, reviewedDraft, accountScopeRef.current, photoDraftKind, () => signal.throwIfAborted());
+      signal.removeEventListener("abort", cancelCheck);
       if (!isScanRequestActive(requestId)) return;
       if (!matched) { await refreshConflictingDraft(photoDraftKind); return; }
       if (photoDraftKind === "capture") setCaptureDraft(reviewedDraft); else setPhotoDraft(reviewedDraft);
@@ -1425,7 +1439,7 @@ export default function Scanner() {
           forceScreenshotSourceSize
           mirrored={false}
           screenshotFormat="image/jpeg"
-          screenshotQuality={0.92}
+          screenshotQuality={0.85}
           videoConstraints={activeVideoConstraints}
           onUserMedia={markReady}
           onUserMediaError={markError}
@@ -1555,7 +1569,7 @@ export default function Scanner() {
             <Link to="/history" className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-3 py-2 text-xs font-bold">Saved scans</Link>
           </header>
           {uploadPair && selectedPhoto ? <button type="button" className="min-h-11 shrink-0 bg-slate-900 text-sm font-bold text-cyan-100"
-            onClick={() => { setSelectedPhotoId(undefined); setPhotoReviewViewRequest(0); handleFocusObject(null); }}>Back to answer</button> : null}
+            onClick={() => { setSelectedPhotoId(undefined); setPhotoReviewViewRequest(0); handleFocusObject(null); }}>{scanReview.scanState.result ? "Back to answer" : "Back to review"}</button> : null}
           <PhotoEvidenceStrip photos={scanReview.scanState.photos} selectedPart={scanReview.scanState.selectedPart} preview={previewSelection} photoRelationship={scanReview.scanState.photoRelationship} pipelineVersion={scanReview.scanState.result ? scanReview.scanState.result.modelRun?.pipelineVersion : null} selectedId={selectedPhoto?.id} onSelect={(id) => { setSelectedPhotoId(id); handleFocusObject(null); }} />
           {scanReview && ((scanReview.lookup && scanSave?.lookupId === scanReview.lookup.id) || scanReview.scanState.storageWarning) ? (
             <aside data-testid="scan-save-status" role="status" className="relative mx-2 my-1 shrink-0 rounded-xl border border-white/20 bg-slate-950/90 px-3 py-2 text-xs text-white">
@@ -1658,7 +1672,7 @@ export default function Scanner() {
         aria-label="Upload photo"
         accept="image/jpeg,image/png,image/webp"
         className="sr-only"
-        hidden={cameraState === "blocked"}
+        hidden={cameraState === "blocked" || !cropBoxEnabled}
         disabled={isAnalyzing}
         multiple
         onChange={(event) => {
@@ -1924,36 +1938,45 @@ export function AnalyzingOverlay({ onCancel, step }: { onCancel: () => void; ste
     [],
   );
   const stillWorking = elapsedSeconds >= 8;
-  const message =
-    downloadPercent !== null
-      ? `Downloading offline model... ${downloadPercent}%`
-      : stillWorking
-        ? "Almost done."
-        : step ?? "Reading photo";
+  const message = downloadPercent !== null
+    ? `Downloading offline model... ${downloadPercent}%`
+    : stillWorking ? "Still working. You can cancel this scan." : null;
 
   return (
-    <div data-testid="scan-analyzing-overlay" className="fixed inset-0 z-[80] grid place-items-center px-6 text-center" style={{ background: "rgba(4,7,14,0.82)", backdropFilter: "blur(16px)" }}>
-      <div className="w-full max-w-xs overflow-hidden rounded-[24px] p-6 shadow-2xl" style={{ background: "rgba(7,16,30,0.96)", border: "1px solid rgba(94,147,166,0.18)" }}>
-        <div data-testid="scan-brand-animation" className="ds-scan-brand-animation mx-auto" aria-hidden="true">
-          <img className="ds-scan-glass-badge" src="/brand/deepspec-scan-badge-glass.webp" alt="" width="336" height="336" />
-          <span className="ds-scan-lock-corner ds-scan-lock-corner-tl" />
-          <span className="ds-scan-lock-corner ds-scan-lock-corner-tr" />
-          <span className="ds-scan-lock-corner ds-scan-lock-corner-bl" />
-          <span className="ds-scan-lock-corner ds-scan-lock-corner-br" />
+    <dialog data-testid="scan-analyzing-overlay" aria-label="Scan in progress" aria-modal="true"
+      className="fixed inset-0 z-[80] m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto border-0 bg-[#04070e] p-0 text-center text-white"
+      ref={dialog => {
+        // The selected-area picker can still be modal while its saved draft is checked.
+        if (!dialog || dialog.open) return;
+        if (dialog.showModal) dialog.showModal();
+        else dialog.open = true;
+        dialog.querySelector("button")?.focus();
+      }}
+      onCancel={event => { event.preventDefault(); onCancel(); }}
+      onKeyDown={event => { if (event.key === "Tab") event.preventDefault(); }}>
+      <div className="grid min-h-full place-items-center p-4">
+        <div className="w-full max-w-xs overflow-hidden rounded-[24px] p-6 shadow-2xl" style={{ background: "rgba(7,16,30,0.96)", border: "1px solid rgba(94,147,166,0.18)" }}>
+          <div data-testid="scan-brand-animation" className="ds-scan-brand-animation mx-auto [@media(max-height:420px)]:hidden" aria-hidden="true">
+            <img className="ds-scan-glass-badge" src="/brand/deepspec-scan-badge-glass.webp" alt="" width="336" height="336" />
+            <span className="ds-scan-lock-corner ds-scan-lock-corner-tl" />
+            <span className="ds-scan-lock-corner ds-scan-lock-corner-tr" />
+            <span className="ds-scan-lock-corner ds-scan-lock-corner-bl" />
+            <span className="ds-scan-lock-corner ds-scan-lock-corner-br" />
+          </div>
+          <div role="status" aria-live="polite">
+            <p className="mt-5 text-lg font-extrabold tracking-tight text-white">{step ?? "Reading photo"}</p>
+            {message ? <p className="mt-2 text-sm leading-6" style={{ color: "var(--slate-300)" }}>
+              {message}
+            </p> : null}
+          </div>
+          {/* Keep per-second timer changes outside the live progress region. */}
+          <p className="mt-2 text-xs font-semibold tabular-nums" style={{ fontFamily: "var(--font-data)", color: "var(--slate-300)" }}>{elapsedSeconds}s elapsed</p>
+          <Button className="mt-5 w-full" variant="ghost" onClick={onCancel}>
+            Cancel scan
+          </Button>
         </div>
-        <div role="status" aria-live="polite">
-          <p className="mt-5 text-lg font-extrabold tracking-tight text-white">Reading photo</p>
-          <p className="mt-2 text-sm leading-6" style={{ color: "var(--slate-300)" }}>
-            {message}
-          </p>
-        </div>
-        {/* Keep per-second timer changes outside the live progress region. */}
-        <p className="mt-2 text-xs font-semibold tabular-nums" style={{ fontFamily: "var(--font-data)", color: "var(--slate-500)" }}>{elapsedSeconds}s elapsed</p>
-        <Button className="mt-5 w-full" variant="ghost" onClick={onCancel}>
-          Cancel scan
-        </Button>
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -2032,7 +2055,9 @@ function ScanResultCard({
   const selectionStep = !isError && selected && review.scanState.provenance?.captureMode === "upload"
     ? summary?.nextAction : null;
   const needsSignIn = review.scanState.errorCode === "missing_session" || review.scanState.errorCode === "invalid_session";
-  const label = isError ? "Item captured" : summary?.title ?? getReviewDisplayLabel(review);
+  const canRetry = !result && !needsSignIn && !["scan_limit_reached", "unsupported_photo_count", "response_blocked", "quality_rejected"].includes(review.scanState.errorCode ?? "");
+  const selectedRetry = isError && selected && canRetry && review.lookup && review.scanState.provenance?.captureMode === "upload";
+  const label = isError ? (selectedRetry ? "No answer yet" : "Item captured") : summary?.title ?? getReviewDisplayLabel(review);
   const isCompact = prefs.compactCardsByDefault && !isExpanded;
   // Collapse hides only this card's body so the AR overlay behind it (outlines, labels, chips) and
   // the debug overlay — both rendered as siblings, not children — stay visible. onClose still tears
@@ -2046,10 +2071,10 @@ function ScanResultCard({
       className="relative flex min-w-0 flex-col px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-4 text-white"
     >
       {/* Drag handle */}
-      {!selectionStep ? <div className="mx-auto mb-3 h-1 w-10 shrink-0 rounded-full bg-white/18" /> : null}
+      {!selectionStep && !selectedRetry ? <div className="mx-auto mb-3 h-1 w-10 shrink-0 rounded-full bg-white/18" /> : null}
 
       {/* Header */}
-      <p className={selectionStep ? "sr-only" : "mb-3 text-xs font-extrabold uppercase tracking-[0.14em] text-white/55"}>AI overview</p>
+      <p className={selectionStep || selectedRetry ? "sr-only" : "mb-3 text-xs font-extrabold uppercase tracking-[0.14em] text-white/55"}>AI overview</p>
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           {result && !isError ? (
@@ -2132,11 +2157,11 @@ function ScanResultCard({
             <button type="button" onClick={onPrepareRetake} className="mt-2 rounded-full bg-[var(--ds-accent)] px-3 py-2 text-xs font-bold">{retakeUsesUpload ? "Upload one retake" : "Prepare one retake"}</button>
           )}
         </div> : null}
-        <div className="mb-3 rounded-xl bg-white/10 px-3 py-2.5">
+        {!selectedRetry ? <div className="mb-3 rounded-xl bg-white/10 px-3 py-2.5">
           <p className="text-xs font-bold">{intakeReview.label}</p>
           {intakeReview.reasons.map((reason) => <p key={reason} className="mt-1 text-xs text-white/75">{reason}</p>)}
           {review.lookup ? <Link className="mt-2 inline-block text-xs font-bold underline" to={`/result/${review.lookup.id}`} state={withAccountRouteState({ ...review.scanState, savedLookup: review.lookup })}>Open intake draft</Link> : null}
-        </div>
+        </div> : null}
         {isMismatch ? (
           <div
             className="mb-3 rounded-xl px-3 py-2.5"
@@ -2186,9 +2211,9 @@ function ScanResultCard({
       {/* Actions */}
       {!collapsed ? (
       <div className="mt-4 space-y-3">
-        {review.lookup ? <div className="grid grid-cols-2 gap-2">
+        {review.lookup ? <div className={selectedRetry ? "grid" : "grid grid-cols-2 gap-2"}>
           <Link to={`/result/${review.lookup.id}`} state={withAccountRouteState({ ...review.scanState, savedLookup: review.lookup })} className="flex min-h-11 items-center justify-center rounded-full border border-white/20 bg-white/5 px-3 py-3 text-center text-sm font-extrabold">
-            {!result && !needsSignIn && !["scan_limit_reached", "unsupported_photo_count", "response_blocked", "quality_rejected"].includes(review.scanState.errorCode ?? "") ? "Review and retry" : "Open AI view"}
+            {canRetry ? "Review and retry" : "Open AI view"}
           </Link>
           {result ? (
             <Link to={`/result/${review.lookup.id}/chat`} className="flex min-h-11 items-center justify-center rounded-full border border-white/70 bg-[linear-gradient(180deg,#fff,#dce4eb)] px-3 py-3 text-center text-sm font-extrabold text-[#0b1520] shadow-[inset_0_1px_0_#fff,0_6px_18px_rgba(0,0,0,.18)]">Ask DeepSpec</Link>
@@ -2644,7 +2669,7 @@ function getReviewDisplayLabel(review: ScanReviewState) {
   );
 }
 
-function getSimpleScanErrorMessage(error: unknown) {
+function getSimpleScanErrorMessage(error: unknown, selected = false) {
   if (error instanceof AIServiceError) {
     switch (error.code) {
       case "rate_limited":
@@ -2666,7 +2691,7 @@ function getSimpleScanErrorMessage(error: unknown) {
         return "The photo is saved. Your session could not be verified right now. Try again shortly.";
       case "network":
       case "provider_error":
-        return "The photo is saved. Try again.";
+        return selected ? "The scan didn’t finish. Try this area again in a moment." : "The photo is saved. Try again.";
       case "not_configured":
         return "The photo is saved. DeepSpec's server setup is incomplete. Session verification or AI provider settings need to be configured before analysis can work. More photos will not fix this.";
       case "image_too_large":

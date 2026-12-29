@@ -786,10 +786,18 @@ describe("cloudSync", () => {
     expect(runUpsert.mock.calls[0][0].prompt_version).toBeNull();
     expect((await syncLookupToCloud({ ...legacy, correction: "Human correction", rating: "up", notes: "New note" })).ok).toBe(true);
     expect(runUpsert.mock.calls[1][0].run_key).toBe(legacyKey);
+    const selectionInput = { originals: 1, view: "crop", epa: "question" } as const;
+    const extra = { ...selectionInput, vin: "ignored", image: "ignored" };
     const current = { ...legacy, isolatedImageBase64: "data:image/png;base64,Y3JvcA==", focusMode: "crop" as const,
-      result: { ...legacy.result!, modelRun: { ...legacy.result!.modelRun!, runId: "attempt-1", promptVersion: "prompt-v1", pipelineVersion: "pipeline-v1" } } };
+      result: { ...legacy.result!, modelRun: { ...legacy.result!.modelRun!, runId: "attempt-1", promptVersion: "prompt-v1", pipelineVersion: "pipeline-v1",
+        provider: "gemini" as const, selectionInput: extra } } };
     expect((await syncLookupToCloud(current)).ok).toBe(true);
     expect(runUpsert.mock.calls[2][0]).toMatchObject({ run_key: "attempt-1", prompt_version: "prompt-v1", pipeline_version: "pipeline-v1" });
+    expect(runUpsert.mock.calls[0][0].metadata_json.selectionInput).toBeUndefined();
+    expect(runUpsert.mock.calls[2][0].metadata_json.selectionInput).toEqual(selectionInput);
+    const row = rowWrite.mock.calls.find(([entry]) => entry.result_json?.modelRun?.runId === "attempt-1")?.[0];
+    expect(row?.result_json.modelRun.selectionInput).toEqual(selectionInput);
+    expect(extra.vin).toBe("ignored");
     expect(runUpsert.mock.calls[2][1]).toEqual({ onConflict: "user_id,scan_local_id,run_key", ignoreDuplicates: true });
     expect(rowWrite).toHaveBeenCalledWith(expect.objectContaining({ isolated_image_path: expect.stringMatching(/^user-1\/lookup-1\/isolated-[a-f0-9]{64}\.png$/), isolated_image_kind: "crop", isolated_image_byte_length: 4 }));
     current.result.modelRun.runId = "attempt-2";

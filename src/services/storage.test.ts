@@ -21,7 +21,7 @@ import {
   recordLookupAnalysisFailure,
   subscribeToLookupChanges,
 } from "./storage";
-import type { ScanAnalysisState } from "../types";
+import type { IdentifyModelRun, ScanAnalysisState } from "../types";
 import { emptyPartInspection } from "../lib/partInspection";
 import { inspectionDraftKey } from "./inspectionDraft";
 import { confirmVehicleContextField } from "../lib/vehicleContext";
@@ -269,6 +269,27 @@ describe("storage", () => {
     if (mutation === "copy") saveExistingLookup(getLookup(saved.id)!);
     if (mutation === "inspection") saveLookupInspection(saved.id, { ...emptyPartInspection, inspectorName: "Sam", confirmedPartName: "Alternator", identityEvidence: "Stamped marking" });
     expect(getLookup(saved.id)?.cloudSave).toBeUndefined();
+  });
+
+  it("preserves the Gemini scan inputs on reopen and ignores extraneous or impossible fields", () => {
+    const selectionInput = { originals: 2, view: "located_crop", epa: "options" } as const;
+    const run = { ...scanState.result!.modelRun!, provider: "gemini" as const, runId: "run-test", selectionInput };
+    function reopen(modelRun: IdentifyModelRun) {
+      const saved = createLookup({ ...scanState, result: { ...scanState.result!, modelRun } }).value;
+      const input = getLookup(saved.id)?.result?.modelRun?.selectionInput;
+      const raw = JSON.parse(localStorage.getItem(accountStorageKey(LOOKUPS_STORAGE_KEY))!);
+      const record = raw.find((item: { id: string }) => item.id === saved.id);
+      expect(record.result.modelRun.selectionInput).toEqual(input);
+      return input;
+    }
+    const extra = { ...selectionInput, notes: "Do not restore", image: "omitted" };
+    expect(reopen({ ...run, selectionInput: extra })).toEqual(selectionInput);
+    expect(extra.notes).toBe("Do not restore");
+    expect(reopen({ ...run, provider: "groq" })).toBeUndefined();
+    for (const originals of [0, 1.5, 4, 10]) {
+      expect(reopen({ ...run, selectionInput: { ...selectionInput, originals } })).toBeUndefined();
+    }
+    expect(reopen({ ...run, selectionInput: { ...selectionInput, originals: 4, view: "box" } })).toMatchObject({ originals: 4 });
   });
 
   it("keeps run provenance and failed retry records without replacing the successful prediction", () => {

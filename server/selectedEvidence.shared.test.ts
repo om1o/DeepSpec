@@ -42,6 +42,7 @@ describe("selected image evidence", () => {
     const selected = { ...selectedPart, rectangle: { x: 0.7, y: 0.2, width: 0.1, height: 0.1 } };
     const input = [{ ...photos[0], imageBase64: "data:image/jpeg;base64," + base64 }, photos[1]];
     const answer = await identify(scan, { photos: input, selectedPart: selected });
+    expect(answer.modelRun?.selectionInput).toEqual({ originals: 1, view: "located_crop", epa: "none" });
     expect(globalThis.fetch).toHaveBeenCalledOnce();
     const body = JSON.parse(String(vi.mocked(globalThis.fetch).mock.calls[0][1]?.body));
     const parts = body.contents[0].parts;
@@ -79,6 +80,9 @@ describe("selected image evidence", () => {
       photos: input, selectedPart: { ...selectedPart, rectangle: { x: 0, y: 0, width: 0.1, height: 0.1 } },
     }, { GEMINI_API_KEY: "test-key" });
     expect(response.status).toBe(200);
+    if (response.status !== 200) throw new Error("Expected a successful rescue");
+    expect(response.body.modelRun.selectionInput).toEqual({ originals: 1, view: "located_crop", epa: "none" });
+    expect(response.body.result.modelRun).toEqual(response.body.modelRun);
     const views = spy.mock.calls.map(call => JSON.parse(String(call[1]?.body)).contents[0].parts[3].inline_data.data);
     expect(views).toEqual([views[0], views[0]]);
     expect(build).toHaveBeenCalledOnce();
@@ -94,8 +98,9 @@ describe("selected image evidence", () => {
     const mime = variant === "mismatched" ? "image/jpeg" : "image/png";
     const input = [{ ...photos[0], imageBase64: "data:" + mime + ";base64," + data }, photos[1]];
     const size = variant === "large" ? 0.5 : variant === "tiny" ? 0.001 : 0.1;
-    await identify(scan, { photos: input, selectedPart: { ...selectedPart, rectangle: { x: 0, y: 0, width: size, height: size } },
+    const answer = await identify(scan, { photos: input, selectedPart: { ...selectedPart, rectangle: { x: 0, y: 0, width: size, height: size } },
       userMessage: variant === "marking" ? "Read the selected marking." : undefined });
+    expect(answer.modelRun?.selectionInput).toEqual({ originals: 1, view: "crop", epa: "none" });
     const body = JSON.parse(String(vi.mocked(globalThis.fetch).mock.calls[0][1]?.body));
     expect(body.contents[0].parts[3].inline_data.data).toBe(data);
     expect(JSON.stringify(body)).not.toContain("turquoise outline");
@@ -104,6 +109,19 @@ describe("selected image evidence", () => {
   const pedalBox = { x: 0.714, y: 0.755, width: 0.058, height: 0.076 };
   const otherPedal = { x: 0.722, y: 0.768, width: 0.035, height: 0.045 };
   const pedalSelection = { ...selectedPart, rectangle: pedalBox };
+  it("does not invent a crop for a box on a full photo group or accept model-supplied inputs", async () => {
+    const group = Array.from({ length: 4 }, (_, i) => ({ ...photos[0], id: "image-" + i }));
+    const fabricated = { selectionInput: { originals: 1, view: "located_crop", epa: "tests" } };
+    const answer = await identify({ ...scan, modelRun: fabricated }, {
+      photos: group, selectedPart: { photoId: "image-0", rectangle }, ...fabricated,
+    });
+    const parts = JSON.parse(String(vi.mocked(globalThis.fetch).mock.calls[0][1]?.body)).contents[0].parts;
+    expect(parts.filter((part: { inline_data?: unknown }) => part.inline_data)).toHaveLength(4);
+    expect(answer.modelRun?.selectionInput).toEqual({ originals: 4, view: "box", epa: "none" });
+    const unselected = await identify({ ...scan, modelRun: fabricated }, { photos: group });
+    expect(unselected.modelRun?.selectionInput).toBeUndefined();
+  });
+
   const pedal = { name: "Accelerator Pedal", rectangle: pedalBox, primary: true, regionLabel: "Selected", category: "unknown" };
   const neighbor = { ...pedal, name: "Clutch pedal", rectangle: { ...pedalBox, x: 0.632 }, primary: false };
   const pedalAnswer = {
@@ -146,6 +164,13 @@ describe("selected image evidence", () => {
     ["Accelerator pedal", "The pedal is adjacent to the pad on the rightmost side of the row."],
     ["Clutch pedal", "The pedal is the leftmost of two pedals."],
     ["Brake pedal", "The pad is rectangular with rubber grips."],
+    ["Brake pedal", "The overview photo shows the central pedal outside the selection."],
+    ["Brake pedal", "The detail shows the middle pedal beside the selected pad."],
+    ["Brake pedal", "The selected pedal is the leftmost of three pedals, left of the accelerator."],
+    ["Brake pedal", "The photo shows the central pedal."],
+    ["Brake pedal", "The adjacent photo shows the central pedal in the row."],
+    ["Brake pedal", "The close-up does not show the central pedal."],
+    ["Brake pedal", "Show the central pedal in another photo."],
     ["Clutch pedal", "A pedal pad on the left of the photo."],
   ])("does not identify a selected %s from its tread or an unsupported position", async (partName, clue) => {
     const result = await identify({
@@ -154,6 +179,7 @@ describe("selected image evidence", () => {
     }, { photos, selectedPart: pedalSelection });
     expect(result).toMatchObject({ partName: "Unidentified car part", confidence: "low",
       needsBetterPhoto: true, isSafetyCritical: true, safetyTriage: "needs_professional" });
+    expect(result.scanCategory).toBe("unknown");
     expect(result.visibleObservations[0]).toMatch(/pedal row/i);
     expect(result.sceneObjects).toEqual([]);
     expect(result.nextAction).toMatch(/qualified mechanic/);
@@ -161,6 +187,8 @@ describe("selected image evidence", () => {
 
   it.each([
     ["Brake pedal", "The rectangular pad matches the center pedal in the row."],
+    ["Brake pedal", "The close-up and overview photos show the central pedal among the floor controls."],
+    ["Brake pedal", "The detail shows the middle pedal in a row of three pedals."],
     ["Accelerator pedal", "The long pad is the rightmost of three pedals."],
     ["Accelerator pedal", "It is positioned as the rightmost pedal in the footwell adjacent to the center console structure."],
     ["Clutch pedal", "The selected pedal is to the left of the brake pedal."],
@@ -224,6 +252,14 @@ describe("selected image evidence", () => {
 
   it.each([
     ["Idler arm", "The arms and pivoting bracket are attached to the frame."],
+    ["Steering relay rod", "The central housing has mounting ears, pivot shafts and bolted linkage arms."],
+    ["Steering center link", "The adjacent rod extends from the Pitman arm to the idler arm."],
+    ["Center link", "The bar normally connects the Pitman arm to the idler arm."],
+    ["Center link", "The selected link connects the Pitman arm to the right steering knuckle."],
+    ["Steering center link", "The selected rod connects the Pitman arm to the idler arm adjacent to the bracket?"],
+    ["Center link", "Outside the selection, the highlighted bar connects the Pitman arm to the idler arm."],
+    ["Center link", "The rod connects the Pitman arm to the idler arm."],
+    ["Center link", "The steering box and tie rods are visible."],
     ["Idler arm", "The neighboring arm connects to the center link."],
     ["Steering idler arm", "Another frame-mounted pivot arm supports the center link."],
     ["Steering idler arm", "A pivot bracket next to another arm attached to the center link."],
@@ -261,6 +297,9 @@ describe("selected image evidence", () => {
 
   it.each([
     ["Steering idler arm", "The frame-mounted pivot arm supports the center link at its free end."],
+    ["Steering relay rod", "The selected rod extends from the Pitman arm to the idler arm."],
+    ["Steering center link", "The outlined center link connects the Pitman arm with the idler arm."],
+    ["Center link", "The selected bar spans between the idler arm and the Pitman arm."],
     ["Brake fluid reservoir", "The reservoir is seated directly on the brake master cylinder beside the booster."],
     ["Clutch fluid reservoir", "The feed hose leads to the clutch master cylinder."],
     ["Steering box", "Input shaft from the steering column and a pitman arm on the output shaft."],
@@ -518,6 +557,35 @@ describe("selected image evidence", () => {
       photos: photos.slice(0, 1), selectedPart: { photoId: "original", rectangle }, userMessage: "Read the selected marking.",
     });
     expect(result.evidence).toEqual(evidence);
+  });
+
+  it.each([
+    ["High voltage connector", "Insulation is split beside the terminal."],
+    ["Traction battery pack", "The pack housing has an impact dent."],
+    ["EV charge port", "There is melted plastic around the charging contacts."],
+    ["Charging inlet", "Cracked contact housing on the vehicle charging inlet."],
+    ["Electric vehicle charging cable", "The cable insulation is torn."],
+    ["HV cable", "The orange jacket has a split."],
+    ["EV battery module", "The housing appears bent."],
+    ["Charging plug", "Two contacts appear distorted."],
+    ["HV service disconnect", "A corner of the orange plug appears broken."],
+  ])("keeps a professional warning for the selected %s", async (partName, clue) => {
+    const result = await identify({
+      ...scan, primaryPart: undefined, partName, scanCategory: "electrical", whatItDoes: "Carries power.",
+      evidence: [clue], visibleObservations: [clue], isSafetyCritical: true, safetyTriage: "needs_professional",
+      nextAction: "Show the connector.",
+    });
+    expect(result).toMatchObject({ isSafetyCritical: true, safetyTriage: "needs_professional" });
+    expect(result.nextAction).toMatch(/qualified mechanic/);
+    expect(result.requiredNextEvidence).toEqual([result.nextAction]);
+  });
+
+  it.each(["USB charging port", "Charge port door", "Charge port button", "High voltage warning decal"])("keeps an ordinary %s distinct from high-voltage hardware", async partName => {
+    const result = await identify({
+      ...scan, primaryPart: undefined, partName, scanCategory: "electrical", whatItDoes: "A trim detail.",
+      isSafetyCritical: true, safetyTriage: "needs_professional",
+    });
+    expect(result).toMatchObject({ isSafetyCritical: false, safetyTriage: "can_help" });
   });
 
   it("preserves a professional warning if its only clue is in a sentence with an unsupported code", async () => {

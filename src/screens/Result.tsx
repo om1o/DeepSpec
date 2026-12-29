@@ -4,7 +4,7 @@ import { prepareRetryFrame } from "../lib/retryFrame";
 import { applyShopFitmentContext, fitmentStatusLabel, getFitmentStatus } from "../lib/shopFitmentContext";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { BrandLockup } from "../components/BrandLockup";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { AIServiceError, getAIErrorDetails, getAIErrorMessage, identifyCapturedFrame } from "../services/aiService";
 import { readCloudLookup } from "../services/cloudHistory";
 import { getCloudSyncStatus, syncAnalysisFailuresToCloud, syncLookupToCloud } from "../services/cloudSync";
@@ -75,6 +75,7 @@ function ResultView({ id }: { id: string | undefined }) {
   const [requestedMeasurementIntent, setRequestedMeasurementIntent] = useState<{ id: number; lookup: Lookup }>();
   const [observationAreaSelection, setObservationAreaSelection] = useState<ObservationAreaSelection>();
   const photoCanvasRef = useRef<HTMLDivElement>(null);
+  const answerHeading = useRef<HTMLHeadingElement>(null);
   const updatedAction = useRef<HTMLButtonElement>(null);
   const [selectionStatus, setSelectionStatus] = useState<string | null>(null);
   const [selectionRetry, setSelectionRetry] = useState<Lookup | null>(null);
@@ -110,6 +111,9 @@ function ResultView({ id }: { id: string | undefined }) {
   const canSaveForChat = Boolean(scanState?.frame && scanState.result);
   const datasetSourceUrls = scanState?.result ? getDatasetSourceUrls(scanState.result.evidence) : [];
   const simpleSummary = scanState?.result ? getSimpleResultSummary(scanState.result) : null;
+  const showAnswerJump = restoreStatus === "ready" && scanState?.selectedPart && scanState.result
+    && !updatedArea && !focusedObject && !retryInProgress && !hasPendingRetryResult
+    && (isOverviewPhoto || selectedPhoto?.id === scanState.selectedPart.cropPhotoId);
   const manualCorrectionTrackedRef = useRef(false);
   const pendingRatingRef = useRef<Rating | undefined>(undefined);
   const pendingCorrectionRef = useRef<string | null | undefined>(undefined);
@@ -422,7 +426,17 @@ function ResultView({ id }: { id: string | undefined }) {
       <div className="mx-auto grid min-h-dvh w-full max-w-[1600px] lg:grid-cols-[minmax(0,1fr)_430px] lg:gap-5 lg:p-5">
         <section aria-label="Scan photo" data-testid="result-photo-panel" className="relative flex flex-col overflow-hidden bg-[#020617] text-white lg:sticky lg:top-5 lg:h-[calc(100dvh-40px)] lg:overflow-y-auto lg:rounded-[24px]">
           <header className="relative z-10 flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4 pb-4 pt-[max(18px,env(safe-area-inset-top))]">
-            <BrandLockup size="sm" />
+            <BrandLockup size="sm" className={showAnswerJump ? "max-lg:sr-only" : ""} />
+            {showAnswerJump ? (
+              <button type="button" className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-cyan-300/40 bg-cyan-300/10 px-2 text-[13px] font-bold text-cyan-100 lg:hidden"
+                onClick={() => {
+                  answerHeading.current?.focus({ preventScroll: true });
+                  answerHeading.current?.scrollIntoView({ block: "start" });
+                }}>
+                <img src="/brand/deepspec-mark.svg" alt="" width={20} height={20} />
+                View answer <span aria-hidden="true">↓</span>
+              </button>
+            ) : null}
             <h1 className="sr-only">{simpleSummary?.title ?? "Captured frame"}</h1>
             <nav className="flex gap-2" aria-label="Scan navigation">
               <Link to="/history" aria-label="Open saved scan history" className="ds-workbench-back">Saved scans</Link>
@@ -498,6 +512,7 @@ function ResultView({ id }: { id: string | undefined }) {
           {updatedArea ? <h2 className="mt-4 font-bold">Earlier answer</h2> : null}
           {scanState?.result ? (
             <AnalysisResult
+              answerHeading={answerHeading}
               result={scanState.result}
               selected={Boolean(scanState.selectedPart)}
               capturedAt={capturedAt}
@@ -808,6 +823,7 @@ function ReportActions({ lookup }: { lookup: Lookup }) {
 }
 
 function AnalysisResult({
+  answerHeading,
   askDisabled,
   selected,
   canSaveForChat,
@@ -817,6 +833,7 @@ function AnalysisResult({
   onSaveOnly,
   result,
 }: {
+  answerHeading: RefObject<HTMLHeadingElement | null>;
   askDisabled: boolean;
   selected: boolean;
   canSaveForChat: boolean;
@@ -837,11 +854,20 @@ function AnalysisResult({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[#a7cbd4]">AI overview</p>
-            <h2 className="mt-1 text-2xl font-extrabold tracking-tight">
+            <h2 ref={answerHeading} tabIndex={-1} className="mt-1 scroll-mt-12 text-2xl font-extrabold tracking-tight">
               {summary.title}
             </h2>
           </div>
         </div>
+        {showSafetyWarning ? (
+          <section aria-label="Safety action" className="mt-3 rounded-[16px] border border-[var(--ds-warn-line)] bg-[var(--ds-warn-soft)] p-4">
+            <p className="text-sm font-extrabold text-[var(--ds-warn-ink)]">Professional check needed</p>
+            <p className="mt-2 text-sm font-semibold leading-6 text-[var(--ds-fg-2)]">{result.nextAction.trim() || "Check this safety item before driving or repairing."}</p>
+            <p className="mt-2 text-sm leading-6 text-[var(--ds-fg-2)]">
+              Verify before driving or repairing. The scan reads visible clues; this category affects safety.
+            </p>
+          </section>
+        ) : null}
         <div className="mt-3 flex flex-wrap gap-2">
           <MiniPill label={result.scanCategory} />
           <MiniPill label={`AI estimate: ${result.confidence}`} />
@@ -875,16 +901,6 @@ function AnalysisResult({
           </> : activePanel === "text" ? <DetectedText result={result} /> : <ScanSources sources={result.sourceLinks} researchTerm={`${result.partName} car part`} />}
         </div>
       </section>
-
-      {showSafetyWarning ? (
-        <section aria-label="Safety action" className="rounded-[22px] border border-[var(--ds-warn-line)] bg-[var(--ds-warn-soft)] p-4">
-          <p className="text-sm font-extrabold text-[var(--ds-warn-ink)]">Professional check needed</p>
-          <p className="mt-2 text-sm font-semibold leading-6 text-[var(--ds-fg-2)]">{result.nextAction.trim() || "Check this safety item before driving or repairing."}</p>
-          <p className="mt-2 text-sm leading-6 text-[var(--ds-fg-2)]">
-            Verify before driving or repairing. The scan reads visible clues; this category affects safety.
-          </p>
-        </section>
-      ) : null}
     </>
   );
 }

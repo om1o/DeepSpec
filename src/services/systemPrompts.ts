@@ -1,6 +1,6 @@
 // Bump when identification instructions or routing/normalization change.
-export const IDENTIFY_PROMPT_VERSION = "identify-2026-12-28-selected-evidence-v6";
-export const IDENTIFY_PIPELINE_VERSION = "identify-pipeline-2026-12-28-selected-evidence-v9";
+export const IDENTIFY_PROMPT_VERSION = "identify-2026-12-29-selected-evidence-v7";
+export const IDENTIFY_PIPELINE_VERSION = "identify-pipeline-2026-12-29-selected-evidence-v10";
 
 // General evidence limits, not a component specification or a diagnosis.
 // Source rationale and the live regression cases: docs/ai-evidence-next-checks.md.

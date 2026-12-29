@@ -1,5 +1,6 @@
 import type { IdentificationResult } from "../../types";
 import { getSimpleResultSummary } from "../../lib/simpleResultSummary";
+import { selectionInputFields } from "../../lib/photoRelationship";
 import { ORIGINAL_AI_WORDING_MESSAGE, UNLINKED_CONDITION_FLAGS_MESSAGE } from "../../lib/conditionCoverage";
 import { findVisibleIssue, getConcernFacts, getEvidenceFacts, getSecondarySceneObjects, getVisibleFacts, summarize } from "../../lib/resultFacts";
 
@@ -75,6 +76,23 @@ export function SceneCategoryList({ result, variant }: { result: IdentificationR
   );
 }
 
+function scanInputs(result: IdentificationResult) {
+  const { selectionInput } = selectionInputFields(result.modelRun);
+  if (!selectionInput) return [];
+  const { originals, view, epa } = selectionInput;
+  const photos = originals === 1 ? "1 source photo" : `${originals} source photos`;
+  const selection = view === "box" ? " and a selection box on Photo 1. No separate close-up."
+    : view === "crop" ? " and a linked close-up."
+    : ", a linked close-up and an outlined view from Photo 1.";
+  const reference = {
+    none: "No EPA vehicle data included.",
+    options: "Possible configurations from the EPA. Fit is unverified.",
+    tests: "Examples from EPA test vehicles can differ from your car.",
+    question: "A question about your vehicle variant. No engine options included.",
+  };
+  return [photos + selection, reference[epa]];
+}
+
 /**
  * The "scroll for more" engineer detail: what we see, match clues, flags, and the (neutral)
  * next step. Empty groups are omitted, so nothing reads as missing or negative.
@@ -100,6 +118,7 @@ export function ResultDetailSections({
     { title: "Match clues", facts: getEvidenceFacts(result, isCompact) },
     { title: "Original AI flags — unverified", facts: getConcernFacts(result, isCompact), note: `${UNLINKED_CONDITION_FLAGS_MESSAGE} ${ORIGINAL_AI_WORDING_MESSAGE}` },
     { title: "Next step", facts: showNextStep && summary.nextAction ? [summary.nextAction] : [] },
+    { title: "Sent to Gemini for this answer", facts: selected ? scanInputs(result) : [] },
   ].filter((section) => section.facts.length > 0);
 
   if (!sections.length) {

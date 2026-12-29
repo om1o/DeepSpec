@@ -7,6 +7,7 @@ import type { FeedbackSubmission, Lookup, WaitlistSignup } from "../types";
 import { feedbackCloudMessage, getFeedbackIssue, normalizeFeedbackContext } from "./feedbackDetails";
 import { hasVisualEvidence, isEvidenceImage, isOwnedEvidencePath, isOwnedOriginalPath, normalizeVisualEvidence, type EvidenceBundle } from "./visualEvidence";
 import { normalizePhotoReview } from "../lib/photoReview";
+import { sanitizeSelectionInput, selectionInputFields } from "../lib/photoRelationship";
 import { normalizeConditionAssessment } from "../lib/conditionAssessment";
 
 const SCAN_BUCKET = "scan-images";
@@ -274,7 +275,7 @@ async function syncLookupForAccount(
     // Screens can hold an older snapshot. Upload current device content when present.
     const deviceRead = readLookups();
     if (!deviceRead.ok) return { ok: false, message: deviceRead.message };
-    lookup = getLookup(lookup.id, deviceRead.value) ?? lookup;
+    lookup = sanitizeSelectionInput(getLookup(lookup.id, deviceRead.value) ?? lookup);
     if (!normalizeVisualEvidence(lookup)) return { ok: false, message: "Evidence not synced: photo or relationship metadata is invalid. Your original photos are unchanged." };
     if (lookup.result) {
       const { photoReview: rawPhotoReview, conditionAssessment: rawAssessment, ...result } = lookup.result;
@@ -664,6 +665,7 @@ async function insertScanModelRun(supabase: SupabaseClient, userId: string, look
       error_message: lookup.errorMessage ?? null,
       metadata_json: {
         analysisSource: lookup.provenance.analysisSource,
+        ...selectionInputFields(modelRun),
         analysisAttemptId: lookup.analysisAttemptId ?? null,
         historicalSnapshot: !modelRun?.runId && !lookup.analysisAttemptId,
         originalPrediction: lookup.result?.partName.slice(0, 160) ?? null,

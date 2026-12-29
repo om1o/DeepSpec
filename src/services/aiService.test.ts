@@ -714,6 +714,12 @@ describe("aiService", () => {
     });
   });
 
+  it.each(["provider_error", "invalid_response"])("offers a next step instead of internal scoring advice for %s", code => {
+    const details = getAIErrorDetails(code);
+    expect(details.description).toMatch(/try again|retry/i);
+    expect(details.description).not.toMatch(/provider health|model quality|prompt failure/i);
+  });
+
   it("classifies provider availability errors separately from model output errors", () => {
     expect(getAIErrorDetails("rate_limited")).toMatchObject({
       category: "provider_unavailable",

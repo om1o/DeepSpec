@@ -44,6 +44,24 @@ describe("PositiveAnswerCard pieces", () => {
     expect(getAnswerBody(clean, getSimpleResultSummary(clean))).toBe(getSimpleResultSummary(clean).body);
   });
 
+  it.each([
+    ["box", 4, "question", /4 source photos.*selection box.*no separate close-up/i, /variant.*no engine options/i],
+    ["crop", 2, "options", /2 source photos.*linked close-up/i, /possible configurations/i],
+    ["located_crop", 1, "tests", /1 source photo.*linked close-up.*outline/i, /test vehicles/i],
+  ] as const)("shows the original %s inputs for a selected scan only", (view, originals, epa, photos, reference) => {
+    const modelRun = { provider: "gemini" as const, model: "gemini-test", latencyMs: 50, ocrUsed: false, runId: "test",
+      selectionInput: { originals, view, epa } };
+    const result = makeResult({ modelRun });
+    const { rerender } = render(<ResultDetailSections selected result={result} variant="scanner" />);
+    expect(screen.getByText("Sent to Gemini for this answer")).toBeInTheDocument();
+    expect(screen.getByText(photos)).toBeInTheDocument();
+    expect(screen.getByText(reference)).toBeInTheDocument();
+    rerender(<ResultDetailSections result={result} variant="result" />);
+    expect(screen.queryByText("Sent to Gemini for this answer")).toBeNull();
+    rerender(<ResultDetailSections selected result={makeResult()} variant="result" />);
+    expect(screen.queryByText("Sent to Gemini for this answer")).toBeNull();
+  });
+
   it("ResultDetailSections lists facts and never shows a percentage", () => {
     const { container } = render(
       <ResultDetailSections

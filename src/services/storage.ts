@@ -11,7 +11,7 @@ import { accountStorageKey, getAccountScope, isAccountScopeCurrent, type Account
 import { inspectionDraftKey } from "./inspectionDraft";
 import { isEvidenceImage, normalizeVisualEvidence } from "./visualEvidence";
 import { correctScanSelection, visualSelectionSourceMatches } from "../lib/visualSelection";
-import { photoRelationshipOrUnknown } from "../lib/photoRelationship";
+import { photoRelationshipOrUnknown, sanitizeSelectionInput, selectionInputFields } from "../lib/photoRelationship";
 
 export const LOOKUPS_STORAGE_KEY = "deep-spec:lookups";
 export const MAX_SAVED_LOOKUPS = 50;
@@ -593,9 +593,10 @@ function writeLookups(lookups: Lookup[]): StorageResult<Lookup[]> {
 
   try {
     const key = accountStorageKey(LOOKUPS_STORAGE_KEY);
-    localStorage.setItem(key, JSON.stringify(lookups));
+    const stored = lookups.map(sanitizeSelectionInput);
+    localStorage.setItem(key, JSON.stringify(stored));
     window.dispatchEvent(new CustomEvent(LOOKUPS_CHANGED, { detail: key }));
-    return { ok: true, value: lookups };
+    return { ok: true, value: stored };
   } catch (error) {
     return {
       ok: false,
@@ -1021,6 +1022,7 @@ function normalizeIdentifyModelRun(value: unknown): IdentifyModelRun | undefined
     model,
     latencyMs,
     ...normalizeRunProvenance(value),
+    ...selectionInputFields(value),
     ...(typeof value.fallbackReason === "string" && value.fallbackReason.trim()
       ? { fallbackReason: cleanText(value.fallbackReason, 120) }
       : {}),

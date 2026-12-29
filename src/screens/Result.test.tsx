@@ -350,6 +350,7 @@ describe("Result", () => {
     expect(screen.getByRole("button", { name: "Select Bracket" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Select Alternator" })).toBeNull();
     expect(screen.getByText("Earlier answer")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "View answer" })).toBeNull();
   });
 
   it.each(["Disc Brake Caliper", "Unknown"])("qualifies a neighboring hub observation once when reopening a selected %s", partName => {
@@ -394,6 +395,20 @@ describe("Result", () => {
     await userEvent.click(screen.getByRole("button", { name: "Apply area" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Scan updated area" })).toHaveFocus());
     expect(getLookup(local.id)?.selectedPart?.rectangle.x).toBeCloseTo(.21);
+  });
+
+  it("jumps from a reopened selection to the current answer without sending a question", async () => {
+    const local = makeLookup({ selectedPart: { photoId: "photo-1", rectangle: { x: .12, y: .28, width: .32, height: .27 } } });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    renderResult(null, "/result/" + local.id);
+    const jump = screen.getByRole("button", { name: "View answer" });
+    const heading = screen.getByRole("heading", { level: 2, name: "Alternator" });
+    heading.scrollIntoView = vi.fn();
+    jump.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(heading).toHaveFocus();
+    expect(heading.scrollIntoView).toHaveBeenCalledOnce();
+    expect(getLookup(local.id)?.chatHistory).toEqual([]);
   });
 
   it("keeps the selected upload next step on reopen for a resolved non-safety item", () => {
@@ -977,6 +992,9 @@ describe("Result", () => {
 
     expect(screen.getByText("Professional check needed")).toBeInTheDocument();
     expect(screen.getByText(/Verify before driving/)).toBeInTheDocument();
+    const warning = screen.getByRole("region", { name: "Safety action" });
+    expect(warning.compareDocumentPosition(screen.getByRole("tablist", { name: "AI view sections" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "View answer" })).toBeNull();
   });
 
   it("shows incomplete data guidance when the scan needs a better photo", () => {

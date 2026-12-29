@@ -1,4 +1,4 @@
-import { PHOTO_RELATIONSHIPS, type PhotoRelationship } from "../types/index.js";
+import { PHOTO_RELATIONSHIPS, type IdentifyModelRun, type Lookup, type PhotoRelationship } from "../types/index.js";
 
 export function isPhotoRelationship(value: unknown): value is PhotoRelationship {
   return typeof value === "string" && PHOTO_RELATIONSHIPS.includes(value as PhotoRelationship);
@@ -15,6 +15,26 @@ export function photoRelationshipDescription(value: unknown): string {
     case "independent": return "Independent examples — do not assume the same part, vehicle or before-and-after sequence.";
     default: return "Relationship unknown — a shared part, vehicle or sequence has not been established.";
   }
+}
+
+/** Scan-time inputs only. A later edit or follow-up can send a different set of images. */
+export function selectionInputFields(run?: { provider?: unknown; runId?: unknown; selectionInput?: unknown }): Pick<IdentifyModelRun, "selectionInput"> {
+  const value = run?.selectionInput;
+  if (run?.provider !== "gemini" || typeof run.runId !== "string" || !/^[a-zA-Z0-9._:-]{1,160}$/.test(run.runId)
+    || !value || typeof value !== "object" || Array.isArray(value)) return {};
+  const { originals, view, epa } = value as Record<string, unknown>;
+  if (view !== "box" && view !== "crop" && view !== "located_crop") return {};
+  if (epa !== "none" && epa !== "options" && epa !== "tests" && epa !== "question") return {};
+  if (typeof originals !== "number" || !Number.isInteger(originals) || originals < 1 || originals > (view === "box" ? 4 : 3)) return {};
+  return { selectionInput: { originals, view, epa } };
+}
+
+// Apply the same allowlist before writing a new result as when restoring an old one.
+export function sanitizeSelectionInput(lookup: Lookup): Lookup {
+  const result = lookup.result;
+  if (result?.modelRun?.selectionInput === undefined) return lookup;
+  const modelRun = { ...result.modelRun, selectionInput: selectionInputFields(result.modelRun).selectionInput };
+  return { ...lookup, result: { ...result, modelRun } };
 }
 
 export function hasFirstPhotoIdentityScopePipeline(version?: string | null): boolean {
@@ -37,7 +57,8 @@ export function hasFirstPhotoIdentityScopePipeline(version?: string | null): boo
     || version === "identify-pipeline-2026-12-27-selected-evidence-v6"
     || version === "identify-pipeline-2026-12-27-selected-evidence-v7"
     || version === "identify-pipeline-2026-12-28-selected-evidence-v8"
-    || version === "identify-pipeline-2026-12-28-selected-evidence-v9";
+    || version === "identify-pipeline-2026-12-28-selected-evidence-v9"
+    || version === "identify-pipeline-2026-12-29-selected-evidence-v10";
 }
 
 /** null means no identification result; undefined means its pipeline was not recorded. */

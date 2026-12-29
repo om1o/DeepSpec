@@ -1,5 +1,5 @@
 import { isUnresolvedPartName, MAX_SCENE_COMPONENTS, normalizePartRectangle, shareTargetCenter } from "../src/lib/selectedPart.js";
-import { partHints, referenceFor, vehicleOptions } from "./partReference.js";
+import { partHints, referenceFor, referencePhoto, vehicleOptions, vehicleReference } from "./partReference.js";
 import { withoutFitmentClaims } from "./fitmentClaims.js";
 import { geminiRetryAt, retryWaitMs } from "./geminiBusy.js";
 import { asksForMarking, claimsReading, markingCodes, mentionsExactIdentifier, selectedTranscriptions, withoutMarkingCodes } from "./selectedMarking.js";
@@ -434,7 +434,7 @@ async function createGeminiIdentifyAttempt(
   signal?: AbortSignal,
 ): Promise<GeminiIdentifyAttempt> {
   const startedAt = Date.now();
-  const response = await fetchGeminiIdentify(model, parsed, ocr, sourceContext, apiKey, env, signal);
+  const { response, selectionInput } = await fetchGeminiIdentify(model, parsed, ocr, sourceContext, apiKey, env, signal);
   const fallbackAvailable = backupFallbackAvailable;
 
   if (!response) {
@@ -504,6 +504,7 @@ async function createGeminiIdentifyAttempt(
           model,
           latencyMs,
           fallbackReason,
+          ...(selectionInput && { selectionInput }),
           ocrUsed: Boolean(ocr?.text),
         }),
       },
@@ -539,7 +540,7 @@ async function createGeminiRescueIdentifyResponse(
   signal: AbortSignal,
 ): Promise<IdentifyResponse> {
   const startedAt = Date.now();
-  const response = await fetchGeminiRescueIdentify(model, parsed, ocr, apiKey, env, signal);
+  const { response, selectionInput } = await fetchGeminiRescueIdentify(model, parsed, ocr, apiKey, env, signal);
 
   if (!response) {
     const networkError = errorResponse(502, "network", "Deep Spec could not reach Gemini.");
@@ -594,6 +595,7 @@ async function createGeminiRescueIdentifyResponse(
         model,
         latencyMs,
         fallbackReason: "compact_rescue",
+        ...(selectionInput && { selectionInput }),
         ocrUsed: Boolean(ocr?.text),
       }),
     },
@@ -1205,7 +1207,7 @@ function extractOllamaText(responseBody: JsonObject | null) {
   return null;
 }
 
-async function identificationImages(parsed: ParsedIdentifyRequest) {
+async function geminiInputs(parsed: ParsedIdentifyRequest) {
   const parts = geminiPhotoParts(parsed.photos, parsed.selectedPart);
   if (parsed.selectedPart?.cropPhotoId && !asksForMarking(parsed.userMessage)) {
     // Retries use the same pixels, never another decode or an image from a different request.
@@ -1215,7 +1217,16 @@ async function identificationImages(parsed: ParsedIdentifyRequest) {
       { text: "Orientation aid derived from the same original. The turquoise outline marks the target within a wider view. Distinguish it from neighbors on both sides. Count any row in image order. The border is artificial. Do not cite the border or report coordinates on this view. Use the original for geometry. If the target is a pedal, first locate all visible pedals from left to right. In evidence state which position is outlined and what lies next to it. If the order is unclear, leave its function unresolved. Tread alone cannot establish function." },
       { inline_data: { mime_type: "image/jpeg", data: view } });
   }
-  return parts;
+  // Describe the successful request, including an outline only if it was actually attached.
+  const reference = vehicleReference(parsed.vehicleContext ?? undefined);
+  const crop = Boolean(parsed.selectedPart?.cropPhotoId);
+  const outlined = parts.filter(part => part.inline_data).length > parsed.photos.length;
+  const selectionInput: IdentifyModelRun["selectionInput"] = parsed.selectedPart && {
+    originals: parsed.photos.length - Number(crop),
+    view: outlined ? "located_crop" : crop ? "crop" : "box",
+    epa: reference.kind,
+  };
+  return { images: parts, context: buildIdentifyContextPrompt(parsed, true, reference.text), selectionInput };
 }
 
 async function fetchGeminiIdentify(
@@ -1229,11 +1240,11 @@ async function fetchGeminiIdentify(
 ) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   if (!isAllowedCredentialedProviderEndpoint("gemini", endpoint)) {
-    return Promise.resolve(null);
+    return { response: null };
   }
 
-  const images = await identificationImages(parsed);
-  return fetch(endpoint, {
+  const { images, context, selectionInput } = await geminiInputs(parsed);
+  const response = await fetch(endpoint, {
     method: "POST",
     signal: getGeminiFetchSignal(env, signal),
     headers: {
@@ -1251,7 +1262,7 @@ async function fetchGeminiIdentify(
             ...images,
             ...(ocr?.text ? [{ text: buildOcrContext(ocr.text) }] : []),
             ...(sourceContext ? [{ text: sourceContext }] : []),
-            { text: buildIdentifyContextPrompt(parsed, true) },
+            { text: context },
             { text: parsed.userMessage },
           ],
         },
@@ -1265,6 +1276,7 @@ async function fetchGeminiIdentify(
       },
     }),
   }).catch(() => null);
+  return { response, selectionInput };
 }
 
 async function fetchGeminiRescueIdentify(
@@ -1277,11 +1289,11 @@ async function fetchGeminiRescueIdentify(
 ) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   if (!isAllowedCredentialedProviderEndpoint("gemini", endpoint)) {
-    return Promise.resolve(null);
+    return { response: null };
   }
 
-  const images = await identificationImages(parsed);
-  return fetch(endpoint, {
+  const { images, context, selectionInput } = await geminiInputs(parsed);
+  const response = await fetch(endpoint, {
     method: "POST",
     signal: providerFetchSignal(Math.min(getIdentifyProviderTimeoutMs(env), 15_000), signal),
     headers: {
@@ -1307,7 +1319,7 @@ async function fetchGeminiRescueIdentify(
           parts: [
             ...images,
             ...(ocr?.text ? [{ text: buildOcrContext(ocr.text) }] : []),
-            { text: buildIdentifyContextPrompt(parsed, true) },
+            { text: context },
             { text: parsed.userMessage },
           ],
         },
@@ -1322,6 +1334,7 @@ async function fetchGeminiRescueIdentify(
       },
     }),
   }).catch(() => null);
+  return { response, selectionInput };
 }
 
 function getGeminiFetchSignal(env: Record<string, string | undefined>, signal?: AbortSignal) {
@@ -1402,13 +1415,13 @@ function parseIdentifyRequest(body: unknown): ParsedIdentifyRequest | { error: I
   };
 }
 
-function buildIdentifyContextPrompt(parsed: ParsedIdentifyRequest, detailFirst = false) {
+function buildIdentifyContextPrompt(parsed: ParsedIdentifyRequest, detailFirst = false, reference = vehicleOptions(parsed.vehicleContext ?? undefined)) {
   const sections = [
     buildPhotoEvidencePrompt(parsed.photos, parsed.photoRelationship, parsed.selectedPart, asksForMarking(parsed.userMessage), detailFirst),
     "For a component, first describe visible shape, connections and mounting points. Compare the closest lookalike and name a distinguishing feature. If the distinguishing area is hidden, keep the identification tentative and ask for one specific view. Keep primaryPart and partName consistent.",
     parsed.selectedPart ? "For this visual identification, suggest only a passive view of already visible features or a professional inspection. Do not request operating, probing, moving or removing parts. Keep each evidence list short." : "",
     formatVehicleContext(parsed.vehicleContext ?? undefined),
-    vehicleOptions(parsed.vehicleContext ?? undefined),
+    reference,
     partHints(parsed.userMessage),
   ].filter(Boolean);
 
@@ -2039,8 +2052,7 @@ function isSafetyCriticalCategory(category: ScanCategory) {
 
 function normalizeSafetyFlags(result: IdentificationResult, scanCategory: ScanCategory) {
   const modelMarkedProfessional = result.isSafetyCritical || result.safetyTriage === "needs_professional";
-  const hasSpecificSafetyEvidence = hasSafetyCriticalEvidence(result);
-  const isSafetyCritical = isSafetyCriticalCategory(scanCategory) || (modelMarkedProfessional && hasSpecificSafetyEvidence);
+  const isSafetyCritical = isSafetyCriticalCategory(scanCategory) || (modelMarkedProfessional && hasSafetyCriticalEvidence(result));
 
   if (isSafetyCritical) {
     return {
@@ -2176,7 +2188,7 @@ function pedalName(name: string) {
   return guide && ["Accelerator pedal", "Brake pedal", "Clutch pedal"].includes(guide.name) ? guide.name : undefined;
 }
 
-const safetyConnections = new Set(["Brake fluid reservoir", "Clutch fluid reservoir", "Steering gearbox", "Idler arm"]);
+const safetyConnections = new Set(["Brake fluid reservoir", "Clutch fluid reservoir", "Steering gearbox", "Idler arm", "Steering center link"]);
 
 function selectedFunctionGap(result: IdentificationResult, selectedPart: SelectedPartReference, guide?: string) {
   const titlePedal = pedalName(result.partName);
@@ -2190,18 +2202,30 @@ function selectedFunctionGap(result: IdentificationResult, selectedPart: Selecte
   if (!pedal && (!guide || !safetyConnections.has(guide))) return;
   // A description of how the part normally works or a request for another photo is not a sighting.
   const uncertain = /\b(?:no|not|without|cannot|\w+n['’]t|unclear|hidden|obscured|assum\w*|possibly|likely|usually|normally|typically|often|may|might|if|could|would|should|check|show me)\b/i;
+  const elsewhere = /\?|\b(?:neighbou?r\w*|another|nearby|outside|background|other (?:arm|pedal|link|rod|bar)|different (?:area|part)|(?:next to|beside|adjacent to|near) (?:the )?(?:selected|marked|outlined|highlighted|target))\b/i;
   const clues = [...result.evidence, ...result.visibleObservations, ...(result.primaryPart?.evidence ?? [])]
-    .flatMap(line => line.split(/[.!;\n]/).map(clause => clause.split(/\badjacent to\b/i)[0]))
-    .filter(line => !uncertain.test(line) && !/\?|\b(?:neighbor\w*|neighbour\w*|another|adjacent|nearby|other (?:arm|pedal))\b/i.test(line));
+    .flatMap(line => line.split(/[.!;\n]/))
+    .filter(line => !uncertain.test(line) && !elsewhere.test(line))
+    .map(line => line.split(/\badjacent to\b/i)[0])
+    .filter(line => !/\badjacent\b/i.test(line));
   if (pedal) {
     // A right-hand footwell in the original is not the rightmost control in the row.
     const relative = pedal === "Brake pedal"
-      ? /\b(?:(?:is|matches|on) (?:the )?(?:middle|cent(?:er|re)) pedal|between (?:the )?clutch and (?:the )?(?:gas|accelerator)|left of (?:the )?(?:gas|accelerator|throttle)|right of (?:the )?clutch)\b/i
+      ? /\b(?:(?:is|matches|on|(?:detail|selection|close-up(?: and (?:the )?overview photos?)?) shows?) (?:the )?(?:middle|cent(?:er|re|ral)) pedal|between (?:the )?clutch and (?:the )?(?:gas|accelerator)|left of (?:the )?(?:gas|accelerator|throttle)|right of (?:the )?clutch)\b/i
       : pedal === "Accelerator pedal"
         ? /\b(?:(?:is|matches|on|at|positioned as) (?:the )?(?:right[- ]?most|far right)|right of (?:the )?(?:brake|other|two|remaining) pedals?)\b/i
         : /\b(?:left[- ]?most of (?:the )?(?:three|3) pedals|left of (?:the )?brake pedal)\b/i;
-    if (!clues.some(line => relative.test(line)))
+    const conflicting = pedal === "Brake pedal" && clues.some(line => /\bleft[- ]?most of (?:the )?(?:three|3) pedals\b/i.test(line));
+    if (conflicting || !clues.some(line => relative.test(line)))
       return "The pedal row is unclear. The tread and the shape of a pad alone do not establish which pedal it is.";
+    return;
+  }
+  if (guide === "Steering center link") {
+    // Other layouts use several names for a rod to a knuckle. Require both supporting arms here.
+    const target = /\b(?:selected|outlined|highlighted|marked) (?:steering )?(?:cent(?:er|re) |relay )?(?:link|rod|bar) (?:connects|joins|links|extends from|runs from|spans between) (?:the )?(.+)/i;
+    const ends = /^(?:pitman arm (?:and|to|with) (?:the )?idler arm|idler arm (?:and|to|with) (?:the )?pitman arm)\b/i;
+    if (!clues.some(line => ends.test(target.exec(line)?.[1] ?? "")))
+      return "The housing and pivot arms alone do not establish the function. The steering linkage connections are unclear.";
     return;
   }
   if (guide === "Idler arm") {
@@ -2236,6 +2260,7 @@ function normalizeIdentificationResult(
     || Boolean(selectedPart && result.conditionAssessment?.nextEvidence?.kind === "professional_inspection");
   const evidence = guardPartEvidence(selectedPart ? guardSelectedActions(result) : result, parsed);
   result = evidence.result;
+  let rejectedIdentity = false;
   if (selectedPart) {
     const primary = result.primaryPart;
     const titleGuide = referenceFor(stripDeepSpecPartPrefix(result.partName));
@@ -2247,6 +2272,7 @@ function normalizeIdentificationResult(
       || (primary && pedalName(primary.partName)));
     const gap = selectedFunctionGap(result, selectedPart, guide);
     if (gap || (primary && titleGuide && primaryGuide && titleGuide !== primaryGuide)) {
+      rejectedIdentity = true;
       preserveSafety ||= Boolean(gap || (primary && isSafetyCriticalCategory(getTrustedCandidateCategory(primary.scanCategory, primary.partName))));
       const reason = gap ?? "The scan returned conflicting names for the selected area.";
       const request = evidence.needsCloseUp ? result.nextAction
@@ -2280,7 +2306,8 @@ function normalizeIdentificationResult(
   const datasetMatches = selectedPart ? [] : findDatasetMatches(result, env);
   const cleanEvidence = appendDatasetEvidence(appendOcrEvidence(cleanList(result.evidence), ocrText), datasetMatches);
   const originalPartName = cleanText(result.partName, "Unidentified car part");
-  const scanCategory = getTrustedCategory(result);
+  // The explanation of a rejected guess is not a fresh observation (e.g. "pad" would imply brakes).
+  const scanCategory = rejectedIdentity ? "unknown" : getTrustedCategory(result);
   const partName = resolvePrimaryPartName(originalPartName, datasetMatches, result);
   const resolvedScanCategory = resolvePartScanCategory(scanCategory, partName);
   const safety = preserveSafety
@@ -2300,7 +2327,7 @@ function normalizeIdentificationResult(
     || /^(?:(?:please )?(?:take |send |upload )?(?:a |one )?(?:clearer |better |another |new )?(?:photo|picture|image)(?: from another angle)?[.!]?)?$/i.test(result.nextAction.trim());
   const guidePhoto = genericAction && needsBetterPhoto && !safety.isSafetyCritical && !evidence.needsCloseUp
     && !conditionEvidenceRequest && !result.requiredNextEvidence?.length && confirmationNeed !== "reference_needed"
-    ? referenceFor(partName)?.photo : undefined;
+    ? referencePhoto(partName) : undefined;
   const requiredNextEvidence = guidePhoto ? [guidePhoto] : normalizeRequiredNextEvidence(result.requiredNextEvidence, confirmationNeed, needsBetterPhoto);
   const nextAction = guidePhoto ?? normalizeNextAction(result.nextAction, safety.safetyTriage, needsBetterPhoto, partName);
   const orderedNextEvidence = conditionEvidenceRequest
@@ -2344,18 +2371,18 @@ function normalizeIdentificationResult(
 function guardSelectedActions(result: IdentificationResult): IdentificationResult {
   const next = result.conditionAssessment?.nextEvidence;
   if (next?.kind === "professional_inspection") return result;
-  const guide = referenceFor(result.primaryPart?.partName ?? result.partName);
+  const photo = referencePhoto(result.primaryPart?.partName ?? result.partName);
   const actions = [result.nextAction, ...(result.requiredNextEvidence ?? []), next?.request, next?.purpose];
   const handsOn = /\b(?:multimeter|load tester|engine (?:is )?running|start the engine|pull\w*|extract\w*|re[- ]?insert\w*|wip(?:e|ed|ing)|loosen\w*|disconnect\w*|remov(?:e|ed|ing|al)|disassembl\w*|unplug\w*|probe|underside)\b/i;
   const unsafe = actions.some(value => value && handsOn.test(value));
   // A new or unusually specific name can lack a guide. Keep only a simple
   // request for a visible feature, never a procedure appended to that request.
   const passiveView = /^(?:show|photograph|take a (?:photo|close-up) of) (?:the |a )?(?:[a-z-]+ )?(?:part|area|bracket|edge|edges|connections?|connectors?|label|marking|stamp|housing|mounts?|mounting points?)(?: from the side| straight on| in focus)?[.!]?$/i;
-  if (!guide && !unsafe && (!next || next.kind === "photo" || next.kind === "marking")
+  if (!photo && !unsafe && (!next || next.kind === "photo" || next.kind === "marking")
     && actions.every(value => !value || passiveView.test(value.trim()))) return result;
   const marking = !unsafe && (next?.kind === "marking" || /\b(?:label|sticker|stamp|part number)\b/i.test(next?.request ?? result.nextAction));
   const request = marking ? "Show the selected part’s visible label straight on, with the text in focus."
-    : guide?.photo ?? "Show the selected part and its surroundings without moving any components.";
+    : photo ?? "Show the selected part and its surroundings without moving any components.";
   return withSelectedRequest(result, request, marking);
 }
 
@@ -3752,6 +3779,16 @@ function hasEngineBayAssemblyEvidence(result: IdentificationResult) {
 }
 
 function hasSafetyCriticalEvidence(result: IdentificationResult) {
+  // Keep explicit warnings for high-voltage hardware without conflating nearby trim and USB outlets.
+  for (const name of [result.partName, result.primaryPart?.partName]) {
+    if (!name) continue;
+    const family = referenceFor(name)?.name;
+    if (family?.startsWith("High voltage ") || family?.startsWith("Traction battery ")
+      || family === "Manual service disconnect" || family === "Onboard charger"
+      || family === "EV charge port" || family === "EV charging connector" || family === "EV charge adapter"
+      || /^(?:EV|electric vehicle) charg(?:e|ing) (?:inlet|connector|cable)$/i.test(name)) return true;
+  }
+
   const text = normalizeWhitespace([
     result.partName,
     result.whatItDoes,

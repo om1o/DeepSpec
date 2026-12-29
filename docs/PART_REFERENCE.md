@@ -6,7 +6,7 @@ When a selection matches a known component, the server requests an already visib
 
 ## Coverage
 
-- The eight guide files cover 1,023 component families, 2,150 aliases and 3,082 possible visual cues. The tests check that every one of the 3,173 names and aliases resolves to a single guide. Designs vary and a catalog match does not prove a visual identification.
+- The eight guide files cover 1,024 component families, 2,176 aliases and 3,085 possible visual cues. The tests check that every one of the 3,200 names and aliases resolves to a single guide. Designs vary and a catalog match does not prove a visual identification.
 - The photo comparisons use [steering gear anatomy](https://static.nhtsa.gov/odi/tsbs/2023/MC-10245039-0001.pdf#page=8), [lever arm dampers](https://www.mgocspares.co.uk/parts/mg/mgb/suspension-steering/front-suspension/shock-absorbers-crossmember), [Schrader valve cores](https://schrader-pacific.com/wp-content/uploads/Valve-Core.pdf#page=2), [HELLA trailer connectors](https://www.hella.com/australiansolutions/assets/documents_global/Towing-and-Trailer-Lighting-Connectors.pdf#page=1), [Ford controls](https://www.fordservicecontent.com/Ford_Content/catalog/owner_guides/04f96og3e.pdf#page=105), [hydraulic reservoirs](https://www.fordservicecontent.com/Ford_Content/catalog/owner_guides/98f23og1e.pdf#page=155) and [US charging connectors](https://afdc.energy.gov/fuels/electricity-stations). See also the catalog examples for [headlamp wipers](https://www.skandix.de/en/spare-parts/body/wipers-parts/headlight-cleaning-system/wiper-arm-headlight-cleaning-left/1017041/) and [corner lamps](https://www.proparts.se/en/artiklar/corner-lamp-double-reflector-left.html).
 - The [mechanical](../server/mechanicalParts.ts) and [vehicle](../server/vehicleParts.ts) guides use terminology from [DENSO](https://www.denso-am.eu/products/engine-management-systems/mass-air-flow-sensors), [Bosch](https://www.bosch-mobility.com/en/solutions/fuel-supply/fuel-rail-di/), [DOE](https://afdc.energy.gov/vehicles/how-do-all-electric-cars-work), [MOOG](https://www.moogparts.com/parts-matter/all-about-tie-rods.html), [Bosch radar](https://www.bosch-mobility.com/en/solutions/sensors/radar-sensor/), [HELLA](https://www.hella.com/techworld/uk/technical/exhaust-systems/exhaust-gas-aftertreatment-design-diagnostics/) and [DOE plug-in hybrids](https://afdc.energy.gov/vehicles/how-do-plug-in-hybrid-electric-cars-work).
 - [Body](../server/bodyParts.ts), [cabin](../server/cabinParts.ts) and [electrical](../server/electricalParts.ts) components include closures, trim, controls, harnesses, lighting and charging equipment. High-voltage internals can be compared only in an existing image.
@@ -22,7 +22,8 @@ When a selection matches a known component, the server requests an already visib
 - In the pinned sheets 57 Lucid rows list a year as the make. The builder checks the manufacturer name and code before indexing those vehicles under Lucid. It preserves the workbook model year and removes a repeated make at the start of the model name. The [Lucid model list](https://lucidmotors.com/compare?vehicles=air-grand-touring-2025%2Cair-sapphire-2025%2Cair-touring-2025) corroborates the Air names. The 2025 workbook also uses the manufacturer code BMX as the make for rows 503–514. The [three BMW M8 models](https://www.press.bmwgroup.com/canada/article/detail/T0365582EN/the-new-bmw-m8-competition-coup%C3%A9-the-new-bmw-m8-competition-convertible-the-new-bmw-m8-competition-gran-coup%C3%A9?language=en) already exist in the primary index, so the builder excludes those rows after correcting the make.
 - A test car may differ from a retail vehicle. The extract omits test IDs, test drive axle settings, emissions and mileage. It preserves only the reported test transmission and, where available, displacement and cylinder or rotor count. Electricity and hydrogen tests use the test fuel description without a placeholder displacement. Never use a test fuel or configuration to assign a powertrain, determine part compatibility or override confirmed car details.
 - The server uses only a confirmed year, make and model for lookup. Only exact normalized keys can supply configuration data. Where more than six configurations exist the prompt requests clarification. This lookup stays local and needs no VIN.
-- Sometimes the same model has separate entries for two or more variants. Without an exact match, the server can ask for a distinguishing detail such as door count for a 2020 Civic. It never sends specifications from those variants. If the one listed configuration for a bare model differs in engine size from its variants, the server asks for the trim instead. For example the 2022 Camry entry lists a 3.5 L engine, but the Camry LE/SE entry has a 2.5 L engine. Incomplete lists cannot establish which engine is in the photo.
+- A 2020 Civic without an exact entry can prompt a door-count question when separate variants are listed. One exact entry plus a differently powered sibling also warrants clarification. The 2022 Camry lists 3.5 L and its LE/SE entry lists 2.5 L. The 2024 RAV4 and RAV4 Hybrid have equal displacement, but that does not establish which system is present. A hyphen change such as [F-150](https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2026/specs/2026_Ford_F150_Specs.pdf#page=2) to F150 can prompt a variant question only. None of these questions borrows a configuration from a related model.
+- The December 29 offline comparison checked both indexes for single-configuration keys with a recognized suffix on a separate entry. Among 997 such keys, 171 changed from a configuration to a question, including 86 asking about hybrid status. The other 826 responses were identical. This checks lookup behavior on confirmed vehicle details. It cannot verify a vehicle in a photo.
 - [Three licensed photos](../server/fixtures/parts/README.md) exercise five selections. The tests send the actual bytes to a mocked provider and check the request. Model answers are fixtures. These photos are excluded from training and held-out evaluation. Follow the [selected-part comparison protocol](SELECTED_PART_COMPARISON.md) for real scoring.
 
 ## Check selected parts with real photos
@@ -246,13 +247,103 @@ Reference points include the [pedal diagram in the vehicle handbook](https://ass
 
 For a saved, identified selection, choose **Compare lookalikes**, review the question and tap **Send**. A changed area needs a fresh scan before comparison. The shortcut stays hidden on unrelated photos, unresolved identifications and safety-critical results. **Read marking** still uses only the selected crop.
 
-The preset asks for one distinguishing feature or a useful next photo. It rebuilds the detail from the original, sends the pair with the selection and confirmed vehicle context, and omits earlier messages and other photos. A previous name can suggest a guide only when the scan recorded that the name belongs to the first photo. The 32 comparison groups connect 79 existing guides, with at most three guides per request. For example, an alternator can be checked against an A/C compressor or a power steering pump. These are possible alternatives. Only the image can show whether a distinguishing feature is visible.
+The preset asks for one distinguishing feature or a useful next photo. It rebuilds the detail from the original, sends the pair with the selection and confirmed vehicle context, and omits earlier messages and other photos. A previous name can suggest a guide only when the scan recorded that the name belongs to the first photo. The 33 comparison groups connect 81 existing guides, with at most three guides per request. For example, an alternator can be checked against an A/C compressor or a power steering pump. These are possible alternatives. Only the image can show whether a distinguishing feature is visible.
 
 Editing the draft keeps the same photo boundary. Asking for a marking narrows it to the detail alone. Choose **Use full chat** for other photos or research. A rescan in another tab invalidates the original draft or reply even when the rectangle stays the same. No guide supplies a part number or confirms replacement fit.
 
 On `34539223`, three local phone-width journeys with live Gemini completed after an initial connection failure. Chromium at 320 and 430 pixels showed the Camry alternator and kept the safety follow-up local. WebKit at 390 pixels showed the Lincoln engine cover and sent the saved original and a fresh crop to Gemini for comparison. Sign-in and storage were simulated. These checks used public development photos and do not measure accuracy on new vehicles.
 
 The first Lincoln comparison took 186 words and named two alternatives. Asking for 45 words still produced 75 and attributed a cooling function to visible ridges. The preset now asks for one visible clue and one lookalike in two short sentences. With identical image hashes, the next reply took 23 words and contrasted the ribbed panel with lid clips on an air filter housing. The answer survived reload. Gemini can still exceed the requested length. Editing the question preserves the selected photo boundary and lets the driver ask for more detail.
+
+### When a part name needs more context
+
+A shift knob and a lever are separate [Nissan catalog entries](https://parts.nissanusa.com/v/2014/nissan/versa/manual-transmission--gear-shift-control). The guide checks for the whole phrase before looking for a shorter part name. For example, a question about an A/C compressor switch should not prompt Gemini to describe a belt pulley.
+
+For 16 ambiguous expressions, the app can ask for a specific visible detail without selecting a family. A side vent could be on the [dashboard](https://www.fordservicecontent.com/Ford_Content/catalog/owner_guides/ENUSA_CG3549_KAA_og_201011.pdf#page=3) or the [outside of the vehicle](https://accessories.landrover.com/me/en/range-rover-2013-2021/exterior/exterior-styling/vplgb0429-side-vents-dark-atlas/). A [battery](https://ownersmanual.kia.com/full_webhelp/CV1/2025/en_RG/topics/chapter1_1_2.html) needs voltage context. A corner marker can even be on the [cab roof](https://horpol.pl/oferta/lampa-obrysowa-dachowa-ld-3113/). These prompts do not establish what appears in the photo. Specific label requests and professional inspection guidance still take priority.
+
+Other vocabulary checks include the [LEAF port cap and lid](https://www.nissanusa.com/content/dam/Nissan/us/manuals-and-guides/leaf/2021/2021-nissan-leaf-owner-manual.pdf#page=71), [turbocharger wastegate actuator](https://www.dormanproducts.com/p-144876-667-714.aspx), [manual window crank](https://static.nhtsa.gov/odi/tsbs/2020/MC-10175409-0001.pdf#page=1) and [tire terminology](https://www.michelinman.com/auto/assistance/glossary).
+
+We replayed guide lookup offline on 271 saved Gemini development responses, including repeats and incorrect identifications. Before the vocabulary changes, 228 names resolved to a guide. After the changes 240 resolved, 15 had a request for context and 16 remained unsupported. Among the 209 responses that had passed the original name check, 197 resolved and 12 had a request for context. These counts describe what the server could suggest. They exclude failures without a model response, and do not measure identification accuracy or how often the UI displays the suggestion.
+
+Two other cases came from fresh workshop checks on `1c097947`. The model described the brake pedal as central among the floor controls. The position check failed to recognize that wording. It now accepts the relative position while still rejecting speculative descriptions, requests for a photo and references to a neighboring pedal. A different scan described the housing and arms of a lever damper as a steering relay rod. To keep a center link identification, the selected rod must be described as joining a Pitman arm and an idler arm. [Mevotech shows other layouts](https://www.mevotech.com/article/article-the-low-down-on-conventional-steering-systems/) where the name varies. A [knuckle connection can also indicate a drag link](https://static.nhtsa.gov/odi/rcl/2016/RCRIT-16V735-0869.pdf#page=6), so that alone leaves the identity unresolved. Professional inspection guidance remains in place.
+
+### First attempts on separate photographs
+
+Gemini 3.5 Flash-Lite, revision `1c097947`, December 29, 2026 UTC. The local identify handler sent the selected JPEG, a locator when needed and the original photo. The public photos are CC0 or public domain. No reference names, filenames or vehicle hints were sent. One photo registered for development was excluded before scoring.
+
+For each target, both the displayed title and the primary suggestion had to match a name or synonym fixed before inference, ignoring case, spacing and hyphens. Contributor descriptions and image notes supplied the references. The test team prepared the crops and acceptable wording. This checks these images against their references. It does not establish accuracy across vehicles or whether Google saw a public photo during training.
+
+| Photo group | Selections | Matched | Other name | Unresolved | No answer |
+|---|---:|---:|---:|---:|---:|
+| Contributor descriptions | 7 | 5 | 0 | 0 | 2 |
+| One [Subaru engine bay](https://commons.wikimedia.org/wiki/File:2023_Subaru_Outback_Limited_2.5_liter_4_cyl_engine_bay.jpg) | 12 | 9 | 2 | 1 | 0 |
+| Other source photos | 16 | 5 | 7 | 1 | 3 |
+| **24 distinct source photos** | **35** | **19** | **9** | **2** | **5** |
+
+Eight of the nine different names carried high confidence. Some are plausible longer names, including the ABS hydraulic unit. Others change the answer. The scan called the A/C compressor a fuel pump and a hubcap an alloy wheel. All five missing answers had two HTTP 503 responses on the first app attempt. Separate retries returned four matches and called a relay socket a relay. The original scores remain unchanged.
+
+A second check held each photo fixed and moved the selection among contributor annotations. The [brake photo](https://commons.wikimedia.org/wiki/File:Callipers_Twin_Pot.jpg) matched all four targets, the [restored engine](https://commons.wikimedia.org/wiki/File:GAZ-21_engine_restored_left.jpg) matched five of eight and the [engine bay](https://commons.wikimedia.org/wiki/File:M21i_engine_bay_original_parts.jpg) matched three of four. Choices included the dipstick tube for the stick and a resistor block for the voltage regulator. These 16 selections share only three photos.
+
+The [Toyota transmission cutaway](https://commons.wikimedia.org/wiki/File:Toyota_Super_CVT-i_01.JPG) contains printed labels, so it was reserved for reading text. Gemini received only the selected detail. Three Japanese labels matched exactly. The adjacent gear returned no text. The app kept the readings unverified.
+
+### Development checks on the same revision
+
+- The first complete group for each workshop, cabin, underhood, charging, wheel and lighting set returned 22 strict name matches across 32 selections. Service interruptions and incomplete groups were logged separately. Four of six selected-area questions met the wording checks. One A/C switch reply used a longer name, and the charging reply did not establish the connector standard.
+- Four selections with confirmed year, make and model matched on the Camry and Lincoln. The requests included the US EPA options and left the engine and VIN unknown. Six additional marking checks passed.
+- Nine selected parts received short lookalike comparisons after one initial service outage and a separate retry. All nine replies were within 29 words. Brevity does not guarantee a useful distinction. The wiper comparison distinguished the strip from its supporting arm. The vent comparison contrasted two vent shapes and the lamp comparison relied partly on lens color.
+
+### Selection instructions on two development sets
+
+We retained the existing Gemini instruction. The alternative emphasized the selection, visible connections and two distinguishing features before high confidence. The first set was promising. We then locked a second set of 24 selections from 11 different photos and reversed the starting order. The change needed more paired name matches overall, no increase in high-confidence mismatches and at most one net lost match in the second set. It missed all three requirements.
+
+| Set | Both answered | Current matched | Alternative matched | Current high-confidence misses | Alternative high-confidence misses |
+|---|---:|---:|---:|---:|---:|
+| Workshop and related sets | 26 of 32 | 16 | 18 | 7 | 5 |
+| Additional photos | 18 of 24 | 17 | 14 | 0 | 3 |
+| All completed pairs | 44 of 56 | 33 | 32 | 7 | 8 |
+| Of those, both on a single request | 24 | 18 | 18 | 4 | 4 |
+
+The current instruction returned a usable result in 47 of 56 app attempts and the alternative in 50. That includes successful compact retries. Across both arms there were 102 HTTP 200 responses, 45 HTTP 503 responses and six requests without a recorded HTTP response, including a local limit. Throttling can consume part of the timeout. A 200 response can still contain unusable JSON. Unavailable results do not count as incorrect names in the paired comparison.
+
+We checked that each pair sent the same user question, coordinates and image bytes. For the second set, a slow local decode sometimes omitted the optional outline. The comparison harness reused the actual outlined view across both requests and checked its digest against the unmodified rendering. The application still falls back to the crop and original when the extra view is unavailable.
+
+The three lost matches in the second set were longer names for the grille, battery and air filter box. The frozen test is deliberately strict. A high-confidence mismatch is a review signal, not proof of a different component. On the first set, the alternative called a lever damper a steering relay rod while the current result withheld the name. Safety flags also varied for equal names, including the tire. Every usable response still required vehicle context for fitment. Neither instruction establishes a safety verdict or a rate of accuracy on new cars.
+
+### Recovery after an interruption
+
+For a saved, selected upload, **Review and retry** opens the saved selection. Inspect the original and detail, then choose **Try again** to make a fresh request. Opening the review or reloading the page does not start another attempt. When sign-in, a scan limit, a blocked response, an unsupported group or a new photo is required, the scanner keeps the specific guidance.
+
+Local Playwright checks simulated an initial HTTP 503 before the provider call. Chromium at 320 × 568 and 430 × 932 and WebKit at 390 × 844 kept the same original and crop bytes, selection rectangle and confirmed vehicle fields through the retry and reload. The smaller screen originally put the link below the fold. In the revised view the link fit on the first screen with a 46-pixel height. Auth and storage used local test fixtures.
+
+### What was sent for the scan
+
+For a new selected Gemini answer, **Sent to Gemini for this answer** lists the source photo count, the selection box or linked close-up and whether the server included a temporary outline. The app builds the detail and outline from Photo 1. The API validates the link to a supplied detail without verifying how it was made. The note distinguishes EPA configurations, test examples, a request for variant details and no EPA data. It cannot establish which features Gemini considered or whether a replacement fits.
+
+The server records the inputs of the successful identification request, including a compact retry. Only a count and two fixed choices are added to the model run. No extra image, vehicle identifier or free text is stored in this field. Local storage and cloud sync validate the same three fields on write and on read. A later correction, marking read or comparison can send different inputs. Earlier results without this record do not gain one by inference.
+
+In a local replay of the two development sets, 56 first request bodies and 22 recorded retry bodies matched their previous checksums. The additional view was present for 25 targets in this replay. A later offline run with a longer rendering limit produced one more outline, for a tire valve stem. The application still uses a two-second image-processing limit that can expire under load. The server then sends the crop and the original without the outline. The note shows which version was sent.
+
+Local checks with simulated sign-in, storage and model answers verified the saved note after a retry and reload at all three phone widths. Chromium at 320 and 430 pixels included an outlined view. WebKit at 390 pixels recorded the original and close-up only. These checks do not exercise hosted storage or physical cameras.
+
+### Safety guidance and rejected names
+
+When a function cannot be established, the explanation of the rejected name must not reclassify the result. For example, the word “pad” in a message about a pedal previously caused an unresolved selection to be categorized as brakes. The category stays unknown and the professional warning remains.
+
+The previous electrical filter could drop an explicit professional warning on high-voltage hardware or a damaged charging connector. Nine simulated examples reproduced this. The server now retains such a warning for those components. Four controls distinguish a USB port, charging door, button or decal. See [NHTSA on EV service and high voltage](https://www.nhtsa.gov/vehicle-safety/electric-and-hybrid-vehicles) and [USFA on damaged charging equipment](https://www.usfa.fema.gov/prevention/vehicle-fires/electric-vehicles/). A scan cannot certify that a component is safe.
+
+### Camera and cancellation checks
+
+On December 29 the local browser suite ran the 920 cases on `1c097947`. There were 905 first passes, 14 timeouts and one WebKit load error. Chromium passed 314 of 320, Firefox 298 of 300 and WebKit 293 of 300. Sixty rechecks of the 15 failed cases included 10 further failures. All 920 cases passed on their latest attempt, with 5,000 completed steps. Fourteen of the 15 had three consecutive successful rechecks at the end. The 430 × 932 camera case with default motion passed only five times in ten attempts.
+
+The same [browser journeys](../scripts/qa/daily-cloud-walkthrough.mjs) used local sign-in, storage and provider fixtures. Each check used its original action limits. The first three rounds of rechecks captured traces for every attempt. The last round used the suite’s regular sampling. The first 920 result rows have SHA-256 `c16ce4014baea9dc984ccf6c855b881da901b579ca135d6718e4fbaee11ac210`. A timeout on a shared computer does not identify its cause. Eight of the ten failed rechecks also recorded an HTTP 200 identification response.
+
+The camera previously encoded a JPEG at the camera resolution, decoded it, then encoded the saved original again. Capture now scales the video frame before encoding it once, keeping the 2,048-pixel long-edge limit. A selection can still produce its own detail. Large inputs can still require extra compression to meet the provider request limit.
+
+While analysis is pending, the status shows the current step without predicting when it will finish. A native dialog keeps Cancel accessible above the part picker. Canceling a draft check lets the driver try the same area again even if the old check is still pending. A request already sent to the identification service keeps its lock until the request finishes or aborts.
+
+In two local landscape checks at 568 × 320, Chromium and WebKit kept Cancel visible while a draft write was delayed. A second attempt could start before the old validation settled. No identification request left the browser when both attempts were canceled. A simulated 4K portrait camera exceeded the 150-second test limit once. Both repeats took about 49 seconds and submitted the 1,152 × 2,048 original and its separate crop. These timings are from a shared computer.
+
+On a reopened selection, **View answer** focuses the part name. Safety-critical results put the professional warning directly under it. In the three simulated recovery journeys, the shortcut was 44 pixels tall and moved the heading to within 48 pixels of the top. Each journey also checked chat after reload and the limit on replacement-fit claims.
 
 ## Rebuild and verify
 

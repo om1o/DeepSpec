@@ -1,6 +1,7 @@
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as images from "../lib/utils";
 import { useCamera } from "./useCamera";
 
 const CAMERA_START_TIMEOUT_MS = 15000;
@@ -26,6 +27,40 @@ describe("useCamera", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it.each([
+    [1280, 960, 1280, 960],
+    [3840, 2160, 2048, 1152],
+    [2160, 3840, 1152, 2048],
+  ])("captures %i by %i directly at the saved size without another JPEG pass", async (videoWidth, videoHeight, width, height) => {
+    const { result } = renderHook(() => useCamera());
+    const encodeAgain = vi.spyOn(images, "compressImageDataUrl").mockResolvedValue("recompressed");
+    const photo = "data:image/jpeg;base64,/9j/2Q==";
+    const getScreenshot = vi.fn(() => photo);
+    Object.defineProperty(result.current.webcamRef, "current", {
+      value: { video: { videoWidth, videoHeight }, getScreenshot },
+    });
+
+    const saved = await result.current.captureFrame();
+
+    expect(getScreenshot).toHaveBeenCalledExactlyOnceWith({ width, height });
+    expect(encodeAgain).not.toHaveBeenCalled();
+    expect(saved).toBe(photo);
+  });
+
+  it.each([null, "data:,"])("does not capture empty video or save an invalid screenshot (%s)", async (invalid) => {
+    const { result } = renderHook(() => useCamera());
+    vi.spyOn(images, "compressImageDataUrl").mockResolvedValue("recompressed");
+    const getScreenshot = vi.fn(() => invalid);
+    const video = { videoWidth: 0, videoHeight: 0 };
+    Object.defineProperty(result.current.webcamRef, "current", { value: { video, getScreenshot } });
+    await expect(result.current.captureFrame()).rejects.toThrow("No camera frame");
+    expect(getScreenshot).not.toHaveBeenCalled();
+    video.videoWidth = 640;
+    video.videoHeight = 480;
+    await expect(result.current.captureFrame()).rejects.toThrow("No camera frame");
+    expect(getScreenshot).toHaveBeenCalledOnce();
   });
 
   it("stops waiting forever when the camera permission prompt stays pending", () => {

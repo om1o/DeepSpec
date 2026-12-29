@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Webcam from "react-webcam";
-import { CAPTURE_MAX_EDGE, compressImageDataUrl } from "../lib/utils";
+import { CAPTURE_MAX_EDGE, getScaledDimensions } from "../lib/utils";
 
 type CameraState = "loading" | "ready" | "blocked";
 type CameraFacingMode = "environment" | "user";
@@ -168,12 +168,16 @@ export function useCamera() {
   }, [cameraRequestId, cameraState, isCurrentRequest]);
 
   const captureFrame = useCallback(async () => {
-    const screenshot = webcamRef.current?.getScreenshot();
-    if (!screenshot) {
+    const webcam = webcamRef.current;
+    const video = webcam?.video;
+    // Scale the video frame before the first JPEG encode, including after a rotation.
+    const screenshot = webcam && video?.videoWidth && video.videoHeight
+      ? webcam.getScreenshot(getScaledDimensions(video.videoWidth, video.videoHeight, CAPTURE_MAX_EDGE))
+      : null;
+    if (!screenshot || screenshot === "data:,") {
       throw new Error("No camera frame was available.");
     }
-
-    return compressImageDataUrl(screenshot, CAPTURE_MAX_EDGE, 0.85);
+    return screenshot;
   }, []);
 
   return {
