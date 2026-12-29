@@ -406,6 +406,41 @@ describe("Result", () => {
     expect(screen.getByTestId("result-details")).toHaveTextContent(local.result!.nextAction);
   });
 
+  it.each(["attempt-A", undefined])("opens a comparison after saving a new selection with attempt %s", async analysisAttemptId => {
+    renderResult({ ...successfulScan, analysisAttemptId, analyzedAt: undefined, selectedPart: {
+      photoId: "photo-1", rectangle: { x: .12, y: .28, width: .32, height: .27 },
+    } });
+    await userEvent.click(await screen.findByRole("button", { name: "Compare lookalikes" }));
+    expect(await screen.findByLabelText("Ask a follow-up question")).toHaveFocus();
+    expect(getLookups()[0].analysisAttemptId).toBe(analysisAttemptId);
+  });
+
+  it("prepares an editable comparison without sending a question or carrying a stale answer into chat", async () => {
+    const local = makeLookup({ selectedPart: { photoId: "photo-1", rectangle: { x: .12, y: .28, width: .32, height: .27 } } });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    renderResult(null, "/result/" + local.id);
+    await userEvent.click(await screen.findByRole("button", { name: "Compare lookalikes" }));
+    const input = await screen.findByLabelText("Ask a follow-up question");
+    expect(input).toHaveValue("What looks similar? How can I tell them apart?");
+    expect(input).toHaveFocus();
+    expect(screen.queryByText("Check this crop")).toBeNull();
+    expect(getLookup(local.id)?.chatHistory).toEqual([]);
+  });
+
+  it("requires reopening when the same box has a different analysis before comparison", async () => {
+    const key = accountStorageKey(LOOKUPS_STORAGE_KEY);
+    const local = makeLookup({ analysisAttemptId: "first", selectedPart: {
+      photoId: "photo-1", rectangle: { x: .12, y: .28, width: .32, height: .27 },
+    } });
+    localStorage.setItem(key, JSON.stringify([local]));
+    renderResult(null, "/result/" + local.id);
+    const open = await screen.findByRole("button", { name: "Compare lookalikes" });
+    localStorage.setItem(key, JSON.stringify([{ ...local, analysisAttemptId: "second" }]));
+    await userEvent.click(open);
+    expect(await screen.findByText(/selected area changed/i)).toBeVisible();
+    expect(screen.queryByLabelText("Ask a follow-up question")).toBeNull();
+  });
+
   it("opens an unsent marking question from the selected photo only", async () => {
     const local = makeLookup({
       photos: [{ ...frame, id: "overview", label: "overview" }, { ...frame, id: "other", label: "other", imageBase64: "data:image/jpeg;base64,b3RoZXI=" }],
@@ -416,6 +451,7 @@ describe("Result", () => {
     expect(await screen.findByRole("button", { name: "Read marking" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: /^2\. Other/ }));
     expect(screen.queryByRole("button", { name: "Read marking" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Compare lookalikes" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "1. Overview" }));
     await userEvent.click(screen.getByRole("button", { name: "Read marking" }));
     expect(await screen.findByLabelText("Ask a follow-up question")).toHaveValue("Read the selected marking.");
@@ -431,6 +467,7 @@ describe("Result", () => {
     renderResult(null, "/result/" + local.id);
     expect(screen.getByTestId("result-details")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Read marking" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Compare lookalikes" })).toBeNull();
   });
 
   it("does not carry a marking draft onto an area changed before opening chat", async () => {

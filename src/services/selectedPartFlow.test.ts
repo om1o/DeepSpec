@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { COMPARE_QUESTION } from "../lib/markingQuestion";
 import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { createIdentifyResponse } from "../../server/identify.shared";
@@ -167,6 +168,17 @@ it("locally carries the fixture selection through a saved/reopened scan and both
   expect(literal.filter(part => part.inline_data ?? part.inlineData).map(part => (part.inline_data ?? part.inlineData)!.data)).toEqual(["ZGV0YWls"]);
   expect(JSON.stringify(literal)).not.toMatch(/vented housing|alternator|What part is this/i);
   expect(getLookup(saved.value.id)?.chatHistory).toHaveLength(4);
+  const question = COMPARE_QUESTION;
+  await sendFollowUpDetails(getLookup(saved.value.id)!, question);
+  const comparison = providerRequests[3].contents[0].parts;
+  const clues = comparison.map(part => part.text ?? "").join("\n");
+  expect(clues).toContain(question);
+  expect(clues).toContain("copper windings");
+  expect(clues).toContain("paired refrigerant lines");
+  expect(clues).toContain("steering fluid reservoir connection");
+  expect(clues).not.toMatch(/Can you tell its part number|Fixture reply only/);
+  expect(comparison.map(part => (part.inlineData ?? part.inline_data)?.data).filter(Boolean))
+    .toEqual([bytes.toString("base64"), "ZGV0YWls"]);
 });
 
 it.each(["four", "old detail", "camera", "single"])("prepares a fresh selection for a marking question with %s and excludes the saved guess", async mode => {
@@ -200,6 +212,37 @@ it.each(["four", "old detail", "camera", "single"])("prepares a fresh selection 
   expect(body.photos.map((photo: { imageBase64: string }) => photo.imageBase64)).toEqual([frame.imageBase64, "data:image/jpeg;base64,Y3JvcA=="]);
   expect(JSON.stringify(body)).not.toMatch(/alternator|OLD-123|previousCropPhotoId|correctedAt|earlier|vehicleContext|conditionAssessment|photoReview|research/i);
   expect(JSON.stringify(lookup)).toEqual(before);
+});
+
+it("keeps other pictures, older answers and unscoped names out of a comparison", async () => {
+  vi.stubEnv("VITE_SUPABASE_URL", "");
+  const { frame, crop } = sceneFixture();
+  const original = { ...frame, id: "area", label: "overview" as const };
+  const photos = [original, ...[1, 2, 3].map(i => ({
+    ...frame, imageBase64: "data:image/jpeg;base64,b2xk", id: "extra-" + i, label: "other" as const,
+  }))];
+  const selectedPart = { photoId: original.id, rectangle: { x: .42, y: .12, width: .31, height: .25 } };
+  const saved = createLookup({ frame, photos, selectedPart, result: fixtureResult });
+  const lookup = { ...saved.value, chatHistory: [createChatMessage("assistant", "Previous guess OLD-123")] };
+  const request = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ message: "The connector is hidden." }));
+  const question = COMPARE_QUESTION;
+  await sendFollowUpDetails(lookup, question);
+  const body = JSON.parse(String(request.mock.calls[0][1]?.body));
+  expect(body.savedIdentityScope).toBe("unrecorded");
+  expect(body.photos.map((photo: { imageBase64: string }) => photo.imageBase64)).toEqual([frame.imageBase64, "data:image/jpeg;base64,Y3JvcA=="]);
+  expect(body.selectedPart.cropPhotoId).toBe(body.photos[1].id);
+  expect(JSON.stringify(body)).not.toMatch(/alternator|OLD-123|extra-|b2xk|photoReview|conditionAssessment/i);
+  await expect(sendFollowUpDetails(lookup, question, { research: true })).rejects.toMatchObject({ code: "invalid_input" });
+  expect(request).toHaveBeenCalledOnce();
+  await sendFollowUpDetails(lookup, "Compare this to a pump.", { compareSelection: true });
+  const edited = JSON.parse(String(request.mock.calls[1][1]?.body));
+  expect(edited.currentQuestion).toBe("Compare this to a pump.");
+  expect(edited.photos).toHaveLength(2);
+  expect(edited.photos[1].imageBase64).toBe("data:image/jpeg;base64,Y3JvcA==");
+  expect(JSON.stringify(edited)).not.toMatch(/alternator|OLD-123|extra-|b2xk|photoReview|conditionAssessment/i);
+  crop.mockResolvedValue(null);
+  await expect(sendFollowUpDetails(lookup, question)).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(/selected area/i) });
+  expect(request).toHaveBeenCalledTimes(2);
 });
 
 it("rechecks a requested marking from fresh pixels instead of repeating a previous guess", async () => {

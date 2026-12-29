@@ -4,7 +4,7 @@ import { getAuthClient } from "./auth";
 import { getAccountScope, isAccountScopeCurrent, type AccountScope } from "../lib/accountScope";
 import { prepareRetryFrame } from "../lib/retryFrame";
 import { createFocusedScanCrop } from "../lib/focusCrop";
-import { asksForMarking, MARKING_QUESTION, repeatsMarking } from "../lib/markingQuestion";
+import { asksForMarking, COMPARE_QUESTION, MARKING_QUESTION, canCompareSelection, repeatsMarking } from "../lib/markingQuestion";
 import { compressImageDataUrl } from "../lib/utils";
 import { validatePhotoGroup } from "./photoDraft";
 import { normalizeConditionAssessment } from "../lib/conditionAssessment";
@@ -81,7 +81,7 @@ type ChatApiSuccess = {
   searchSuggestions?: string;
 };
 
-export type FollowUpOptions = { research?: boolean; sourceUrls?: string[] };
+export type FollowUpOptions = { research?: boolean; sourceUrls?: string[]; compareSelection?: boolean };
 export type FollowUpDetails = ChatApiSuccess;
 
 type AIRequestOptions = {
@@ -491,20 +491,33 @@ export async function sendFollowUpDetails(lookup: Lookup, question: string, opti
   if (!isAccountScopeCurrent(scope)) throw new AIServiceError("invalid_input", "Reopen this scan before asking a question.");
   const reading = lookup.selectedPart && repeatsMarking(trimmedQuestion, currentSelectionChat(lookup)
     .filter(message => message.role === "user").map(message => message.content)) ? MARKING_QUESTION : trimmedQuestion;
-  if (lookup.selectedPart && selectedPart && !options.research && asksForMarking(reading)) {
+  const comparisonDraft = options.compareSelection ?? (trimmedQuestion === COMPARE_QUESTION);
+  if (comparisonDraft && (options.research || !selectedPart || !canCompareSelection(lookup))) {
+    throw new AIServiceError("invalid_input", "Reopen the selected area to compare it, or use full chat for research.");
+  }
+  const marking = asksForMarking(reading);
+  const comparing = comparisonDraft && !marking;
+  if (lookup.selectedPart && selectedPart && !options.research && (comparing || marking)) {
     // Rebuild the exact selection for this question. Camera crops may be padded, absent or from an earlier box.
     const original = lookup.photos?.[0] ?? { ...lookup.frame, id: selectedPart.photoId, label: "overview" as const };
     const frame = await prepareRetryFrame(original);
     const detail = await createFocusedScanCrop(frame.imageBase64, selectedPart.rectangle, "selection");
-    if (!detail) throw new AIServiceError("invalid_input", "The selected area could not be read. Try a clear close-up of the marking.");
+    if (!detail) throw new AIServiceError("invalid_input", comparing
+      ? "The selected area could not be prepared. Reopen the original photo to compare it."
+      : "The selected area could not be read. Try a clear close-up of the marking.");
     const cropPhotoId = crypto.randomUUID();
     const photos = await preparePhotoGroupForRequest([
       { ...original, ...frame },
       { id: cropPhotoId, label: "close_up", imageBase64: detail, capturedAt: original.capturedAt },
     ]);
+    // The comparison needs this target and its surroundings, not unrelated photos or past guesses.
+    const prior = comparing && savedIdentityScope === "first_photo" ? lookup.result?.partName : undefined;
+    const context = comparing ? (prior ? "Part name: " + prior : "Selected part.") : "Selected marking.";
+    const vehicleContext = comparing ? providerVehicleContext(lookup.vehicleContext) : undefined;
     const result = await postAI<ChatApiSuccess>("/api/chat", {
-      userMessage: "Selected marking.\nUser question: " + reading,
-      currentQuestion: reading, savedSafetyCritical, savedIdentityScope: "none",
+      userMessage: context + "\nUser question: " + reading,
+      currentQuestion: reading, savedSafetyCritical, savedIdentityScope: comparing ? savedIdentityScope : "none",
+      ...(vehicleContext ? { vehicleContext } : {}),
       photos, photoRelationship: "unknown", selectedPart: { ...selectedPart, cropPhotoId },
     }, { timeoutMs: DEFAULT_CHAT_CLIENT_TIMEOUT_MS, scope });
     if (typeof result.message !== "string" || !result.message.trim()) throw new AIServiceError("invalid_response", "Deep Spec received an unreadable chat response.");

@@ -1,5 +1,5 @@
 import { createAnalysisAttemptId } from "../lib/analysisAttempt";
-import { MARKING_QUESTION, canReadMarking, markingTarget } from "../lib/markingQuestion";
+import { COMPARE_QUESTION, MARKING_QUESTION, canReadMarking, markingTarget, selectionQuestions } from "../lib/markingQuestion";
 import { prepareRetryFrame } from "../lib/retryFrame";
 import { applyShopFitmentContext, fitmentStatusLabel, getFitmentStatus } from "../lib/shopFitmentContext";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -299,6 +299,7 @@ function ResultView({ id }: { id: string | undefined }) {
     }
 
     const saved = inspectionLookup ? saveExistingLookup(inspectionLookup, liveScanState) : createLookup({
+      analysisAttemptId: scanState.analysisAttemptId,
       frame: scanState.frame,
       photos: scanState.photos,
       photoRelationship: scanState.photoRelationship,
@@ -335,13 +336,15 @@ function ResultView({ id }: { id: string | undefined }) {
 
   function handleSaveAndAsk(question?: string) {
     if (!isAccountScopeCurrent(mountedScope) || pendingRetryLookupRef.current) return;
-    const saved = lookup && locallySavedLookup ? lookup : saveCurrentScan();
+    const existing = locallySavedLookup && lookup;
+    const saved = existing ?? saveCurrentScan();
     if (!saved) {
       return;
     }
 
     const query = question ? `?q=${encodeURIComponent(question)}` : "";
-    const state = question === MARKING_QUESTION && scanState ? withAccountRouteState({ markingTarget: markingTarget(scanState) }) : undefined;
+    const state = (question === MARKING_QUESTION || question === COMPARE_QUESTION) && scanState
+      ? withAccountRouteState({ markingTarget: markingTarget(existing ? scanState : saved) }) : undefined;
     navigate(`/result/${saved.id}/chat${query}`, { state });
   }
 
@@ -465,10 +468,14 @@ function ResultView({ id }: { id: string | undefined }) {
           {shopJob ? <ShopJobBanner job={shopJob} /> : null}
           {scanState?.selectedPart && canSaveForChat && canReadMarking(scanState.result) && !hasPendingRetryResult && !retryInProgress
             && (isOverviewPhoto || selectedPhoto?.id === scanState.selectedPart.cropPhotoId) && (!focusedObject || focusedObject.primary) ? (
-            <button type="button" onClick={() => handleSaveAndAsk(MARKING_QUESTION)}
-              className="min-h-11 w-full rounded-xl border border-[var(--ds-border)] bg-[var(--ds-surface)] px-3 text-sm font-bold">
-              Read marking
-            </button>
+            <div className="grid auto-cols-fr grid-flow-col gap-2">
+              {selectionQuestions(scanState).map(({ label, question }) => (
+                <button key={question} type="button" onClick={() => handleSaveAndAsk(question)}
+                  className="min-h-11 w-full rounded-xl border border-[var(--ds-border)] bg-[var(--ds-surface)] px-2 text-sm font-bold leading-tight">
+                  {label}
+                </button>
+              ))}
+            </div>
           ) : null}
           {updatedArea && scanState && !focusedObject ? <ResultScenePartCard updated actionRef={updatedAction}
             key={JSON.stringify([lookup?.id, frame?.capturedAt, updatedArea.focusBox])}

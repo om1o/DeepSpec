@@ -1,7 +1,20 @@
 import type { IdentificationResult, ScanAnalysisState } from "../types/index.js";
 import { withSafeGuidance } from "./safetyGuidance.js";
+import { answerPredatesSelection, isUnresolvedPartName } from "./selectedPart.js";
 
 export const MARKING_QUESTION = "Read the selected marking.";
+export const COMPARE_QUESTION = "What looks similar? How can I tell them apart?";
+
+export function canCompareSelection(scan: ScanAnalysisState) {
+  return Boolean(scan.selectedPart && scan.result && canReadMarking(scan.result)
+    && !answerPredatesSelection(scan) && !isUnresolvedPartName(scan.result.partName));
+}
+
+export function selectionQuestions(scan: ScanAnalysisState) {
+  const questions = [{ label: "Read marking", question: MARKING_QUESTION }];
+  if (canCompareSelection(scan)) questions.push({ label: "Compare lookalikes", question: COMPARE_QUESTION });
+  return questions;
+}
 
 // Repeat the latest request, never a label from a different topic or an assistant guess.
 export function repeatsMarking(question: string, priorQuestions: string[]) {
@@ -24,7 +37,8 @@ export function markingTarget(scan: ScanAnalysisState) {
   const target = scan.selectedPart;
   if (!target) return null;
   const { x, y, width, height } = target.rectangle;
-  return JSON.stringify([scan.photos?.[0]?.capturedAt ?? scan.frame.capturedAt, target.photoId, x, y, width, height, target.correctedAt]);
+  return JSON.stringify([scan.photos?.[0]?.capturedAt ?? scan.frame.capturedAt, target.photoId, x, y, width, height,
+    target.correctedAt, scan.analysisAttemptId ?? scan.analyzedAt, scan.result?.modelRun?.runId]);
 }
 
 const identifierName = /\b(?:part(?!\s*#\s*\d{1,2}\b)|serial|model|oem|casting|catalog)\s*(?:#|(?:number|no|code|id|identifier)\b)|\b[ps]\/n\b/i;

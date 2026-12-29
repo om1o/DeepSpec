@@ -1,7 +1,7 @@
 import { accountStorageKey, getAccountScope, isAccountScopeCurrent, isCurrentAccountRouteState } from "../lib/accountScope";
 import { mergeCloudLookup } from "../lib/lookupMerge";
 import { answerPredatesSelection, currentSelectionChat } from "../lib/selectedPart";
-import { MARKING_QUESTION, asksForMarking, markingTarget } from "../lib/markingQuestion";
+import { COMPARE_QUESTION, MARKING_QUESTION, asksForMarking, canCompareSelection, markingTarget } from "../lib/markingQuestion";
 import { PROFESSIONAL_SAFETY_ACTION, safeChatContent, withSafeGuidance } from "../lib/safetyGuidance";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
@@ -11,7 +11,7 @@ import { ScanEvidencePanel } from "../components/chat/ScanEvidencePanel";
 import { SelectedPartPicture } from "../components/result/SelectedPartPicture";
 import { ScanSources } from "../components/result/ScanSources";
 import Button from "../components/ui/Button";
-import { AIServiceError, getAIErrorDetails, getAIErrorMessage, sendFollowUp, sendFollowUpDetails } from "../services/aiService";
+import { AIServiceError, getAIErrorDetails, getAIErrorMessage, sendFollowUp, sendFollowUpDetails, type FollowUpOptions } from "../services/aiService";
 import { syncLookupChatToCloud } from "../services/cloudSync";
 import { isCloudSyncEnabled } from "../services/cloudSyncPolicy";
 import { readCloudLookup } from "../services/cloudHistory";
@@ -19,7 +19,6 @@ import { appendChatMessages, createChatMessage, getLookup, LOOKUPS_STORAGE_KEY, 
 import type { ChatMessage, Lookup } from "../types";
 import "./chatWorkspace.css";
 
-type ResearchOptions = { research: boolean; sourceUrls: string[] };
 // Cloud history signs photos for one hour. Refresh before that window closes.
 const CLOUD_PHOTO_REFRESH_MS = 50 * 60 * 1000;
 
@@ -36,9 +35,11 @@ function ChatConversation({ id }: { id: string | undefined }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { state } = useLocation();
   const readingMarking = searchParams.get("q") === MARKING_QUESTION;
+  const comparing = searchParams.get("q") === COMPARE_QUESTION;
+  const selectedDraft = readingMarking || comparing;
   const [initialLookup] = useState(() => id ? getLookup(id) : null);
   const [openedTarget, setOpenedTarget] = useState(() => {
-    if (readingMarking && state?.markingTarget !== undefined) {
+    if (selectedDraft && state?.markingTarget !== undefined) {
       return isCurrentAccountRouteState(state) && typeof state.markingTarget === "string" ? state.markingTarget : "";
     }
     return initialLookup ? markingTarget(initialLookup) : undefined;
@@ -64,7 +65,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
   const [research, setResearch] = useState(false);
   const [sourceUrl, setSourceUrl] = useState("");
   const [searchSuggestionsByMessage, setSearchSuggestionsByMessage] = useState<Record<string, string>>({});
-  const pendingOptionsRef = useRef<ResearchOptions | null>(null);
+  const pendingOptionsRef = useRef<FollowUpOptions | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const lastAnswerRef = useRef<HTMLElement | null>(null);
   const questionRef = useRef<HTMLTextAreaElement | null>(null);
@@ -162,10 +163,10 @@ function ChatConversation({ id }: { id: string | undefined }) {
   }, [lookup?.chatHistory.length, isSending]);
 
   useEffect(() => {
-    if (lookupLoadState === "ready" && readingMarking) {
+    if (lookupLoadState === "ready" && selectedDraft) {
       questionRef.current?.focus();
     }
-  }, [lookupLoadState, readingMarking]);
+  }, [lookupLoadState, selectedDraft]);
 
   function clearDraftLink() {
     if (!searchParams.has("q")) return;
@@ -188,8 +189,9 @@ function ChatConversation({ id }: { id: string | undefined }) {
     }
 
     await sendQuestion(trimmedQuestion, true, {
-      research,
-      sourceUrls: research && sourceUrl.trim() ? [sourceUrl.trim()] : [],
+      research: !selectedDraft && research,
+      sourceUrls: !selectedDraft && research && sourceUrl.trim() ? [sourceUrl.trim()] : [],
+      ...(comparing || trimmedQuestion === COMPARE_QUESTION ? { compareSelection: comparing } : {}),
     });
   }
 
@@ -204,7 +206,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
     await sendQuestion(retryQuestion, Boolean(pendingQuestion), pendingOptionsRef.current ?? undefined);
   }
 
-  async function sendQuestion(trimmedQuestion: string, shouldSaveUserMessage: boolean, options?: ResearchOptions) {
+  async function sendQuestion(trimmedQuestion: string, shouldSaveUserMessage: boolean, options?: FollowUpOptions) {
     if (readingMarking && (!asksForMarking(trimmedQuestion) || options?.research)) return;
     if (!isCurrentConversation() || !lookup || !lookup.result || isSending || isCloudSyncing || isChatDisabled || pendingExchange) {
       return;
@@ -241,7 +243,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
         cloudEvidenceRef.current = refreshed;
         setLookup(requestLookup);
       }
-      const answer: Awaited<ReturnType<typeof sendFollowUpDetails>> = options?.research
+      const answer: Awaited<ReturnType<typeof sendFollowUpDetails>> = options?.research || options?.compareSelection !== undefined
         ? await sendFollowUpDetails(requestLookup, trimmedQuestion, options)
         : { message: await sendFollowUp(requestLookup, trimmedQuestion) };
       if (!isCurrentConversation()) return;
@@ -397,7 +399,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
 
   const showSafetyWarning = Boolean(lookup.result && withSafeGuidance(lookup.result).isSafetyCritical);
   const changedArea = openedTarget !== undefined && openedTarget !== markingTarget(lookup);
-  if (changedArea || (readingMarking && (!lookup.selectedPart || showSafetyWarning))) {
+  if (changedArea || (readingMarking && (!lookup.selectedPart || showSafetyWarning)) || (comparing && !canCompareSelection(lookup))) {
     return <main className="grid min-h-dvh place-items-center bg-[var(--ds-page)] px-5 text-[var(--ds-fg-1)]">
       <section role="alert" className="max-w-sm rounded-2xl border border-[var(--ds-border)] p-6">
         <p>{showSafetyWarning ? PROFESSIONAL_SAFETY_ACTION : AREA_CHANGED}</p>
@@ -413,7 +415,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
     retryLabel: "Retry cloud save",
     title: "Conversation needs cloud sync",
   } : getAIErrorDetails(errorCode) : null;
-  const lastUnansweredUserMessage = readingMarking ? null : getLastUnansweredUserMessage(lookup);
+  const lastUnansweredUserMessage = selectedDraft ? null : getLastUnansweredUserMessage(lookup);
   const canRetryLastQuestion = Boolean(error && !["feature_disabled", "rate_limited", "response_blocked", "too_many_photos"].includes(errorCode ?? "") && !pendingExchange && (pendingQuestion || lastUnansweredUserMessage) && canChat && !isSending);
   const visibleMessages = [...lookup.chatHistory, ...(pendingExchange ?? []).filter((message) => !lookup.chatHistory.some((saved) => saved.id === message.id))];
 
@@ -444,10 +446,10 @@ function ChatConversation({ id }: { id: string | undefined }) {
         </header>
 
         <div className="ds-chat-columns">
-          {readingMarking && lookup.selectedPart ? (
-            <aside className="ds-evidence-panel ds-marking-panel" aria-label="Area to read">
+          {selectedDraft && lookup.selectedPart ? (
+            <aside className="ds-evidence-panel ds-marking-panel" aria-label={comparing ? "Area to compare" : "Area to read"}>
               <SelectedPartPicture preview source={lookup.photos?.[0]?.imageBase64 ?? lookup.frame.imageBase64}
-                object={{ name: "Marking", category: "unknown", primary: true, focusMode: "crop", isolatedImageBase64: "",
+                object={{ name: comparing ? partName : "Marking", category: "unknown", primary: true, focusMode: "crop", isolatedImageBase64: "",
                   focusBox: { ...lookup.selectedPart.rectangle, confidence: 0 } }} />
             </aside>
           ) : <ScanEvidencePanel lookup={lookup} onDraftQuestion={draftEvidenceQuestion} />}
@@ -485,11 +487,13 @@ function ChatConversation({ id }: { id: string | undefined }) {
                     ) : null}
                   </article>
                 ))
-              ) : readingMarking ? (
+              ) : selectedDraft ? (
                 <div className="ds-chat-empty">
                   <div>
-                    <p className="text-base font-bold">Check this crop</p>
-                    <p className="mt-2 text-sm leading-6 text-[var(--ds-fg-3)]">The model reads only this area. Send when ready.</p>
+                    <p className="text-base font-bold">{comparing ? "Compare this area" : "Check this crop"}</p>
+                    <p className="mt-2 text-sm leading-6 text-[var(--ds-fg-3)]">{comparing
+                      ? "DeepSpec will use this detail and its original photo. No other photos will be sent."
+                      : "The model reads only this area. Send when ready."}</p>
                   </div>
                 </div>
               ) : (
@@ -545,7 +549,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
               </label>
               {outsideMarking ? <p role="status" className="mt-1 text-sm">Ask for visible text or a rating. For other questions, use full chat.</p> : null}
               <div className="ds-chat-compose-actions">
-                {readingMarking ? <button type="button" className="mr-auto min-h-11 text-sm font-bold underline"
+                {selectedDraft ? <button type="button" className="mr-auto min-h-11 text-sm font-bold underline"
                   onClick={clearDraftLink} disabled={inputDisabled}>Use full chat</button> : <label className="ds-chat-research-toggle">
                   <input type="checkbox" checked={research} onChange={(event) => setResearch(event.target.checked)} disabled={isSending} />
                   Research web and video sources
@@ -553,7 +557,7 @@ function ChatConversation({ id }: { id: string | undefined }) {
                 <span className="ds-chat-counter">{question.length}/500</span>
                 <Button disabled={inputDisabled || !question.trim() || outsideMarking} type="submit">Send</Button>
               </div>
-              {research ? (
+              {!selectedDraft && research ? (
                 <div>
                   {learningVideo ? (
                     <a className="block py-2 text-sm font-bold underline" href={learningVideo.url} target="_blank" rel="noopener noreferrer">
@@ -624,7 +628,7 @@ function mergeChatPhotoReferences(local: Lookup, remote: Lookup): Lookup {
 const AREA_CHANGED = "The selected area changed. Reopen the scan before asking about the new area.";
 
 function sameTarget(a: Lookup, b: Lookup) {
-  return JSON.stringify(a.selectedPart) === JSON.stringify(b.selectedPart);
+  return JSON.stringify(a.selectedPart) === JSON.stringify(b.selectedPart) && markingTarget(a) === markingTarget(b);
 }
 
 function getLastUnansweredUserMessage(lookup: Lookup) {

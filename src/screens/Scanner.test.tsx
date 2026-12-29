@@ -1,4 +1,5 @@
 import { accountStorageKey, setActiveAccount, type AccountScope } from "../lib/accountScope";
+import { COMPARE_QUESTION } from "../lib/markingQuestion";
 import { readLatestScanState } from "../lib/utils";
 import { createLookup, getLookups, LOOKUPS_STORAGE_KEY, MAX_SAVED_LOOKUPS } from "../services/storage";
 import { photoGroupsMatch, upgradePhotoDraft, type PhotoDraftEnvelope } from "../services/photoDraft";
@@ -1600,6 +1601,8 @@ describe("Scanner", () => {
     expect(saved.selectedPart).toEqual(options.selectedPart);
     expect(saved.photos).toEqual(options.photos);
     const marking = screen.getByRole("link", { name: "Read marking" });
+    const compare = screen.getByRole("link", { name: "Compare lookalikes" });
+    expect(compare).toHaveAttribute("href", "/result/" + saved.id + "/chat?q=" + encodeURIComponent(COMPARE_QUESTION));
     expect(marking).toHaveAttribute("href", "/result/" + saved.id + "/chat?q=" + encodeURIComponent("Read the selected marking."));
     expect(draftStore.get("test-user:upload")).toEqual(photos);
     if (count === 1) {
@@ -1625,6 +1628,7 @@ describe("Scanner", () => {
       expect(screen.getByText(/Moving the box does not update the saved answer/)).toBeVisible();
       expect(getLookups()[0].selectedPart).toMatchObject({ previousCropPhotoId: options.selectedPart!.cropPhotoId, rectangle: { x: 0.44 } });
       expect(screen.getByRole("link", { name: "Read marking" })).toBeVisible();
+      expect(screen.queryByRole("link", { name: "Compare lookalikes" })).toBeNull();
       await userEvent.click(screen.getByRole("button", { name: "2. Earlier crop" }));
       expect(screen.queryByRole("link", { name: "Read marking" })).toBeNull();
       expect(getLookups()[0].photos).toEqual(options.photos);
@@ -1658,6 +1662,7 @@ describe("Scanner", () => {
     expect(answer.getAllByText(/wheel hub and rotor hat/)).toHaveLength(1);
     expect(answer.getByText(safety)).toBeVisible();
     expect(screen.queryByRole("link", { name: "Read marking" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Compare lookalikes" })).toBeNull();
     expect(getLookups()[0].result?.visibleObservations).toEqual([issue]);
   });
 

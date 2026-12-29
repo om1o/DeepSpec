@@ -1,4 +1,5 @@
 import { accountStorageKey, setActiveAccount } from "../lib/accountScope";
+import { COMPARE_QUESTION } from "../lib/markingQuestion";
 import { appendChatMessages, createChatMessage, createLookup, deleteLookup, getLookup } from "../services/storage";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -951,6 +952,50 @@ describe("Chat", () => {
     expect(sendFollowUpMock).not.toHaveBeenCalled();
   });
 
+  it("keeps edits to comparisons limited to the selected photo until full chat is chosen", async () => {
+    const selectedPart = { photoId: "photo-1", rectangle: { x: .24, y: .1, width: .32, height: .2 } };
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([{ ...lookup, selectedPart }]));
+    renderChat("/result/" + lookup.id + "/chat?q=" + encodeURIComponent(COMPARE_QUESTION));
+    const input = screen.getByLabelText("Ask a follow-up question");
+    await userEvent.clear(input);
+    await userEvent.type(input, "Compare this to a pump.");
+    expect(screen.queryByRole("checkbox", { name: /Research web/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Use full chat" })).toBeVisible();
+    expect(sendFollowUpMock).not.toHaveBeenCalled();
+    expect(sendFollowUpDetailsMock).not.toHaveBeenCalled();
+    sendFollowUpDetailsMock.mockResolvedValueOnce({ message: "The hose connection is hidden." });
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(sendFollowUpDetailsMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ selectedPart }),
+      "Compare this to a pump.", expect.objectContaining({ compareSelection: true, research: false }));
+    expect(await screen.findByText("The hose connection is hidden.")).toBeVisible();
+    expect(await screen.findByRole("checkbox", { name: /Research web/ }, { timeout: 5000 })).not.toBeChecked();
+  });
+
+  it.each(["before sending", "during a request"])("rejects a comparison when the selected part was rescanned %s", async stage => {
+    const current = { ...lookup, analysisAttemptId: "initial", selectedPart: {
+      photoId: "photo-1", rectangle: { x: .13, y: .23, width: .35, height: .22 },
+    } };
+    const key = accountStorageKey(LOOKUPS_STORAGE_KEY);
+    localStorage.setItem(key, JSON.stringify([current]));
+    const question = COMPARE_QUESTION;
+    renderChat("/result/" + lookup.id + "/chat?q=" + encodeURIComponent(question));
+    let finishReply!: (value: string) => void;
+    sendFollowUpDetailsMock.mockReturnValueOnce(new Promise(resolve => { finishReply = message => resolve({ message }); }));
+    const send = screen.getByRole("button", { name: "Send" });
+    if (stage === "during a request") await userEvent.click(send);
+    localStorage.setItem(key, JSON.stringify([{ ...current, analysisAttemptId: "second" }]));
+    if (stage === "before sending") {
+      await userEvent.click(send);
+      expect(sendFollowUpDetailsMock).not.toHaveBeenCalled();
+    } else {
+      expect(sendFollowUpDetailsMock).toHaveBeenCalledOnce();
+      await act(async () => finishReply("An outdated comparison."));
+    }
+    expect(screen.getByText(/selected area changed/i)).toBeVisible();
+    expect(screen.queryByText("An outdated comparison.")).toBeNull();
+    expect(getLookup(lookup.id)?.chatHistory).toEqual([]);
+  });
+
   it("focuses the editable marking draft and waits for Send before reading the selection", async () => {
     const current = { ...lookup, selectedPart: { photoId: "photo-1", rectangle: { x: .13, y: .23, width: .35, height: .22 } } };
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([current]));
@@ -970,7 +1015,7 @@ describe("Chat", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("No text is readable.")).toBeVisible();
     expect(sendFollowUpMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ selectedPart: current.selectedPart }), "What rating is visible?");
-    expect(await screen.findByRole("checkbox", { name: /Research web/ })).not.toBeChecked();
+    expect(await screen.findByRole("checkbox", { name: /Research web/ }, { timeout: 5000 })).not.toBeChecked();
   });
 
   it("does not switch a marking draft to a full scan without a deliberate action", async () => {

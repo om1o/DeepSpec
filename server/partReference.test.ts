@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { COMPARE_QUESTION } from "../src/lib/markingQuestion.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { confirmVehicleContextField } from "../src/lib/vehicleContext";
 import { createChatResponse } from "./chat.shared";
@@ -88,6 +89,22 @@ describe("visual reference", () => {
       expect(requests.has(part.photo), part.name).toBe(false);
       requests.add(part.photo);
       expect(part.photo, part.name).not.toMatch(/\b(?:remove|disconnect|unplug|loosen|unbolt|open the|start the|lift the|pull out|touch the|press the|turn on|switch on|operate)\b/i);
+    }
+  });
+
+  it("limits each on-demand comparison to a reciprocal group of two or three known guides", () => {
+    const question = COMPARE_QUESTION;
+    const entries = [mechanicalParts, vehicleParts, bodyParts, cabinParts, electricalParts,
+      powertrainDetails, undercarriageDetails, vehicleDetails].flat();
+    const group = (name: string) => partHints(question, name).split("\n").slice(2).map(line => line.split(":")[0]);
+    const covered = entries.filter(part => group(part.name).length > 1);
+    expect(covered.length).toBeGreaterThanOrEqual(79);
+    for (const part of covered) {
+      const names = group(part.name);
+      expect(names[0]).toBe(part.name);
+      expect(names.length).toBeLessThanOrEqual(3);
+      for (const other of names) expect(group(other).sort()).toEqual([...names].sort());
+      expect(partHints("What am I looking at?", part.name).split("\n")).toHaveLength(2);
     }
   });
 
@@ -339,6 +356,29 @@ describe("offline integration with real photo bytes and simulated model answers"
     }, env);
     expect(spy).toHaveBeenCalledOnce();
     expect(String(spy.mock.calls[0][1]?.body)).not.toContain("smaller parallel solenoid");
+  });
+
+  it.each(["first_photo", "unrecorded", "none"])("compares saved lookalikes against the selected photo only with scope %s", async savedIdentityScope => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(text("A comparison."));
+    const question = COMPARE_QUESTION;
+    const response = await createChatResponse({
+      imageBase64: "data:image/jpeg;base64,aGVsbG8=", selectedPart: {
+        photoId: "photo-1", rectangle: { x: 0.2, y: 0.3, width: 0.25, height: 0.35 },
+      }, savedIdentityScope, vehicleContext: confirmed,
+      userMessage: "Part name: Engine cover\nUser question: " + question,
+      currentQuestion: question,
+    }, env);
+    expect(response.status).toBe(200);
+    expect(spy).toHaveBeenCalledOnce();
+    const body = String(spy.mock.calls[0][1]?.body);
+    expect(body).toContain("Selected part reference:");
+    expect(body).toContain("2.5 L");
+    expect(body).toContain("one plausible lookalike");
+    if (savedIdentityScope === "first_photo") {
+      expect(body).toContain("oil cap cutout");
+      expect(body).toContain("lid clips");
+      expect(body).toContain("parallel curved runners");
+    } else expect(body).not.toMatch(/lid clips|oil cap cutout|parallel curved runners/);
   });
 
   it("compares a saved first-photo hypothesis with the new question in chat", async () => {

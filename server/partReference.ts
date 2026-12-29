@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { isVehicleFieldConfirmed } from "../src/lib/vehicleContext.js";
+import { COMPARE_QUESTION } from "../src/lib/markingQuestion.js";
 import type { VehicleContext } from "../src/types/index.js";
 import { mechanicalParts } from "./mechanicalParts.js";
 import { vehicleParts } from "./vehicleParts.js";
@@ -29,6 +30,42 @@ export function referenceFor(name: string) {
   return match ? guides.get(match[1]) : undefined;
 }
 
+// Names are hypotheses to compare on demand. They never score or label a scan.
+const comparisons = [
+  ["Alternator", "A/C compressor", "Power steering pump"],
+  ["Starter motor", "Starter solenoid"],
+  ["Serpentine belt", "Timing belt", "Timing chain"],
+  ["Belt tensioner", "Idler pulley", "Alternator pulley"],
+  ["Engine cover", "Air filter housing", "Intake manifold"],
+  ["Air intake hose", "Charge pipe", "Radiator hose"],
+  ["Engine air filter", "Cabin air filter"],
+  ["Radiator", "A/C condenser", "Intercooler"],
+  ["Tire valve stem", "Tire valve core", "Tire valve cap"],
+  ["Clutch disc", "Clutch pressure plate", "Flywheel"],
+  ["Wheel", "Wheel cover", "Wheel center cap"],
+  ["Wiper arm", "Wiper blade"],
+  ["EV charge port", "EV charging connector", "EV charge adapter"],
+  ["Charge port door", "Charge inlet cap"],
+  ["Camshaft position sensor", "Crankshaft position sensor"],
+  ["Mass air flow sensor", "Manifold absolute pressure sensor"],
+  ["Headlight", "Fog light", "Turn signal light"],
+  ["Oil filler cap", "Coolant reservoir cap", "Washer reservoir cap"],
+  ["Headlight bulb", "Headlight ballast"],
+  ["Wheel stud", "Wheel bolt", "Lug nut"],
+  ["Wheel hub", "Wheel bearing"],
+  ["Brake rotor", "Brake drum"],
+  ["Air conditioning button", "Rear defogger switch"],
+  ["Manual window crank", "Interior door handle"],
+  ["Cabin air vent", "Speaker grille"],
+  ["Engine oil dipstick", "Engine oil dipstick tube"],
+  ["Coolant reservoir", "Windshield washer reservoir"],
+  ["Ignition coil", "Spark plug", "Fuel injector"],
+  ["Engine mount", "Transmission mount"],
+  ["Suspension control arm", "Outer tie rod end", "Sway bar link"],
+  ["Battery hold-down", "Battery terminal clamp"],
+  ["Oxygen sensor", "Exhaust gas temperature sensor"],
+];
+
 // Match complete phrases only. Never treat a user-suggested family as an observation.
 export function partHints(question: string, savedName = "") {
   const tokens = words(question).split(" ");
@@ -44,9 +81,19 @@ export function partHints(question: string, savedName = "") {
   }
   const saved = referenceFor(savedName);
   if (saved && matches.size < 3) matches.add(saved);
-  if (!matches.size) return "";
+  if (saved && question === COMPARE_QUESTION) {
+    const family = comparisons.find(names => names.includes(saved.name));
+    for (const name of family ?? []) {
+      const candidate = referenceFor(name);
+      if (candidate && matches.size < 3) matches.add(candidate);
+    }
+  }
+  if (!matches.size && question !== COMPARE_QUESTION) return "";
   return [
     "Comparison guides only, not observations. Test each hypothesis against the target pixels. Ignore absent features and reject mismatches. Never use a guide to infer a number or fitment.",
+    ...(question === COMPARE_QUESTION ? [
+      "Check the selection first. Compare just one plausible lookalike. Point out a visible difference. If the decisive feature is hidden, say so and suggest one passive view. Do not assume that either name is correct.",
+    ] : []),
     ...Array.from(matches, (part) => part.name + ": " + part.cues.join(", ") + ". If unclear: " + part.photo),
   ].join("\n");
 }

@@ -1,6 +1,6 @@
 import { BrandLockup } from "../components/BrandLockup";
 import { createAnalysisAttemptId } from "../lib/analysisAttempt";
-import { MARKING_QUESTION, canReadMarking, markingTarget } from "../lib/markingQuestion";
+import { canReadMarking, markingTarget, selectionQuestions } from "../lib/markingQuestion";
 import { applyShopFitmentContext } from "../lib/shopFitmentContext";
 import { getAccountScope, isAccountScopeCurrent, isCurrentAccountRouteState, withAccountRouteState } from "../lib/accountScope";
 import { normalizeComponentCaptureTarget } from "../lib/componentMap";
@@ -1333,11 +1333,15 @@ export default function Scanner() {
   const focusedObject = focusedObjectIndex !== null ? orderedObjects[focusedObjectIndex] : undefined;
   const markingLink = target && scanReview?.lookup && canReadMarking(scanReview.scanState.result) && !isAnalyzing
     && (isOverviewPhoto || selectedPhoto?.id === target.cropPhotoId) && (!focusedObject || focusedObject.primary) ? (
-    <Link to={"/result/" + scanReview.lookup.id + "/chat?q=" + encodeURIComponent(MARKING_QUESTION)}
-      state={withAccountRouteState({ markingTarget: markingTarget(scanReview.scanState) })}
-      className="mb-3 flex min-h-11 items-center justify-center rounded-xl border border-cyan-200/30 bg-cyan-200/5 px-3 text-sm font-bold text-cyan-100">
-      Read marking
-    </Link>
+    <div className="mb-3 grid auto-cols-fr grid-flow-col gap-2">
+      {selectionQuestions(scanReview.scanState).map(({ label, question }) => (
+        <Link key={question} to={"/result/" + scanReview.lookup!.id + "/chat?q=" + encodeURIComponent(question)}
+          state={withAccountRouteState({ markingTarget: markingTarget(scanReview.scanState) })}
+          className="flex min-h-11 items-center justify-center rounded-xl border border-cyan-200/30 bg-cyan-200/5 px-2 text-center text-sm font-bold leading-tight text-cyan-100">
+          {label}
+        </Link>
+      ))}
+    </div>
   ) : null;
   const primaryObjectLabel = scanReview?.scanState.result
     ? getSimpleResultSummary(scanReview.scanState.result).title

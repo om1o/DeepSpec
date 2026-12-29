@@ -242,6 +242,14 @@ The app limits the extra view to small selected targets with a detail crop. It d
 
 Reference points include the [pedal diagram in the vehicle handbook](https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/502706/FOI2016-00702_2320-D-128-201_Final.pdf#page=160), [adapted controls](https://www.nsw.gov.au/driving-boating-and-transport/driver-and-rider-licences/health-conditions-and-disability/driving-or-riding-disability/driving-assessments) and [Mevotech's linkage description](https://www.mevotech.com/product/steering-components/). The layout of one vehicle does not prove the layout of another.
 
+### Compare a selected part with a lookalike
+
+For a saved, identified selection, choose **Compare lookalikes**, review the question and tap **Send**. A changed area needs a fresh scan before comparison. The shortcut stays hidden on unrelated photos, unresolved identifications and safety-critical results. **Read marking** still uses only the selected crop.
+
+The preset asks for one distinguishing feature or a useful next photo. It rebuilds the detail from the original, sends the pair with the selection and confirmed vehicle context, and omits earlier messages and other photos. A previous name can suggest a guide only when the scan recorded that the name belongs to the first photo. The 32 comparison groups connect 79 existing guides, with at most three guides per request. For example, an alternator can be checked against an A/C compressor or a power steering pump. These are possible alternatives. Only the image can show whether a distinguishing feature is visible.
+
+Editing the draft keeps the same photo boundary. Asking for a marking narrows it to the detail alone. Choose **Use full chat** for other photos or research. A rescan in another tab invalidates the original draft or reply even when the rectangle stays the same. No guide supplies a part number or confirms replacement fit.
+
 ## Rebuild and verify
 
 From the repository root, obtain the semicolon-separated [CSV export](https://public.opendatasoft.com/api/explore/v2.1/catalog/datasets/all-vehicles-model/exports/csv) in the ignored pilot folder. Run the following commands with Python 3 and Node 22.
