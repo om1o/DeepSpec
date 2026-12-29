@@ -3,6 +3,7 @@
 -- columns, policies, grants, trigger bindings, applied versions or user access.
 with expected(area, kind, object_name) as (
   values
+    ('Catalog', 'table', 'private.part_catalog'),
     ('Scans', 'table', 'public.scan_lookups'),
     ('Scans', 'table', 'public.scan_model_runs'),
     ('Scans', 'table', 'public.scan_candidates'),

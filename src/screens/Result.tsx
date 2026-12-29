@@ -18,6 +18,7 @@ import { IsolatedPartView } from "../components/result/IsolatedPartView";
 import { PhotoEvidenceStrip } from "../components/result/PhotoEvidenceStrip";
 import { ScanSources } from "../components/result/ScanSources";
 import { PartInspectionForm } from "../components/result/PartInspectionForm";
+import { PartCatalog } from "../components/PartCatalog";
 import { ConditionEvidenceReview } from "../components/result/ConditionEvidenceReview";
 import { ObservationAreaReview, type ObservationAreaSelection } from "../components/result/ObservationAreaReview";
 import { PhotoReviewPanel } from "../components/result/PhotoReviewPanel";
@@ -471,6 +472,13 @@ function ResultView({ id }: { id: string | undefined }) {
               <p className="mt-1 text-[var(--ds-fg-3)]">Before ordering, check the exact part number and required vehicle options in an authorized OEM or licensed parts catalog. A VIN, photo label, or AI answer alone does not verify fitment.</p>
             </section>
           ) : null}
+          {scanState ? <details className="ds-quality-details"
+            key={JSON.stringify([id, frame?.capturedAt, activePhotoId, scanState.selectedPart?.rectangle, inspectionLookup?.inspection?.partNumber])}>
+            <summary>Look up or compare part numbers</summary>
+            <div className="py-3">
+              <PartCatalog inspectedNumber={isOverviewPhoto ? inspectionLookup?.inspection?.partNumber : undefined} />
+            </div>
+          </details> : null}
           {scanState ? <ModelRecallReview vehicleContext={scanState.vehicleContext} /> : null}
           {scanState?.errorMessage ? (
             <AnalysisError 

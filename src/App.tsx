@@ -5,6 +5,7 @@ import Auth from "./screens/Auth";
 import Chat from "./screens/Chat";
 import EarlyAccess from "./screens/EarlyAccess";
 import History from "./screens/History";
+import Parts from "./screens/Parts";
 import Account from "./screens/Account";
 import Pricing from "./screens/Pricing";
 import Result from "./screens/Result";
@@ -146,6 +147,7 @@ export default function App() {
       <Route path="/auth" element={<Auth />} />
       <Route path="/demo" element={<Navigate to="/scan" replace />} />
       <Route path="/intro" element={<IntroEntry />} />
+      <Route path="/parts" element={<RequireAuth><Parts /></RequireAuth>} />
       <Route path="/" element={<RootEntry />} />
       <Route
         path="/scan"
