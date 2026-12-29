@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parentPort, Worker, workerData } from "node:worker_threads";
 import { chromium, firefox, webkit } from "playwright";
 import { authOrigin, enginePhoto, isolateBrowser, simulateCamera } from "./daily-cloud-fixtures.mjs";
 import { signInWithQaPassword, writeJson } from "./qa-utils.mjs";
@@ -459,36 +461,74 @@ export async function runCase(browser, origin, directory, spec, capture) {
   return { id, ...spec, status: failure ? "fail" : "pass", steps, network, failure, errors, elapsedMs: Date.now() - started };
 }
 
-export async function runWalkthroughs(origin, directory, { mode, withinWindow }) {
+// On Windows, WebKit may exit while Playwright is still waiting for its pipes to close.
+// Only start the shutdown deadline after every completed case is on disk.
+export async function collectWebKitScreen(worker, expected) {
+  let rows, timer;
+  let stalled = false;
+  worker.once("message", results => {
+    rows = results;
+    timer = setTimeout(() => {
+      stalled = true;
+      console.warn("WebKit shutdown timed out. Closing only this viewport worker. Results recorded:", rows.length);
+      void worker.terminate();
+    }, 30_000);
+  });
+  try {
+    const [code] = await once(worker, "exit");
+    if (rows?.length !== expected || (code !== 0 && !stalled)) {
+      throw new Error(`WebKit worker exited with code ${code} after ${rows?.length ?? 0} of ${expected} cases.`);
+    }
+    return rows;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runScreen({ origin, directory, mode, engine, width, height }) {
+  const rows = [];
+  const matrix = mode === "matrix";
+  const selected = matrix ? (engine === "chromium" ? [...journeys, "camera"] : journeys)
+    : [mode === "live" ? "provider" : "guest"];
+  const browser = await engines[engine].launch();
+  try {
+    for (const motion of matrix ? ["reduce", "no-preference"] : ["reduce"]) {
+      for (const journey of selected) {
+        const spec = { width, height, engine, motion, journey };
+        const sample = width === 390 && motion === "reduce" && ["guest", "shop", "camera"].includes(journey);
+        const row = await runCase(browser, origin, directory, spec, mode === "synthetic" || sample);
+        appendFileSync(join(directory, "walkthroughs.jsonl"), JSON.stringify(row) + "\n");
+        if (row.status === "fail") console.error(row.id, row.failure);
+        rows.push(row);
+      }
+    }
+    return rows;
+  } finally {
+    if (workerData?.deepspecWebKit) parentPort.postMessage(rows);
+    await browser.close();
+  }
+}
+
+if (workerData?.deepspecWebKit) await runScreen(workerData.deepspecWebKit);
+
+export async function runWalkthroughs(origin, directory, { mode, withinWindow, browserEnv }) {
   mkdirSync(directory, { recursive: true });
-  const progress = join(directory, "walkthroughs.jsonl");
-  writeFileSync(progress, "");
+  writeFileSync(join(directory, "walkthroughs.jsonl"), "");
   const results = [];
   const matrix = mode === "matrix";
   const widths = mode === "live" ? [390] : [320, 390, 430];
   const profiles = matrix ? screens : screens.filter(([width]) => widths.includes(width));
   for (const engine of matrix ? Object.keys(engines) : ["chromium"]) {
-    const selected = matrix ? (engine === "chromium" ? [...journeys, "camera"] : journeys)
-      : [mode === "live" ? "provider" : "guest"];
     for (const [width, height] of profiles) {
       if (!withinWindow()) return results;
-      // Recycle the browser between screen sizes to bound long-run memory use.
-      const browser = await engines[engine].launch();
-      try {
-        for (const motion of matrix ? ["reduce", "no-preference"] : ["reduce"]) {
-          for (const journey of selected) {
-            const spec = { width, height, engine, motion, journey };
-            const sample = width === 390 && motion === "reduce" && ["guest", "shop", "camera"].includes(journey);
-            const row = await runCase(browser, origin, directory, spec, mode === "synthetic" || sample);
-            appendFileSync(progress, JSON.stringify(row) + "\n");
-            if (row.status === "fail") console.error(row.id, row.failure);
-            results.push(row);
-          }
-          console.log(engine, width, motion, results.length, "walkthroughs,", results.filter(x => x.status === "fail").length, "failed");
-        }
-      } finally {
-        await browser.close();
-      }
+      const screen = { origin, directory, mode, engine, width, height };
+      const rows = engine === "webkit" && process.platform === "win32"
+        ? await collectWebKitScreen(new Worker(new URL(import.meta.url), {
+          workerData: { deepspecWebKit: screen }, env: browserEnv,
+        }), journeys.length * 2)
+        : await runScreen(screen);
+      results.push(...rows);
+      console.log(engine, width, results.length, "walkthroughs,", results.filter(x => x.status === "fail").length, "failed");
     }
   }
   writeJson(join(directory, "walkthroughs.json"), results);

@@ -202,6 +202,34 @@ it.each(["four", "old detail", "camera", "single"])("prepares a fresh selection 
   expect(JSON.stringify(lookup)).toEqual(before);
 });
 
+it("rechecks a requested marking from fresh pixels instead of repeating a previous guess", async () => {
+  vi.stubEnv("VITE_SUPABASE_URL", "");
+  const { frame, crop } = sceneFixture();
+  const selectedPart = { photoId: "photo-1", rectangle: { x: .21, y: .16, width: .32, height: .18 } };
+  const saved = createLookup({ frame, selectedPart, result: fixtureResult });
+  const lookup = { ...saved.value, chatHistory: [
+    createChatMessage("user", "What is the part number?"),
+    createChatMessage("assistant", "Perhaps it is OLD-123."),
+  ] };
+  const fetchSpy = vi.spyOn(globalThis, "fetch")
+    .mockImplementation(() => Promise.resolve(Response.json({ message: "No text is readable." })));
+  await sendFollowUpDetails(lookup, "Could you repeat that?");
+  const body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+  expect(crop).toHaveBeenCalledExactlyOnceWith(frame.imageBase64, selectedPart.rectangle, "selection");
+  expect(body.currentQuestion).toBe("Read the selected marking.");
+  expect(body.photos[1].id).toBe(body.selectedPart.cropPhotoId);
+  expect(JSON.stringify(body)).not.toMatch(/alternator|OLD-123|recent chat|part number/i);
+  expect(lookup.chatHistory[1].content).toContain("OLD-123");
+
+  const later = { ...lookup, chatHistory: [...lookup.chatHistory,
+    createChatMessage("user", "What does this do?"), createChatMessage("assistant", "Charges a battery.")] };
+  await sendFollowUpDetails(later, "Could you repeat that?");
+  const ordinary = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body));
+  expect(ordinary.currentQuestion).toBe("Could you repeat that?");
+  expect(ordinary.userMessage).toContain("Charges a battery.");
+  expect(crop).toHaveBeenCalledTimes(1);
+});
+
 it("stops before sending a marking question when the selected area cannot be prepared", async () => {
   const { frame, crop } = sceneFixture();
   crop.mockResolvedValue(null);

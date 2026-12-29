@@ -712,6 +712,15 @@ function clearedCutoutFields(lookup: Lookup) {
     isolated_image_mime_type: null, isolated_image_byte_length: null, isolated_image_kind: null } : {};
 }
 
+function savedImagePath(source: string) {
+  try {
+    const url = new URL(source);
+    const config = getCloudSyncConfig();
+    const prefix = `/storage/v1/object/sign/${SCAN_BUCKET}/`;
+    if (config && url.origin === new URL(config.url).origin && url.pathname.startsWith(prefix)) return decodeURIComponent(url.pathname.slice(prefix.length));
+  } catch { /* Invalid or foreign image references are never persisted. */ }
+}
+
 async function uploadEvidenceImage(supabase: SupabaseClient, userId: string, lookupId: string, source: string, kind: "original" | "photo" | "isolated", guard: () => void) {
   if (!/^[a-zA-Z0-9._:-]+$/.test(lookupId) || lookupId === "." || lookupId === "..") throw new Error("Evidence not synced: invalid scan identity.");
   guard();
@@ -719,13 +728,7 @@ async function uploadEvidenceImage(supabase: SupabaseClient, userId: string, loo
   if (source.startsWith("data:")) {
     image = dataUrlToBlob(source);
   } else {
-    let path: string | undefined;
-    try {
-      const url = new URL(source);
-      const config = getCloudSyncConfig();
-      const prefix = `/storage/v1/object/sign/${SCAN_BUCKET}/`;
-      if (config && url.origin === new URL(config.url).origin && url.pathname.startsWith(prefix)) path = decodeURIComponent(url.pathname.slice(prefix.length));
-    } catch { /* Invalid or foreign image references are never persisted. */ }
+    const path = savedImagePath(source);
     const ownsPath = kind === "isolated" ? isOwnedEvidencePath : isOwnedOriginalPath;
     if (!ownsPath(path, userId, lookupId)) throw new Error("Evidence not synced: a saved photo reference does not belong to this account and scan. Reopen the saved scan before retrying.");
     if (kind !== "photo" || isOwnedEvidencePath(path, userId, lookupId)) {
@@ -764,6 +767,11 @@ async function uploadEvidenceBundle(supabase: SupabaseClient, userId: string, lo
   if (evidence.photos !== undefined) {
     bundle.photos = [];
     for (const { imageBase64, ...photo } of evidence.photos) bundle.photos.push({ ...photo, imagePath: await upload(imageBase64, "photo") });
+  } else if (evidence.selectedPart && !lookup.frame.imageBase64.startsWith("data:")
+    && !isOwnedEvidencePath(savedImagePath(lookup.frame.imageBase64), userId, lookup.id)) {
+    // Older readers need a folder path for a selection. Keep the flat original and device record unchanged.
+    bundle.photos = [{ id: "photo-1", label: "overview", capturedAt: lookup.frame.capturedAt,
+      imagePath: await upload(lookup.frame.imageBase64, "photo") }];
   }
   if (evidence.isolatedObjects !== undefined) {
     bundle.isolatedObjects = [];

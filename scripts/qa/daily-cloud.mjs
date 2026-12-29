@@ -109,7 +109,9 @@ async function browserChecks(mode, startedAt) {
     } else {
       const { runWalkthroughs } = await import("./daily-cloud-walkthrough.mjs");
       const matrix = mode === "matrix";
-      const rows = await runWalkthroughs(env.QA_BASE_URL, qaDir, { mode, withinWindow });
+      const browserEnv = Object.fromEntries(Object.entries(env).filter(([key]) =>
+        /^(?:Path|SystemRoot|SystemDrive|ComSpec|LocalAppData|AppData|Home|UserProfile|Temp|Tmp|WinDir|ProgramFiles(?:\(x86\))?|Playwright_Browsers_Path)$/i.test(key)));
+      const rows = await runWalkthroughs(env.QA_BASE_URL, qaDir, { mode, withinWindow, browserEnv });
       for (const row of rows) {
         if (!matrix) {
           for (const step of row.steps) results.push({ ...step, name: row.width + "px " + step.name });

@@ -3,7 +3,7 @@ import type { PhotoRelationship, PhotoReview, SelectedPartReference, SourceLink,
 import { formatVehicleContext, isVehicleFieldConfirmed, providerVehicleContext } from "../src/lib/vehicleContext.js";
 import { withoutFitmentClaims } from "./fitmentClaims.js";
 import { partHints, vehicleOptions } from "./partReference.js";
-import { MARKING_QUESTION } from "../src/lib/markingQuestion.js";
+import { MARKING_QUESTION, repeatsMarking } from "../src/lib/markingQuestion.js";
 import { geminiRetryAt, retryWaitMs } from "./geminiBusy.js";
 import { MARKING_LINES_SCHEMA, asksForMarking, claimsReading, formatMarkingAnswer, markingCodes, markingReaderAnswer, selectedTranscriptions } from "./selectedMarking.js";
 import { SAFETY_CHAT_ACTION, SAFETY_FITMENT_ACTION, UNVERIFIED_FITMENT_BOUNDARY } from "../src/lib/safetyGuidance.js";
@@ -515,10 +515,15 @@ function parseChatRequest(body: unknown): ChatRequest | { error: ChatResponse } 
   // Older clients appended the question after saved facts and prior chat.
   const questionMarker = "\nUser question: ";
   const questionIndex = userMessage.lastIndexOf(questionMarker);
+  const currentQuestion = typeof body.currentQuestion === "string" ? body.currentQuestion
+    : questionIndex < 0 ? userMessage : userMessage.slice(questionIndex + questionMarker.length);
+  // Older clients sent the entire conversation back, including earlier guesses.
+  const history = questionIndex < 0 ? "" : userMessage.slice(0, questionIndex);
+  const questions = history.split("\nuser: ").slice(1).map(turn => turn.split("\nassistant: ")[0]);
+  const reread = parsedPhotos.selectedPart && repeatsMarking(currentQuestion, questions);
   return {
-    userMessage,
-    currentQuestion: typeof body.currentQuestion === "string" ? body.currentQuestion
-      : questionIndex < 0 ? userMessage : userMessage.slice(questionIndex + questionMarker.length),
+    userMessage: reread ? MARKING_QUESTION : userMessage,
+    currentQuestion: reread ? MARKING_QUESTION : currentQuestion,
     savedSafetyCritical: body.savedSafetyCritical === true,
     photos: parsedPhotos.photos,
     photoRelationship: parsedPhotos.photoRelationship,
@@ -606,7 +611,11 @@ function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest
   }
   const display = formatMarkingAnswer(message) || REQUEST_SELECTED_LABEL;
   if (!codes.length) {
-    if (!requested || statesIdentifierLimit(message)) return display;
+    if (!requested) return display;
+    if (statesIdentifierLimit(message) && !/\b[A-Z]{2,}\b/.test(message)
+      && !/\b(?:but|however|probably|possibly|guess|might be|looks like)\b/i.test(message)) return display;
+    if (!textOnly && (!request.selectedPart.cropPhotoId || markingCrop(request))
+      && /^The selected part label clearly reads [A-Z]{2,16}\.?$/.test(answer.trim())) return display;
     if (!textOnly && /\bselected part label clearly reads\s*["'‘“*]*\d{1,4}\s*(?:v|a|amp|amps|volts?)\b/i.test(answer)) return display;
     return REQUEST_SELECTED_LABEL;
   }

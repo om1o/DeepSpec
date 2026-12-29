@@ -4,7 +4,7 @@ import { getAuthClient } from "./auth";
 import { getAccountScope, isAccountScopeCurrent, type AccountScope } from "../lib/accountScope";
 import { prepareRetryFrame } from "../lib/retryFrame";
 import { createFocusedScanCrop } from "../lib/focusCrop";
-import { asksForMarking } from "../lib/markingQuestion";
+import { asksForMarking, MARKING_QUESTION, repeatsMarking } from "../lib/markingQuestion";
 import { compressImageDataUrl } from "../lib/utils";
 import { validatePhotoGroup } from "./photoDraft";
 import { normalizeConditionAssessment } from "../lib/conditionAssessment";
@@ -489,7 +489,9 @@ export async function sendFollowUpDetails(lookup: Lookup, question: string, opti
 
   const scope = getAccountScope();
   if (!isAccountScopeCurrent(scope)) throw new AIServiceError("invalid_input", "Reopen this scan before asking a question.");
-  if (lookup.selectedPart && selectedPart && !options.research && asksForMarking(trimmedQuestion)) {
+  const reading = lookup.selectedPart && repeatsMarking(trimmedQuestion, currentSelectionChat(lookup)
+    .filter(message => message.role === "user").map(message => message.content)) ? MARKING_QUESTION : trimmedQuestion;
+  if (lookup.selectedPart && selectedPart && !options.research && asksForMarking(reading)) {
     // Rebuild the exact selection for this question. Camera crops may be padded, absent or from an earlier box.
     const original = lookup.photos?.[0] ?? { ...lookup.frame, id: selectedPart.photoId, label: "overview" as const };
     const frame = await prepareRetryFrame(original);
@@ -501,8 +503,8 @@ export async function sendFollowUpDetails(lookup: Lookup, question: string, opti
       { id: cropPhotoId, label: "close_up", imageBase64: detail, capturedAt: original.capturedAt },
     ]);
     const result = await postAI<ChatApiSuccess>("/api/chat", {
-      userMessage: "Selected marking.\nUser question: " + trimmedQuestion,
-      currentQuestion: trimmedQuestion, savedSafetyCritical, savedIdentityScope: "none",
+      userMessage: "Selected marking.\nUser question: " + reading,
+      currentQuestion: reading, savedSafetyCritical, savedIdentityScope: "none",
       photos, photoRelationship: "unknown", selectedPart: { ...selectedPart, cropPhotoId },
     }, { timeoutMs: DEFAULT_CHAT_CLIENT_TIMEOUT_MS, scope });
     if (typeof result.message !== "string" || !result.message.trim()) throw new AIServiceError("invalid_response", "Deep Spec received an unreadable chat response.");

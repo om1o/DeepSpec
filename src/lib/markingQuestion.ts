@@ -3,6 +3,17 @@ import { withSafeGuidance } from "./safetyGuidance.js";
 
 export const MARKING_QUESTION = "Read the selected marking.";
 
+// Repeat the latest request, never a label from a different topic or an assistant guess.
+export function repeatsMarking(question: string, priorQuestions: string[]) {
+  const repeat = /^(?:(?:please|and|can you|could you|would you) )?(?:(?:repeat|restate|say|give|tell|read|show|send|write) (?:me )?(?:it|that|again|the same)(?: to me)?|(?:the|that|which|what) (?:code|number|identifier)|what (?:is|was) (?:it|that)|one more time)(?: again| please| anyway| now)?[?.!]*$/i;
+  if (!repeat.test(question.trim())) return false;
+  for (const earlier of priorQuestions.slice(-6).reverse()) {
+    if (asksForMarking(earlier)) return true;
+    if (!repeat.test(earlier.trim()) && !/\b(?:no|another|other|better) (?:photo|picture|close-up)\b[^?]*$/i.test(earlier)) break;
+  }
+  return false;
+}
+
 // Safety-critical conversations return fixed guidance without running vision.
 export function canReadMarking(result?: IdentificationResult | null) {
   return Boolean(result && !withSafeGuidance(result).isSafetyCritical);
