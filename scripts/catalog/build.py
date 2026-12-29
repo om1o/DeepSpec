@@ -12,6 +12,7 @@ OUTPUT = Path("datasets/verified/parts-v1")
 EPA = "epa-hd-2026-10"
 ARCHIVE = "epa-hd-2018-11"
 TESLA = "maplev-2026-10"
+FILTERS = "hdasher-2026-12"
 HELD = {"00000000AA", "1234567", "9999999", "99999999"}
 EXCLUDE = re.compile(
     r"soft[ -]?ware|calib|^CAN Bus|firmware|programming|^SW | version|data file|warranty|service manual|label|decal|^EPA ",
@@ -28,7 +29,10 @@ def checked_file(name, sha):
 
 
 def catalog_key(number):
-    if not isinstance(number, str) or not re.fullmatch(r"[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*", number):
+    if not isinstance(number, str):
+        return None
+    if not (re.fullmatch(r"[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*", number)
+            or re.fullmatch(r"[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*(?:/[A-Za-z0-9]{1,3})+", number)):
         return None
     key = number.upper().replace("-", "")
     if not 5 <= len(key) <= 32 or "XX" in key or not re.search(r"[0-9]", key) or not key.strip("0."):
@@ -43,7 +47,7 @@ def grouped_parts(source, rows):
             continue
         company, model, name, number = (" ".join(x.split()) for x in (company, model, name, number))
         normalized = catalog_key(number)
-        if not normalized or normalized in HELD or EXCLUDE.search(name):
+        if not normalized or "/" in number or normalized in HELD or EXCLUDE.search(name):
             continue
         # Keep the first source row as a retrievable example, never as a fitment rule.
         key = company, name, number
@@ -132,6 +136,20 @@ def tesla_parts(parts):
                        company="Tesla", context=part["fitment"]["en"], side=part.get("side", ""))
 
 
+def filter_parts(items):
+    for item in items:
+        groups = {"HDASHER": [item["sku"]], "OE": item["oe_numbers"], **item["cross_references"]}
+        for brand, codes in groups.items():
+            for code in codes:
+                # These supplier fields contain one code per value, with optional grouping spaces.
+                number = code.replace(" ", "")
+                key = catalog_key(number)
+                if not key or key in HELD:
+                    continue
+                yield dict(source=FILTERS, ref=item["sku"], number=number, name=item["category"] + " filter",
+                           company=brand, context=item["dimensions_mm"])
+
+
 def write_catalog(parts, output):
     by_number = defaultdict(list)
     seen = set()
@@ -168,6 +186,7 @@ if __name__ == "__main__":
     archive = checked_file("heavy-duty-gas-and-diesel-engines-archive1982-2016.zip",
                            "a5a6db9591c5ef69fe1277d1073dea9897fcb425e0a990b00bf46b1916313f62")
     tesla = checked_file("maplev.json", "9eadc9a58edc160f8cbb3a6ee0477529696d3a7532ab701824f4d6a2cc9e5942")
+    filters = checked_file("hdasher.json", "ee55d46442a2cebc2d88dd38d325550cf94d0f1358c35bcbb12ba20e4349ca28")
     book = openpyxl.load_workbook(epa, read_only=True, data_only=True)
     try:
         sheet = book["Parts Info"]
@@ -180,4 +199,5 @@ if __name__ == "__main__":
         book.close()
     records.extend(archive_records(archive))
     records.extend(tesla_parts(json.loads(tesla.read_text(encoding="utf-8"))["parts"]))
+    records.extend(filter_parts(json.loads(filters.read_text(encoding="utf-8"))["items"]))
     print(write_catalog(records, OUTPUT))

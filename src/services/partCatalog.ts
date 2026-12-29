@@ -11,13 +11,18 @@ export type CatalogEntry = {
   name: string;
   company: string;
   context: string;
-} & ({ source: "epa-hd-2026-10" | "epa-hd-2018-11"; models: number } | { source: "maplev-2026-10"; side: "" | "Left" | "Right" });
+} & (
+  | { source: "epa-hd-2026-10" | "epa-hd-2018-11"; models: number }
+  | { source: "maplev-2026-10"; side: "" | "Left" | "Right" }
+  | { source: "hdasher-2026-12" }
+);
 
 export type CatalogResult = { input: string; entries: CatalogEntry[] };
 
 export function catalogKey(input: string) {
   const text = input.trim();
-  if (!/^[a-zA-Z0-9]+(?:[ .-][a-zA-Z0-9]+)*$/.test(text)) return null;
+  if (!/^[a-zA-Z0-9]+(?:[ .-][a-zA-Z0-9]+)*$/.test(text)
+    && !/^[a-zA-Z][a-zA-Z0-9]*(?:[ -][a-zA-Z0-9]+)*(?:\/[a-zA-Z0-9](?: ?[a-zA-Z0-9]){0,2})+$/.test(text)) return null;
   const key = text.replace(/[ -]/g, "").toUpperCase();
   return key.length >= 5 && key.length <= 32 && /\d/.test(key) && !/^[0.]+$|XX/.test(key) ? key : null;
 }
@@ -36,7 +41,8 @@ function matches(entry: CatalogEntry, key: string) {
   return entry && typeof entry.number === "string" && catalogKey(entry.number) === key
     && [entry.ref, entry.name, entry.company, entry.context].every((v) => typeof v === "string" && v.trim())
     && (((entry.source === "epa-hd-2026-10" || entry.source === "epa-hd-2018-11") && Number.isInteger(entry.models) && entry.models > 0)
-      || (entry.source === "maplev-2026-10" && ["", "Left", "Right"].includes(entry.side)));
+      || (entry.source === "maplev-2026-10" && ["", "Left", "Right"].includes(entry.side))
+      || (entry.source === "hdasher-2026-12" && /^D[ACO]-\d{4}(\/[24])?[A-Z]?$/.test(entry.ref)));
 }
 
 async function loadPage(page: number, signal: AbortSignal, get: typeof fetch) {

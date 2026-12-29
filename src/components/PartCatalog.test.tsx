@@ -53,6 +53,25 @@ it("compares supplier groups without calling two revisions interchangeable", asy
   expect(search.mock.calls[0][0]).toEqual([part.number, second]);
 });
 
+it("credits the filter supplier and flags dimensions that disagree within a single reference number", async () => {
+  const filter = { source: "hdasher-2026-12", company: "MAHLE", ref: "DC-2039C",
+    name: "Cabin air filter", number: "LAK516", context: "214 × 193 × 28" } as const;
+  search.mockResolvedValueOnce([
+    { input: filter.number, entries: [filter, { ...filter, ref: "DC-2317C", context: "218 × 191 × 29" }] },
+    { input: "87139-0N010", entries: [{ ...filter, company: "OE", number: "87139-0N010" }] },
+  ]);
+  render(<PartCatalog />);
+  fireEvent.click(screen.getByRole("button", { name: "Try a filter comparison" }));
+  expect(search.mock.calls[0][0]).toEqual(["LAK516", "87139-0N010"]);
+  expect(screen.getByLabelText("Number on the part")).toHaveValue("LAK516");
+  expect(await screen.findByText(/HDASHER groups both/)).toHaveTextContent(/DC-2039C/);
+  expect(screen.getByText(/different sizes/i)).toBeVisible();
+  expect(screen.getByText(/218 × 191 × 29 mm/)).toBeVisible();
+  expect(screen.getByRole("link", { name: /HDASHER filter catalog/ })).toHaveAttribute("href", "https://www.dasherfilter.com/lookup/");
+  expect(screen.queryByText(/EPA|Example engine/)).toBeNull();
+  expect(screen.getByText(/doesn.t confirm fit/i)).toBeVisible();
+});
+
 it("distinguishes formatting from a change in the revision and clears both fields", async () => {
   search.mockResolvedValueOnce([...result, { input: "1084168s0e", entries: [part] }]);
   render(<PartCatalog />);

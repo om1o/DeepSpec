@@ -81,6 +81,27 @@ class CatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 write_catalog(parts * 2, Path(tmp))
 
+    def test_filter_catalog_preserves_revisions_and_only_reuses_full_codes(self):
+        from build import filter_parts
+        supplier = dict(sku="DO-3530", category="Oil", dimensions_mm="OD 76.5 × ID 29 × H 110.5",
+                        oe_numbers=["00123-456", "1#243567", "9999999"],
+                        cross_references={"MANN-FILTER": ["HU 8007/1 z", "C 29 035/1-2"],
+                                          "MAHLE": ["OX195", "OX195/1", "LA31"]},
+                        applications_en=["Never infer fitment"], photo_url="https://example.org")
+        parts = list(filter_parts([supplier]))
+        self.assertEqual([(p["number"], p["company"]) for p in parts], [
+            ("DO-3530", "HDASHER"), ("00123-456", "OE"), ("HU8007/1z", "MANN-FILTER"),
+            ("OX195", "MAHLE"), ("OX195/1", "MAHLE")])
+        self.assertEqual(parts[2]["context"], supplier["dimensions_mm"])
+        self.assertEqual(parts[2]["ref"], supplier["sku"])
+        self.assertNotIn("Never infer", str(parts))
+        self.assertNotIn("https:", str(parts))
+        self.assertEqual(catalog_key(parts[2]["number"]), "HU8007/1Z")
+        self.assertIsNone(catalog_key("C29035/1-2"))
+        self.assertEqual(list(epa_parts([("A", "B", "M", "Model", "Pump", "", "AB1234/2")])), [])
+        with TemporaryDirectory() as tmp:
+            self.assertEqual(write_catalog(parts, Path(tmp))["numbers"], 5)
+
 
 if __name__ == "__main__":
     unittest.main()

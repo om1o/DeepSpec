@@ -57,7 +57,7 @@ export function PartCatalog({ inspectedNumber }: { inspectedNumber?: string }) {
   }
 
   return <div className="min-w-0 space-y-4 text-sm text-[var(--ds-fg-1)]">
-    <p className={note}>Search {index.numbers.toLocaleString("en-US")} numbers from heavy-duty engines and Tesla Model 3 and Y parts. Include every leading zero and revision letter.</p>
+    <p className={note}>Search {index.numbers.toLocaleString("en-US")} numbers for filters, heavy-duty engine parts and Tesla Model 3 and Y parts. Keep leading zeros and revision suffixes.</p>
     {inspectedNumber && catalogKey(inspectedNumber) && <div className="rounded-lg border border-[var(--ds-border)] px-3 py-2">
       <p className={note}>Check the saved inspection number against the label in this photo.</p>
       <button type="button" className="min-h-11 text-left font-semibold text-cyan-100 underline [overflow-wrap:anywhere]"
@@ -85,12 +85,14 @@ export function PartCatalog({ inspectedNumber }: { inspectedNumber?: string }) {
       </div>
     </form>
     {error && <p role="alert" className="text-amber-200">{error}</p>}
-    {!first && !second && !inspectedNumber && <button type="button" className="min-h-11 font-semibold text-cyan-100 underline underline-offset-4"
-      onClick={() => {
-        setFirst("1084168-S0-E");
-        setSecond("1084168-00-D");
-        void search("1084168-S0-E", "1084168-00-D");
-      }}>Try a Tesla bumper comparison</button>}
+    {!first && !second && !inspectedNumber && <div className="flex flex-wrap gap-x-5">
+      {[
+        ["Try a filter comparison", "LAK516", "87139-0N010"],
+        ["Try a Tesla bumper comparison", "1084168-S0-E", "1084168-00-D"],
+      ].map(([label, left, right]) => <button key={label} type="button"
+        className="min-h-11 font-semibold text-cyan-100 underline underline-offset-4"
+        onClick={() => { setFirst(left); setSecond(right); void search(left, right); }}>{label}</button>)}
+    </div>}
     <div aria-live="polite" aria-busy={busy}>
       {results.length > 0 && <Results results={results} />}
     </div>
@@ -100,16 +102,19 @@ export function PartCatalog({ inspectedNumber }: { inspectedNumber?: string }) {
 function compare(a: CatalogResult, b: CatalogResult) {
   if (!a.entries.length || !b.entries.length) return "Both numbers need a listing to compare them.";
   if (catalogKey(a.input) === catalogKey(b.input)) return "Same number after ignoring spaces, hyphens and case.";
-  const shared = a.entries.filter((entry) => entry.source === "maplev-2026-10" &&
-    b.entries.some((other) => other.source === entry.source && other.ref === entry.ref));
-  if (shared.length) return "MapleV groups both numbers under " + shared.map((entry) => entry.ref).join(", ") +
-    ". Check the exact part and revision before ordering.";
+  for (const [source, supplier] of [["maplev-2026-10", "MapleV"], ["hdasher-2026-12", "HDASHER"]]) {
+    const shared = a.entries.filter((entry) => entry.source === source &&
+      b.entries.some((other) => other.source === source && other.ref === entry.ref));
+    if (shared.length) return supplier + " groups both numbers under " + shared.map((entry) => entry.ref).join(", ") +
+      ". Check the exact part and revision before ordering.";
+  }
   return "Different numbers. These listings don’t establish whether the parts are interchangeable.";
 }
 
 function Results({ results }: { results: CatalogResult[] }) {
   const rows = results.flatMap((result) => result.entries);
   const hasTesla = rows.some((entry) => entry.source === "maplev-2026-10");
+  const hasFilters = rows.some((entry) => entry.source === "hdasher-2026-12");
   const same = results.length === 2 && catalogKey(results[0].input) === catalogKey(results[1].input);
   return <div className="space-y-3">
     {results.length === 2 && <p className="font-semibold text-cyan-100">{compare(results[0], results[1])}</p>}
@@ -118,12 +123,18 @@ function Results({ results }: { results: CatalogResult[] }) {
       {(same ? results.slice(0, 1) : results).map(({ input, entries }, i) => <section key={i} aria-label={"Listings for " + input}
         className="min-w-0 rounded-xl border border-[var(--ds-border)] bg-[var(--ds-elevated)] px-4 [overflow-wrap:anywhere]">
         <h3 className="py-3 font-mono font-bold text-cyan-100">{input}</h3>
-        {entries.length > 1 && <p className="pb-3 text-amber-200">{entries.length} references use this number. Check the name, side and label.</p>}
+        {entries.length > 1 && <p className="pb-3 text-amber-200">{entries.length} references use this number.{" "}
+          {new Set(entries.filter((e) => e.source === "hdasher-2026-12").map((e) => e.context)).size > 1
+            ? "HDASHER lists different sizes. Measure the old filter and check the seal."
+            : "Check the exact part and label."}</p>}
         {!entries.length && <p className="pb-4">No listing in this catalog. Check the number or take a closer photo of the label.</p>}
         {entries.map((entry) => <div key={entry.source + entry.ref + entry.number} className="space-y-1 border-t border-[var(--ds-border)] py-3">
           <p className="font-bold">{entry.name}</p>
-          {entry.number !== input && <p className="font-mono text-[var(--ds-fg-2)]">{entry.number}</p>}
-          {entry.source !== "maplev-2026-10"
+          {entry.source !== "hdasher-2026-12" && entry.number !== input && <p className="font-mono text-[var(--ds-fg-2)]">{entry.number}</p>}
+          {entry.source === "hdasher-2026-12"
+            ? <p className={note}>{entry.company !== "HDASHER" && <>{entry.company} number · {entry.number}<br /></>}
+              HDASHER · {entry.ref}<br />Size · {entry.context} mm</p>
+            : entry.source !== "maplev-2026-10"
             ? <p className={note}>Engine manufacturer · {entry.company}<br />Example engine · {entry.context}
               {entry.models > 1 && " (one of " + entry.models + " listed models)"}<br />
               {entry.source === "epa-hd-2018-11" ? "EPA archive · " : "EPA · Parts Info row "}{entry.ref}</p>
@@ -131,7 +142,7 @@ function Results({ results }: { results: CatalogResult[] }) {
         </div>)}
       </section>)}
     </div>
-    {rows.some((entry) => entry.source !== "maplev-2026-10") && <p className={note}>
+    {rows.some((entry) => entry.source.startsWith("epa-")) && <p className={note}>
       <a className="inline-block min-h-11 content-center underline" href="https://www.epa.gov/compliance-and-fuel-economy-data/annual-certification-data-vehicles-engines-and-equipment" target="_blank" rel="noreferrer">U.S. EPA heavy-duty engine data</a>
       {rows.some((entry) => entry.source === "epa-hd-2026-10") && " · October 2026"}
       {rows.some((entry) => entry.source === "epa-hd-2018-11") && " · November 2018 archive"}
@@ -139,6 +150,11 @@ function Results({ results }: { results: CatalogResult[] }) {
     {hasTesla && <p className={note}>
       <a className="block min-h-11 content-center underline" href="https://maplev.ca/oe-lookup/" target="_blank" rel="noreferrer">Tesla OE cross-reference by MapleV (maplev.ca)</a>
       Adapted October 2026 data · <a className="inline-block min-h-11 content-center underline" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>
+    </p>}
+    {hasFilters && <p className={note}>
+      <a className="block min-h-11 content-center underline" href="https://www.dasherfilter.com/lookup/" target="_blank" rel="noreferrer">HDASHER filter catalog</a>
+      Selected references with spacing normalized · <a className="inline-block min-h-11 content-center underline" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a><br />
+      Sizes refer to HDASHER filters. Verify the size, seal and fit for your vehicle.
     </p>}
   </div>;
 }

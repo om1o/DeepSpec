@@ -17,6 +17,9 @@ describe("public parts index", () => {
     expect(catalogKey(" 00123-ab ")).toBe("00123AB");
     expect(catalogKey("124.0002.08")).toBe("124.0002.08");
     expect(catalogKey("1084168 s0 e")).toBe("1084168S0E");
+    expect(catalogKey("HU 8007/1 z")).toBe("HU8007/1Z");
+    expect(catalogKey("C 29 035/1-2")).toBeNull();
+    expect(catalogKey("LAK516/12345")).toBeNull();
     for (const bad of ["", "0", "0000000", "000.000", "A12", "ABCDX", "AB12XX", "12345*", "1".repeat(33),
       "12/234", "45678-", "46464.", ".12345", "５４３２１", "A%20B2", "A\nBCDE5"]) expect(catalogKey(bad)).toBeNull();
   });
@@ -42,7 +45,7 @@ describe("public parts index", () => {
     }
     expect(numbers.size).toBe(index.numbers);
     expect(rows.size).toBe(index.references);
-    expect(numbers.size).toBeGreaterThan(6000);
+    expect(numbers.size).toBeGreaterThan(13000);
     expect(catalogPage("ZZZZZZZZZ")).toBe(-1);
   });
 
@@ -74,7 +77,7 @@ describe("public parts index", () => {
         throw new Error("Incorrect comparison for " + left + " and " + right);
       }
     }
-  }, 120_000);
+  }, process.env.DEEPSPEC_CATALOG_SCALE === "1" ? 3_600_000 : 120_000);
 
   it("returns competing records and exact misses without guessing", async () => {
     const [a, b] = await findPartNumbers(["A0041534228", "1084168-S0-Z"], new AbortController().signal, readPage);
@@ -95,6 +98,17 @@ describe("public parts index", () => {
       const results = await findPartNumbers(absent, new AbortController().signal, readPage);
       expect(results.flatMap((match) => match.entries)).toEqual([]);
     }
+  });
+
+  it("keeps a filter suffix and shows the supplier dimensions for each competing reference", async () => {
+    const signal = new AbortController().signal;
+    const [baseFilter, revision] = await findPartNumbers(["LAK 516", "LAK516/1"], signal, readPage);
+    expect(baseFilter.entries.map((entry) => entry.ref)).toEqual(["DC-2039C", "DC-2039N", "DC-2317C"]);
+    expect(revision.entries.map((entry) => entry.ref)).toEqual(["DC-2039C", "DC-2039N"]);
+    expect(baseFilter.entries[2]).toMatchObject({ company: "MAHLE", context: "218 × 191 × 29" });
+    const [oil] = await findPartNumbers(["HU 8007/1 z"], signal, readPage);
+    expect(oil.entries).toEqual([{ number: "HU8007/1z", source: "hdasher-2026-12", ref: "DO-3530",
+      company: "MANN-FILTER", name: "Oil filter", context: "OD 76.5 × ID 29 × H 110.5" }]);
   });
 
   it("keeps outages, malformed data and invalid input separate from empty results", async () => {
