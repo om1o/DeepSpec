@@ -381,6 +381,9 @@ function LensOverview({
     && Boolean(object.isolatedImageBase64) && !failedCutouts.includes(object.isolatedImageBase64);
   const cutoutCount = ordered.filter(hasCutout).length;
   const cropCount = ordered.length - cutoutCount;
+  const selectionMessage = view === "cutout" && cropCount === 1 && ordered.length === 1
+    ? "The box is approximate. The crop may include nearby parts. Check Original for context."
+    : `Boxes mark approximate selected areas, not part outlines. Check the original and correct the area.${view === "cutout" && cropCount ? ` ${cutoutCount} cutout${cutoutCount === 1 ? "" : "s"}; ${cropCount} crop-only selection${cropCount === 1 ? "" : "s"}. Crops are not segmentation masks.` : ""}`;
   const testId = variant === "scanner" ? "focused-part-overlay" : "result-focus-frame";
   const containerClass = "absolute inset-0";
   const frameAlt = variant === "scanner" ? "Reviewed scan photo" : "Captured car part";
@@ -396,9 +399,7 @@ function LensOverview({
       editing={editing}
       controls={<><PhotoViewControls view={view} onView={setView} editing={editing}
         canCorrect={Boolean(onCorrectFocus)} needsSelection={!focusedObject}
-        selectionMessage={view !== "original" && !editing
-          ? `Boxes mark approximate selected areas, not part outlines. Check the original and correct the area.${view === "cutout" && cropCount ? ` ${cutoutCount} cutout${cutoutCount === 1 ? "" : "s"}; ${cropCount} crop-only selection${cropCount === 1 ? "" : "s"}. Crops are not segmentation masks.` : ""}`
-          : undefined}
+        selectionMessage={view !== "original" && !editing ? selectionMessage : undefined}
         onCorrect={() => {
           if (focusedIndex === null || !focusedObject || !onCorrectFocus) return;
           setView("outline");
@@ -406,13 +407,13 @@ function LensOverview({
         }} />
         {!editing && <label className="mx-2 mb-2 flex min-h-11 shrink-0 items-center gap-2 text-sm font-bold text-white">
           Parts
-          <select aria-label="Choose a part" className="min-h-11 min-w-0 flex-1 rounded-lg border border-white/30 bg-slate-950 px-3 text-base text-white"
+          <select aria-label="Choose a part" className="min-h-11 min-w-0 flex-1 rounded-lg border border-white/30 bg-slate-950 px-3 text-base text-white scheme-dark"
             value={focusedIndex ?? ""} onChange={(event) => {
               const value = event.currentTarget.value;
               setFocused(value === "" ? null : Number(value));
               if (value !== "" && view === "original") setView("outline");
             }}>
-            <option value="">Show all {ordered.length} {ordered.length === 1 ? "part" : "parts"}</option>
+            <option value="">{ordered.length === 1 ? "Photo overview" : `Show all ${ordered.length} parts`}</option>
             {ordered.map((object, index) => <option value={index} key={index}>{index + 1}. {object.name}</option>)}
           </select>
         </label>}

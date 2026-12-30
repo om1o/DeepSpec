@@ -314,6 +314,61 @@ describe("selected image evidence", () => {
     expect(result.isSafetyCritical).toBe(true);
   });
 
+  it.each([
+    ["Strut assembly", "A coil spring surrounds a damper. A bracket holds a wire.", "lower mount"],
+    ["Suspension strut assembly", "A spring and damper body with a routing bracket are visible.", "lower mount"],
+    ["Front left MacPherson strut assembly", "A wide spring seat wraps around a metal tube.", "lower mount"],
+    ["Strut assembly", "The visible brake caliper bracket bolts to the steering knuckle.", "lower mount"],
+    ["MacPherson strut", "The selected lower bracket is bolted to the steering knuckle.", "lower mount"],
+    ["MacPherson strut", "The selected tube has a spring seat. A nearby bracket bolts to the steering knuckle.", "lower mount"],
+    ["Suspension strut", "A strut normally attaches to a knuckle.", "lower mount"],
+    ["Suspension strut", "Show the selected bracket bolted to the knuckle.", "lower mount"],
+    ["Suspension strut", "The photo does not show the strut clamped into the wheel knuckle.", "lower mount"],
+    ["Constant velocity axle assembly", "The detail shows a flexible boot on a splined shaft with a threaded end.", "both ends"],
+    ["CV axle", "A shaft with a joint on each end transmits torque.", "both ends"],
+    ["CV axle", "The selected boot covers the shaft between two CV joint housings.", "both ends"],
+    ["Right rear CV axle assembly", "One boot and part of a shaft are visible.", "both ends"],
+    ["CV axle shaft assembly", "A boot covers one joint, with a splined end and a retaining nut.", "both ends"],
+    ["Left constant velocity (CV) axle shaft assembly", "A threaded end extends from the boot.", "both ends"],
+    ["CV halfshaft", "The boot has two metal bands.", "both ends"],
+    ["CV axle", "Only the inner end of the shaft with inner and outer joints is visible.", "both ends"],
+    ["Half shaft", "The marked shaft has one visible joint. The nearby shaft has two joints.", "both ends"],
+    ["CV axle assembly", "The selected shaft may have inner and outer CV joints.", "both ends"],
+  ])("withholds %s if the selection only establishes part of the assembly", async (partName, clue, missing) => {
+    const result = await identify({
+      ...scan, partName, primaryPart: { ...primary, partName, evidence: [clue] },
+      visibleObservations: [clue], evidence: [clue], whatItDoes: partName,
+    });
+    expect(result).toMatchObject({
+      partName: "Unidentified car part", confidence: "low", needsBetterPhoto: true, safetyTriage: "needs_professional",
+    });
+    expect(result.visibleObservations[0]).toContain("existing photo");
+    expect(result.visibleObservations[0]).toContain(missing);
+    expect(result.nextAction).toMatch(/qualified mechanic/);
+    expect(JSON.stringify(result).toLowerCase()).not.toContain(partName.toLowerCase());
+  });
+
+  it.each([
+    ["Strut assembly", "The selected strut’s lower clevis is bolted to the steering knuckle."],
+    ["Suspension strut", "The selected strut bracket bolts to the steering knuckle."],
+    ["MacPherson strut", "The photo shows the strut tube clamped into the knuckle."],
+    ["CV axle", "The outlined shaft has a joint at each end."],
+    ["Half shaft", "The image shows the shaft between two CV joint housings."],
+    ["CV axle assembly", "Both CV joints are visible at opposite ends of the selected shaft."],
+    ["Constant velocity axle assembly", "The shaft with inner and outer joints is visible."],
+    ["CV joint", "The close-up shows a splined stub on the metal housing."],
+    ["CV axle shaft carrier bearing bracket", "A mounting flange surrounds a circular bore."],
+    ["CV boot", "Flexible bellows with a band clamp."],
+    ["Strut mount", "The central sleeve is surrounded by three studs."],
+    ["Shock absorber", "The tube has a mounting eye at the base."],
+  ])("keeps a supported assembly or narrower component (%s)", async (partName, clue) => {
+    const result = await identify({
+      ...scan, partName, primaryPart: { ...primary, partName, evidence: [clue] },
+      visibleObservations: [clue], evidence: [clue],
+    });
+    expect(result.partName).toBe(partName);
+  });
+
   it("keeps badge lettering separate from confirmation of the vehicle engine", async () => {
     const badge = "The central badge features the Lincoln star logo above V8 lettering";
     const claim = badge + ", confirming the engine configuration and brand.";

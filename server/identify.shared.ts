@@ -2199,7 +2199,8 @@ function selectedFunctionGap(result: IdentificationResult, selectedPart: Selecte
     return other && other !== pedal && item.rectangle && shareTargetCenter(selectedPart.rectangle, item.rectangle);
   }))) return "The scan assigned two different functions to the same pedal. Its position in the row is unresolved.";
 
-  if (!pedal && (!guide || !safetyConnections.has(guide))) return;
+  const assembly = guide === "Suspension strut" || guide === "CV axle";
+  if (!pedal && !assembly && (!guide || !safetyConnections.has(guide))) return;
   // A description of how the part normally works or a request for another photo is not a sighting.
   const uncertain = /\b(?:no|not|without|cannot|\w+n['’]t|unclear|hidden|obscured|assum\w*|possibly|likely|usually|normally|typically|often|may|might|if|could|would|should|check|show me)\b/i;
   const elsewhere = /\?|\b(?:neighbou?r\w*|another|nearby|outside|background|other (?:arm|pedal|link|rod|bar)|different (?:area|part)|(?:next to|beside|adjacent to|near) (?:the )?(?:selected|marked|outlined|highlighted|target))\b/i;
@@ -2218,6 +2219,26 @@ function selectedFunctionGap(result: IdentificationResult, selectedPart: Selecte
     const conflicting = pedal === "Brake pedal" && clues.some(line => /\bleft[- ]?most of (?:the )?(?:three|3) pedals\b/i.test(line));
     if (conflicting || !clues.some(line => relative.test(line)))
       return "The pedal row is unclear. The tread and the shape of a pad alone do not establish which pedal it is.";
+    return;
+  }
+  if (assembly) {
+    // Require the assembly itself to be the subject. A boot can cover a shaft
+    // and even a brake caliper bracket can bolt to the knuckle.
+    const views = clues.map(line => line.trim()).filter(line => !/\b(?:only|partially|obstructed|cropped out)\b/i.test(line));
+    const subjects = views.map(line => {
+      const focus = /^(?:the |a )?(?:(?:photo|image|detail|view|crop) shows (?:the |a )?|(?:selected|marked|outlined|highlighted|visible|pictured) )(.+)/i;
+      return focus.exec(line)?.[1] ?? /^(?:the |a )?(.+) is visible$/i.exec(line)?.[1] ?? "";
+    });
+    if (guide === "Suspension strut") {
+      const mount = /^(?:suspension )?strut(?:['’]s)?(?: (?:lower )?(?:tube|body|housing|bracket|clevis|mount))? (?:is )?(?:bolted|bolts|clamped|attaches|attached|mounted) (?:directly )?(?:to|in|into) (?:the |a )?(?:steering |wheel )?knuckle\b/i;
+      if (!subjects.some(text => mount.test(text)))
+        return "An existing photo showing the lower mount where it meets the wheel assembly could clarify the part.";
+    } else {
+      const ends = /^(?:CV |axle )?(?:shaft|axle) (?:with|has|between|links|joins|connects|runs between) (?:the )?(?:(?:both|two|inner and outer) (?:CV )?joint(?:s| housings)|a (?:CV )?joint(?: housing)? at each end)\b/i;
+      const joints = /^both (?:CV )?joints are visible at (?:opposite|both) ends of the selected (?:shaft|axle)\b/i;
+      if (!subjects.some(text => ends.test(text)) && !views.some(line => joints.test(line)))
+        return "An existing photo showing both ends of the shaft could distinguish the full assembly from one joint.";
+    }
     return;
   }
   if (guide === "Steering center link") {

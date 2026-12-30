@@ -895,7 +895,7 @@ function AnalysisResult({
         <div role="tabpanel" id={`ai-panel-${activePanel}`} aria-labelledby={`ai-tab-${activePanel}`} className="mt-4">
           {activePanel === "overview" ? <>
             <SceneCategoryList result={result} variant="result" />
-            <ResultDetailSections result={result} variant="result" selected={selected} />
+            <ResultDetailSections result={result} variant="result" selected={selected} showNextStep={!showSafetyWarning} />
             <CandidateMatches result={result} />
             <FollowUpPrompts lookupId={lookupId} disabled={askDisabled} onSaveAndAsk={onSaveAndAsk} result={result} />
           </> : activePanel === "text" ? <DetectedText result={result} /> : <ScanSources sources={result.sourceLinks} researchTerm={`${result.partName} car part`} />}

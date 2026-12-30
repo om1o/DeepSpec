@@ -24,6 +24,10 @@ export function referenceFor(name: string) {
   const key = words(name);
   const exact = guides.get(key);
   if (exact) return exact;
+  const assembly = guides.get(key
+    .replace(/^(?:front|rear|left|right) (?:(?:front|rear|left|right) )?/, "")
+    .replace(/^(?:cv constant velocity|constant velocity cv) /, "cv "));
+  if (assembly?.name === "CV axle" || assembly?.name === "Suspension strut") return assembly;
   // Strip position only from complete, unambiguous wheel-area names. Adding
   // "front wheel" as a phrase would swallow "wheel bearing" in a question.
   const match = /^(?:(?:front|rear) )?(?:left |right )?(?:(?:upper|lower) )?(control arm|ball joint|tie rod end|wheel bearing|wheel|tire|tyre)$/.exec(key);
@@ -35,14 +39,16 @@ const contextViews = new Map<string, string>();
 const requests: [string[], string][] = [
   [["A/C compressor switch", "AC compressor switch", "Air conditioning compressor switch"],
     "Use an existing wider view showing the switch symbol and whether it sits among dashboard controls or on a fitting."],
-  [["EV charging port release button", "charge port release button"],
+  [["EV charging port release button", "charge port release button", "charging port release button"],
     "Use an existing photo showing the button symbol and whether it sits on the car or the cable handle."],
   [["Side air vent assembly", "side air vent"],
     "Show the surrounding panel so the dashboard or outside bodywork is visible."],
-  [["Corner marker light"],
+  [["Corner marker light", "corner turn signal light assembly"],
     "Show the light with the nearest vehicle corner and enough of the body to tell front from rear."],
-  [["Trailer wiring connector"],
+  [["Trailer wiring connector", "trailer wiring connector housing", "trailer light plug"],
     "Use an existing photo showing the connector body, mounting point and cable entry, if visible."],
+  [["Timing chain sprocket"],
+    "Use an existing photo showing the chain path and where the wheel sits relative to the other sprockets."],
   [["Valve core"],
     "Use an existing wider photo showing the surrounding stem or fitting and where it sits."],
   [["Battery"],
@@ -95,6 +101,15 @@ const comparisons = [
   ["Suspension control arm", "Outer tie rod end", "Sway bar link"],
   ["Battery hold-down", "Battery terminal clamp"],
   ["Oxygen sensor", "Exhaust gas temperature sensor"],
+  ["Grille", "Body emblem", "Front bumper cover"],
+  ["Fan shroud", "Radiator fan"],
+  ["Tail light", "Reverse light", "Stop lamp"],
+  ["Electrical relay", "Relay socket"],
+  ["CV axle", "CV joint", "CV boot"],
+  ["Suspension strut", "Shock absorber", "Coil spring"],
+  ["Brake pedal", "Accelerator pedal", "Clutch pedal"],
+  ["Clutch fluid reservoir", "Brake fluid reservoir"],
+  ["Camshaft sprocket", "Crankshaft timing sprocket", "Oil pump sprocket"],
 ];
 
 // Match complete phrases only. Never treat a user-suggested family as an observation.

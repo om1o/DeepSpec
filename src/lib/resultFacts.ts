@@ -50,13 +50,16 @@ export function getEvidenceFacts(result: IdentificationResult | undefined, compa
     return [];
   }
 
-  return [
-    ...result.evidence.filter((item) => !PROVENANCE_PREFIX.test(item.trim())),
-    ...result.evidenceRegions.map((item) => `${item.regionLabel}: ${item.observation}`),
-  ]
-    .filter(Boolean)
-    .map((item) => summarize(item, compact ? 90 : 145))
-    .slice(0, compact ? 3 : 6);
+  const evidence = result.evidence.map((item) => item.trim()).filter((item) => item && !PROVENANCE_PREFIX.test(item));
+  const regions = result.evidenceRegions
+    .map(({ regionLabel, observation }) => ({ regionLabel, observation: observation.trim() }))
+    .filter(({ observation }) => observation && !PROVENANCE_PREFIX.test(observation))
+    .filter(({ regionLabel, observation }) => regionLabel !== "Scanned area" || !evidence.includes(observation))
+    .map(({ regionLabel, observation }) => `${regionLabel}: ${observation}`);
+  const facts = [...new Set([...evidence, ...regions])].slice(0, compact ? 3 : 6);
+  const summaries = facts.map((item) => summarize(item, compact ? 90 : 145));
+  // Keep the distinguishing detail if two clues would otherwise look identical.
+  return summaries.map((text, i) => summaries.indexOf(text) === summaries.lastIndexOf(text) ? text : facts[i]);
 }
 
 /** Plain-language body line that names what the part does, without repeating the issue line. */

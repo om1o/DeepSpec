@@ -7,6 +7,7 @@ import { afterEach, vi } from "vitest";
 import Result from "./Result";
 import Chat from "./Chat";
 import * as aiService from "../services/aiService";
+import * as scenePart from "../services/scenePart";
 import * as focusCrop from "../lib/focusCrop";
 import * as reportService from "../services/report";
 import * as cloudSync from "../services/cloudSync";
@@ -993,6 +994,7 @@ describe("Result", () => {
     expect(screen.getByText("Professional check needed")).toBeInTheDocument();
     expect(screen.getByText(/Verify before driving/)).toBeInTheDocument();
     const warning = screen.getByRole("region", { name: "Safety action" });
+    expect(screen.queryByText("Next step")).toBeNull();
     expect(warning.compareDocumentPosition(screen.getByRole("tablist", { name: "AI view sections" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole("button", { name: "View answer" })).toBeNull();
   });
@@ -1118,12 +1120,15 @@ describe("Result", () => {
     ] });
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
     const identify = vi.spyOn(aiService, "identifyCapturedFrame").mockResolvedValue({ ...successfulScan.result!, partName: "Mounting bracket" });
+    const analysis = vi.spyOn(scenePart, "analyzeScenePart");
     const open = async () => {
       await userEvent.click(await screen.findByRole("button", { name: "Select Bracket" }));
       const card = screen.getByRole("region", { name: "Selected part details" });
       expect(within(card).getByRole("img", { name: "Item view for Bracket" })).toHaveAttribute("src", "data:image/png;base64,YQ==");
       await userEvent.click(within(card).getByRole("button", { name: "Open part chat" }));
-      await screen.findByRole("heading", { name: "Mounting bracket" });
+      // Both the first visit and the saved lookup await the selected area's storage key.
+      await act(async () => { await analysis.mock.results.at(-1)?.value; });
+      expect(screen.getByRole("heading", { name: "Mounting bracket" })).toBeInTheDocument();
     };
     const first = renderResult(null, `/result/${local.id}`);
     await open();

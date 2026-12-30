@@ -295,6 +295,18 @@ describe("IsolatedPartView", () => {
     expect(screen.getByText("Wall poster")).toBeInTheDocument();
   });
 
+  it("explains the bounds of a single crop and lets the user return to the overview", async () => {
+    const objects: IsolatedObject[] = [{ name: "Alternator", primary: true, category: "electrical", focusBox: box, focusMode: "crop", isolatedImageBase64: "" }];
+    render(<IsolatedPartView variant="result" frameBase64={frame} focusMode="crop" label="Alternator" objects={objects} />);
+    const picker = screen.getByRole("combobox", { name: "Choose a part" });
+    expect(picker).toHaveDisplayValue("Photo overview");
+    expect(screen.getByRole("status")).toHaveTextContent("The crop may include nearby parts.");
+    await userEvent.selectOptions(picker, "0");
+    expect(screen.getByTestId("lens-focused-label")).toHaveTextContent("Alternator");
+    await userEvent.selectOptions(picker, "");
+    expect(screen.queryByTestId("lens-focused-label")).toBeNull();
+  });
+
   it("selects overlapping areas by name or by tapping their labels", async () => {
     const objects = Array.from({ length: 6 }, (_, i) => ({ ...sceneObjects[0], name: `Engine part ${i + 1}`, primary: i === 0 }));
     render(<IsolatedPartView variant="result" frameBase64={frame} focusMode="crop" label="Engine" objects={objects} />);

@@ -73,6 +73,15 @@ describe("visual reference", () => {
     ["12-volt vehicle battery", "12V battery"],
     ["Pneumatic tire", "Tire"],
     ["EV charging port dust cap", "Charge inlet cap"],
+    ["Electric vehicle charging inlet", "EV charge port"],
+    ["CV axle assembly", "CV axle"],
+    ["Suspension strut assembly", "Suspension strut"],
+    ["MacPherson strut assembly", "Suspension strut"],
+    ["Constant velocity axle assembly", "CV axle"],
+    ["CV axle shaft assembly", "CV axle"],
+    ["Constant velocity axle shaft assembly", "CV axle"],
+    ["CV half shaft assembly", "CV axle"],
+    ["Halfshaft", "CV axle"],
     ["Manual transmission gear shift lever", "Gear selector"],
     ["Manual transmission shifter knob", "Gear shift knob"],
     ["Manual transmission gear shift lever knob", "Gear shift knob"],
@@ -86,6 +95,11 @@ describe("visual reference", () => {
   it.each([
     ["A/C compressor switch", "dashboard controls"],
     ["EV charging port release button", "cable handle"],
+    ["Charging port release button", "cable handle"],
+    ["Corner turn signal light assembly", "front from rear"],
+    ["Trailer light plug", "cable entry"],
+    ["Trailer wiring connector housing", "cable entry"],
+    ["Timing chain sprocket", "chain path"],
     ["side air vent", "outside bodywork"],
     ["Side air vent assembly", "outside bodywork"],
     ["Corner marker light", "front from rear"],
@@ -100,6 +114,17 @@ describe("visual reference", () => {
     expect(view).toContain(clue);
     expect(partHints("What is this " + name + "?").split("\n").slice(1)).toEqual(["If the target is unclear: " + view]);
     expect(partHints(COMPARE_QUESTION, name)).toContain(clue);
+  });
+
+  it("resolves positioned assemblies without confusing smaller parts or accepting a bare strut label", () => {
+    expect(referenceFor("Rear left half shaft")?.name).toBe("CV axle");
+    expect(referenceFor("Left front suspension strut assembly")?.name).toBe("Suspension strut");
+    expect(referenceFor("Right strut")).toBeUndefined();
+    expect(referenceFor("Right CV (constant velocity) axle shaft assembly")?.name).toBe("CV axle");
+    expect(referenceFor("CV axle shaft carrier bearing bracket")).toBeUndefined();
+    expect(referenceFor("Axle shaft seal")?.name).toBe("Axle shaft seal");
+    expect(referenceFor("Front CV axle retaining nut")).toBeUndefined();
+    expect(referenceFor("CV boot")?.name).toBe("CV boot");
   });
 
   it("keeps specific and unrelated guides available beside an ambiguous control", () => {
@@ -136,13 +161,26 @@ describe("visual reference", () => {
     }
   });
 
+  it.each([
+    ["CV axle assembly", "CV joint", "CV boot"],
+    ["Strut assembly", "Shock absorber", "Coil spring"],
+    ["Tail lamp", "Reverse light", "Stop lamp"],
+    ["Foot brake pedal", "Accelerator pedal", "Clutch pedal"],
+  ])("compares %s with nearby parts only on request", (saved, first, second) => {
+    const hints = partHints(COMPARE_QUESTION, saved);
+    for (const other of [first, second]) {
+      expect(hints).toContain("\n" + other + ":");
+      expect(partHints("What is this?", saved)).not.toContain("\n" + other + ":");
+    }
+  });
+
   it("limits each on-demand comparison to a reciprocal group of two or three known guides", () => {
     const question = COMPARE_QUESTION;
     const entries = [mechanicalParts, vehicleParts, bodyParts, cabinParts, electricalParts,
       powertrainDetails, undercarriageDetails, vehicleDetails].flat();
     const group = (name: string) => partHints(question, name).split("\n").slice(2).map(line => line.split(":")[0]);
     const covered = entries.filter(part => group(part.name).length > 1);
-    expect(covered.length).toBeGreaterThanOrEqual(79);
+    expect(covered.length).toBeGreaterThanOrEqual(105);
     for (const part of covered) {
       const names = group(part.name);
       expect(names[0]).toBe(part.name);

@@ -171,6 +171,38 @@ describe("resultFacts", () => {
     expect(regionLabelToBox("lower right corner")).toMatchObject({ x: 2 / 3, y: 2 / 3, width: 1 / 3, height: 1 / 3 });
   });
 
+  it.each([true, false])("shows each match clue once and retains distinct locations, compact=%s", (compact) => {
+    const observation = "The center panel has a row of ribs.";
+    const result = makeResult({
+      evidence: [observation, "Two fasteners.", "Two fasteners."],
+      evidenceRegions: [
+        { label: "Panel", observation, regionLabel: "Scanned area" },
+        { label: "Fastener", observation: "Round head.", regionLabel: "Left" },
+        { label: "Fastener", observation: "Round head.", regionLabel: "Right" },
+      ],
+    });
+    const facts = getEvidenceFacts(result, compact);
+    expect(facts).toEqual([observation, "Two fasteners.", "Left: Round head.", "Right: Round head."].slice(0, compact ? 3 : 4));
+  });
+
+  it.each([true, false])("preserves clues that differ after the summary cutoff (compact %s)", (compact) => {
+    const prefix = "A round rubber seal lines the opening where the tube joins the plastic housing. The outer lip has a row of raised dots and a small triangular tab next to the ";
+    const evidence = [prefix + "inlet.", prefix + "outlet."];
+    expect(getEvidenceFacts(makeResult({ evidence }), compact)).toEqual(evidence);
+  });
+
+  it("hides internal notes in regional clues too", () => {
+    const result = makeResult({
+      evidenceRegions: [
+        { label: "Panel", observation: " OCR label text: sample", regionLabel: "Scanned area" },
+        { label: "Cover", observation: "Dataset source: sample", regionLabel: "Left" },
+        { label: "Cover", observation: "Local dataset match: sample", regionLabel: "Right" },
+        { label: "Cover", observation: "Two bolts.", regionLabel: "Right" },
+      ],
+    });
+    expect(getEvidenceFacts(result, false)).toEqual(["Right: Two bolts."]);
+  });
+
   it("getEvidenceFacts hides internal provenance strings", () => {
     const facts = getEvidenceFacts(
       makeResult({
