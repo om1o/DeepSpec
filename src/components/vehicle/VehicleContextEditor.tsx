@@ -32,8 +32,8 @@ export function VehicleContextEditor({ value, onChange, disabled = false, hideSy
       </button>
     </div>;
   }
-  return <fieldset disabled={disabled} className="rounded-2xl border border-[var(--ds-border)] p-4 text-[var(--ds-fg-2)]">
-    <legend className="px-1 text-base font-bold">Vehicle details</legend>
+  return <fieldset disabled={disabled} className="min-w-0 rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-page)] p-4 text-[var(--ds-fg-2)]">
+    <legend className="rounded-md bg-[var(--ds-page)] px-2 text-base font-bold">Vehicle details</legend>
     <p className="text-xs text-[var(--ds-fg-3)]">Confirm only details you checked yourself. Entering a VIN does not verify it or confirm part fitment. Changes clear that field&apos;s confirmation.</p>
     <div className="mt-4 grid gap-4 sm:grid-cols-2">
       {TEXT_FIELDS.map(([field, label, maxLength]) => <div key={field}>

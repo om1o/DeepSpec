@@ -1,9 +1,11 @@
-export type AccountScope = { userId: string | null; generation: number };
+export type AccountScope = { userId: string | null; generation: number; isGuest: boolean };
 
-let activeScope: AccountScope = { userId: null, generation: 0 };
+let activeScope: AccountScope = { userId: null, generation: 0, isGuest: false };
 
-export function setActiveAccount(userId: string | null) {
-  if (activeScope.userId !== userId) activeScope = { userId, generation: activeScope.generation + 1 };
+export function setActiveAccount(userId: string | null, isGuest = false) {
+  if (activeScope.userId !== userId || activeScope.isGuest !== isGuest) {
+    activeScope = { userId, generation: activeScope.generation + 1, isGuest };
+  }
 }
 
 export function getAccountScope(): AccountScope {

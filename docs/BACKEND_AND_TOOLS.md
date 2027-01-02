@@ -132,6 +132,7 @@ Set `QA_BASE_URL` to the intended server. The website wrapper defaults to `http:
 | --- | --- | --- |
 | `npm run qa:serve-production` | Local listener | [Serve the build](../scripts/qa/serve-production.mjs) on loopback with real handlers and configured services. This adapter parses JSON before dispatch, so it cannot verify the original bytes of a signed JSON webhook. |
 | `npm run qa:doctor` | Network and sign-in | [Preflight](../scripts/qa/qa-doctor.mjs) can sign in and probe database access when configured. |
+| `npm run qa:walkthroughs` | Local fixtures | The [runner](../scripts/qa/daily-cloud.mjs) executes 920 [browser cases](../scripts/qa/daily-cloud-walkthrough.mjs) in Chromium, Firefox and WebKit using [local services](../scripts/qa/daily-cloud-fixtures.mjs). See the [daily QA guide](../docs/DAILY_CLOUD_WORK.md) for setup and coverage. |
 | `npm run test:website` | Live QA | [Wrapper](../scripts/qa/test-website.mjs) runs the doctor first and starts headed website QA only if it passes. Can save scans and spend quota. |
 | `npm run qa:real` | Live QA | [Website tester](../scripts/qa/real-website-tester.mjs) runs scenarios directly. Can write fixtures, take screenshots and call AI. |
 | `npm run qa:web-ar` | Live QA | [Browser image tests](../scripts/qa/web-ar-tester.mjs) fetch public image fixtures and may call providers and use scan credits. |

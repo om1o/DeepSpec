@@ -26,6 +26,15 @@ describe("Account", () => {
     expect(screen.queryByText(/Scanning allowed/i)).not.toBeInTheDocument();
   });
 
+  it("gives guests a way to keep their scans before changing accounts", async () => {
+    getSession.mockResolvedValue({ data: { session: { access_token: "guest-token" } }, error: null });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ entitlement: { status: "verification_required" } })));
+    renderAccount();
+    expect(await screen.findByRole("link", { name: "Open saved scans" })).toHaveAttribute("href", "/history");
+    expect(screen.getByText(/export.*before signing out/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Manage billing" })).not.toBeInTheDocument();
+  });
+
   it("uses authoritative free counts from the server", async () => {
     getSession.mockResolvedValue({ data: { session: { access_token: "verified-token" } }, error: null });
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ entitlement: {
@@ -36,6 +45,7 @@ describe("Account", () => {
     expect(screen.getByText("2")).toBeInTheDocument();
     expect(screen.getByText("3")).toBeInTheDocument();
     expect(screen.getByText(/Status: Scanning allowed/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Manage billing" })).toBeEnabled();
   });
 
   it("shows unavailable when server verification fails", async () => {

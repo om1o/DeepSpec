@@ -203,34 +203,83 @@ describe("cloudSync", () => {
     expect(scanWrite).not.toHaveBeenCalled();
   });
 
-  it("saves a corrected cloud selection by reference without overwriting original image metadata", async () => {
+  it.each([
+    { originalPath: "user-1/lookup-1/original.jpg", grouped: true },
+    { originalPath: "user-1/lookup-1.jpg", grouped: false },
+    { originalPath: "user-1/lookup-1.jpg", grouped: true },
+    { originalPath: "user-1/lookup-1.jpg", grouped: true, missing: true },
+    { originalPath: "user-1/lookup-1.jpg", grouped: false, corrected: true },
+    { originalPath: "user-1/lookup-1.jpg", grouped: false, corrected: true, inspection: true },
+    { originalPath: "user-1/lookup-1.jpg", grouped: false, corrected: true, missing: true },
+    { originalPath: "user-1/lookup-1/original.jpg", grouped: false, corrected: true },
+  ])("keeps legacy selections readable on older clients: $originalPath grouped=$grouped corrected=$corrected inspection=$inspection missing=$missing", async ({ originalPath, grouped, missing, corrected, inspection }) => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
-    const upload = vi.fn();
+    const upload = vi.fn().mockResolvedValue({ error: null });
+    const originalBytes = new Uint8Array([1, 2, 3]);
+    const originalBlob = Object.assign(new Blob([originalBytes], { type: "image/jpeg" }), { arrayBuffer: async () => originalBytes.buffer });
+    const download = vi.fn().mockResolvedValue(missing ? { error: { message: "Missing" } } : { data: originalBlob, error: null });
     const scanWrite = vi.fn().mockResolvedValue({ data: { revision: 2 }, error: null });
     mocks.createClient.mockReturnValue({ rpc: mocks.syncDetails,
       auth: { getSession: async () => ({ data: { session: { user: { id: "user-1", email_confirmed_at: "now" } } }, error: null }) },
       from: (table: string) => table === "scan_lookups" ? makeScanWriteQuery(scanWrite) : { insert: async () => ({ error: null }), upsert: async () => ({ error: null }) },
-      storage: { from: () => ({ upload }) },
+      storage: { from: () => ({ upload, download }) },
     });
     const lookup = makeLookup();
-    const originalPath = "user-1/lookup-1/original.jpg";
     lookup.cloudRevision = 1;
     lookup.frame.imageBase64 = `https://example.supabase.co/storage/v1/object/sign/scan-images/${originalPath}?token=expired`;
-    lookup.photos = [{ ...lookup.frame, id: "overview", label: "overview" }];
+    if (grouped) lookup.photos = [{ ...lookup.frame, id: "overview", label: "overview" }];
     lookup.focusBox = { x: 0.2, y: 0.1, width: 0.3, height: 0.4, confidence: 1 };
     lookup.focusMode = "crop";
     lookup.isolatedImageBase64 = "";
     lookup.isolatedObjects = [{ name: "Corrected", category: "engine", primary: true, focusBox: lookup.focusBox, focusMode: "crop", correctedAt: "today", isolatedImageBase64: "" }];
+    if (corrected) {
+      const { correctScanSelection } = await import("../lib/visualSelection");
+      Object.assign(lookup, correctScanSelection(lookup, lookup.focusBox, null));
+    }
+    if (inspection) lookup.inspection = {
+      confirmedPartName: "Alternator", partNumber: "ALT-42", identityEvidence: "Stamped number",
+      visibleCondition: "not_inspected", visibleNotes: "", functionalStatus: "not_tested",
+      functionalNotes: "", inspectorName: "Sam", inspectedAt: "2026-09-20T12:00:00.000Z",
+    };
     const { syncLookupToCloud } = await import("./cloudSync");
+    if (missing) {
+      expect((await syncLookupToCloud(lookup)).ok).toBe(false);
+      expect(download).toHaveBeenCalledWith(originalPath);
+      expect(scanWrite).not.toHaveBeenCalled();
+      expect(upload).not.toHaveBeenCalled();
+      return;
+    }
     expect(await syncLookupToCloud(lookup)).toMatchObject({ ok: true });
-    expect(upload).not.toHaveBeenCalled();
+    const copy = (grouped || corrected) && originalPath === "user-1/lookup-1.jpg";
+    expect(download).toHaveBeenCalledTimes(copy ? 1 : 0);
+    expect(upload).toHaveBeenCalledTimes(copy ? 1 : 0);
+    if (copy) {
+      expect(download).toHaveBeenCalledWith(originalPath);
+      expect(upload).toHaveBeenCalledWith(expect.stringMatching(/^user-1\/lookup-1\/photo-.+\.jpg$/), originalBlob, { contentType: "image/jpeg", upsert: false });
+    }
     const row = scanWrite.mock.calls[0][0];
-    expect(row.image_path).toBe(originalPath);
+    if (inspection) expect(row).not.toHaveProperty("image_path");
+    else expect(row.image_path).toBe(originalPath);
     expect(row).not.toHaveProperty("image_hash");
     expect(row).not.toHaveProperty("image_byte_length");
     expect(row.isolated_image_path).toBeNull();
-    expect(row.evidence_bundle_json).toMatchObject({ isolatedImagePath: null, focusMode: "crop", photos: [{ imagePath: originalPath }], isolatedObjects: [{ imagePath: null, correctedAt: "today" }] });
+    expect(row.evidence_bundle_json).toMatchObject({ isolatedImagePath: null, focusMode: "crop", isolatedObjects: [{ imagePath: null, correctedAt: lookup.isolatedObjects[0].correctedAt }] });
+    if (corrected) {
+      expect(row.evidence_bundle_json.selectedPart).toEqual(lookup.selectedPart);
+      expect(lookup).not.toHaveProperty("photos");
+    }
+    if (corrected && copy) expect(row.evidence_bundle_json.photos).toEqual([{
+      id: "photo-1", label: "overview", capturedAt: lookup.frame.capturedAt, imagePath: upload.mock.calls[0][0],
+    }]);
+    else if (grouped) expect(row.evidence_bundle_json.photos).toMatchObject([{ imagePath: copy ? upload.mock.calls[0][0] : originalPath }]);
+    else expect(row.evidence_bundle_json).not.toHaveProperty("photos");
+    const { parseEvidenceBundle, isOwnedEvidencePath } = await import("./visualEvidence");
+    // Older clients require every referenced photo to be in this scan's folder.
+    const bundle = row.evidence_bundle_json;
+    if (bundle.selectedPart && !bundle.photos) expect(isOwnedEvidencePath(originalPath, "user-1", lookup.id)).toBe(true);
+    for (const photo of bundle.photos ?? []) expect(isOwnedEvidencePath(photo.imagePath, "user-1", lookup.id)).toBe(true);
+    expect(parseEvidenceBundle(row.evidence_bundle_json, "user-1", lookup.id)).toEqual(row.evidence_bundle_json);
     expect(JSON.stringify(row.evidence_bundle_json)).not.toContain("token=");
   });
 
@@ -1250,7 +1299,7 @@ describe("cloudSync", () => {
   it("syncs waitlist and feedback rows without storing service-role credentials", async () => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
-    const insert = vi.fn().mockResolvedValue({ error: null });
+    const insert = vi.fn(() => ({ abortSignal: vi.fn().mockResolvedValue({ error: null }) }));
     const scanQuery = { select: vi.fn(), eq: vi.fn(), abortSignal: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: { local_id: "scan-1" }, error: null }) };
     for (const method of [scanQuery.select, scanQuery.eq, scanQuery.abortSignal]) method.mockReturnValue(scanQuery);
     mocks.createClient.mockReturnValue({ rpc: mocks.syncDetails,
@@ -1313,7 +1362,7 @@ describe("cloudSync", () => {
   it.each(["no-context", "local-only", "read-error", "account-switch"])("sends only permitted structured report fields: %s", async (mode) => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
-    const insert = vi.fn().mockResolvedValue({ error: null });
+    const insert = vi.fn(() => ({ abortSignal: vi.fn().mockResolvedValue({ error: null }) }));
     const { setActiveAccount } = await import("../lib/accountScope");
     const query = { select: vi.fn(), eq: vi.fn(), abortSignal: vi.fn(), maybeSingle: vi.fn(async () => {
       if (mode === "account-switch") { setActiveAccount("user-2"); setActiveAccount("user-1"); }
@@ -1338,6 +1387,30 @@ describe("cloudSync", () => {
     else expect(result.message).toContain("not linked to a cloud record");
   });
 
+  it("never sends feedback after a delayed ownership check crosses the submission deadline", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
+    const insert = vi.fn();
+    let finish!: () => void;
+    const owned = new Promise((resolve) => { finish = () => resolve({ data: { local_id: "local-scan" }, error: null }); });
+    const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), abortSignal: vi.fn().mockReturnThis(), maybeSingle: () => owned };
+    mocks.createClient.mockReturnValue({ from: (table: string) => table === "scan_lookups" ? query : { insert } });
+    const { syncFeedbackToCloud } = await import("./cloudSync");
+    vi.useFakeTimers();
+    try {
+      const saving = syncFeedbackToCloud({ id: "report", createdAt: "2026-09-27T00:00:00Z", category: "ai_result",
+        message: "Check this.", contactEmail: "", context: { scanId: "local-scan", predictedPart: "Alternator" } });
+      await vi.advanceTimersByTimeAsync(15_001);
+      await expect(saving).resolves.toEqual({ ok: false, message: "Cloud delivery could not be confirmed." });
+      expect(query.abortSignal.mock.calls[0][0].aborted).toBe(true);
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(insert).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe("waitlist signup failures", () => {
     const signup = {
       createdAt: "2026-05-18T00:00:00.000Z",
@@ -1352,7 +1425,7 @@ describe("cloudSync", () => {
       vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
       mocks.createClient.mockReturnValue({ rpc: mocks.syncDetails,
         auth: { getSession: vi.fn(), signInAnonymously: vi.fn() },
-        from: vi.fn().mockReturnValue({ insert: vi.fn().mockResolvedValue({ error }) }),
+        from: vi.fn().mockReturnValue({ insert: () => ({ abortSignal: vi.fn().mockResolvedValue({ error }) }) }),
         storage: { from: vi.fn() },
       });
       const { syncWaitlistSignupToCloud } = await import("./cloudSync");
@@ -1544,11 +1617,11 @@ describe("cloudSync", () => {
     if (mode === "account-switch") expect(localStorage.length).toBe(0);
   });
 
-  it("refuses normal cloud sync for an unconfirmed permanent session", async () => {
+  it.each([false, true])("refuses cloud uploads from unconfirmed or anonymous sessions (guest %s)", async (guest) => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
     const upload = vi.fn();
-    mocks.createClient.mockReturnValue({ auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { user: { id: "user-1", is_anonymous: false, email_confirmed_at: null } } }, error: null }) }, storage: { from: vi.fn().mockReturnValue({ upload }) } });
+    mocks.createClient.mockReturnValue({ auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { user: { id: "user-1", is_anonymous: guest, email_confirmed_at: null } } }, error: null }) }, storage: { from: vi.fn().mockReturnValue({ upload }) } });
     const { LOOKUPS_STORAGE_KEY } = await import("./storage");
     const { accountStorageKey } = await import("../lib/accountScope");
     const { syncLookupToCloud } = await import("./cloudSync");
@@ -1568,7 +1641,7 @@ describe("cloudSync", () => {
   it("shares one Supabase client with the auth service instead of creating a second GoTrueClient", async () => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
-    const insert = vi.fn().mockResolvedValue({ error: null });
+    const insert = vi.fn(() => ({ abortSignal: vi.fn().mockResolvedValue({ error: null }) }));
     mocks.createClient.mockReturnValue({ rpc: mocks.syncDetails,
       auth: {
         getUser: vi.fn().mockResolvedValue({ data: { user: { email_confirmed_at: "2026-10-11T00:00:00Z", id: "shared-user" } }, error: null }),

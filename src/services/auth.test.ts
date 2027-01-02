@@ -288,18 +288,23 @@ describe("auth service", () => {
     supabaseMock.auth.signInWithPassword.mockResolvedValue({ data: { user: permanentUser }, error: null });
 
     expect(await getVerifiedAuthUser()).toMatchObject({ id: "legacy-user", is_anonymous: true });
+    expect(getAccountScope().isGuest).toBe(true);
     expect(await signInWithPassword("user@example.com", "synthetic-password")).toEqual(permanentUser);
-    expect(getAccountScope().userId).toBe("permanent-user");
+    expect(getAccountScope()).toMatchObject({ userId: "permanent-user", isGuest: false });
     expect(await getVerifiedAuthUser()).toEqual(permanentUser);
     expect(supabaseMock.auth.getUser).toHaveBeenCalledTimes(2);
   });
 
   it("opens a guest workspace only after server verification", async () => {
-    const { signInAsGuest } = await import("./auth");
+    const { signInAsGuest, getVerifiedAuthUser } = await import("./auth");
+    const { getAccountScope } = await import("../lib/accountScope");
     const user = { ...makeAuthUser("guest-user"), is_anonymous: true };
     supabaseMock.auth.signInAnonymously.mockResolvedValue({ data: { user }, error: null });
     supabaseMock.auth.getUser.mockResolvedValue({ data: { user }, error: null });
     await expect(signInAsGuest()).resolves.toEqual(user);
+    expect(getAccountScope().isGuest).toBe(true);
+    await expect(getVerifiedAuthUser()).resolves.toEqual(user);
+    expect(getAccountScope().isGuest).toBe(true);
     expect(supabaseMock.auth.getUser).toHaveBeenCalledOnce();
   });
 

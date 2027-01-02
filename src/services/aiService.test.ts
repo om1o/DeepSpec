@@ -685,6 +685,20 @@ describe("aiService", () => {
     });
   });
 
+  it.each(["unsupported_photo_count", "too_many_photos"])("explains how to reduce an unsupported group for %s", (code) => {
+    expect(getAIErrorDetails(code)).toMatchObject({
+      category: "input",
+      description: expect.stringMatching(/three photos/i),
+    });
+  });
+
+  it("directs a user with no scans remaining to their allowance", () => {
+    expect(getAIErrorDetails("scan_limit_reached")).toMatchObject({
+      title: "No scan credits remaining",
+      retryLabel: "View account",
+    });
+  });
+
   it("classifies provider availability errors separately from model output errors", () => {
     expect(getAIErrorDetails("rate_limited")).toMatchObject({
       category: "provider_unavailable",

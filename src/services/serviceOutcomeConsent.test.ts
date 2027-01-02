@@ -15,6 +15,12 @@ function setup(data: unknown = row, error: unknown = null) {
 }
 afterEach(() => { vi.resetAllMocks(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
+it.each(["PGRST205", "42P01"])("keeps outcome consent unconfirmed when its table is unavailable (%s)", async (code) => {
+  setup(null, { code });
+  await expect(loadServiceOutcomeConsent("scan-1", recordId)).rejects.toThrow("Outcome consent is unavailable");
+  await expect(saveServiceOutcomeConsent("scan-1", recordId, false, 1)).rejects.toThrow("No change was confirmed");
+});
+
 it("treats a missing per-record consent as off and scopes the read", async () => {
   const query = setup(null);
   expect(await loadServiceOutcomeConsent("scan-1", recordId)).toEqual({ enabled: false, revision: null, updatedAt: null });

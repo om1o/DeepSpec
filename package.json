@@ -31,6 +31,7 @@
     "identify:access": "node scripts/verify-identify-provider-access.mjs",
     "verify:identify-eval": "node scripts/verify-identify-eval-summary.mjs",
     "qa:doctor": "node scripts/qa/qa-doctor.mjs",
+    "qa:walkthroughs": "node scripts/qa/daily-cloud.mjs browser matrix",
     "qa:external-ar": "node scripts/qa/external-ar-tester.mjs",
     "qa:phone-card": "node scripts/qa/phone-test-card.mjs",
     "qa:phone-audit": "node scripts/qa/phone-device-audit.mjs",

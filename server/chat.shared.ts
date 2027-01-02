@@ -31,11 +31,12 @@ const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const GROQ_CHAT_MODEL = "qwen/qwen3.8-27b";
 const GROQ_TEXT_CHAT_MODEL = "openai/gpt-oss-20b";
 const SAVED_EVIDENCE_ONLY = "This reply uses your saved scan notes. Live photo review was unavailable.";
+const REQUEST_SELECTED_LABEL = "I can\u2019t verify an exact part or serial number from the selected part\u2019s visible evidence. Take one straight-on close-up of that part\u2019s label with the text filling the frame and in focus.";
 const LEGACY_FALLBACK_MODELS = ["gemini-2.5-flash-lite"];
 const RETRYABLE_PROVIDER_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const BLOCKED_FINISH_REASONS = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION"]);
 type SavedIdentityScope = "first_photo" | "unrecorded" | "none";
-type ChatRequest = { userMessage: string; currentQuestion?: string; savedSafetyCritical: boolean; photos: InspectionPhoto[]; photoRelationship: PhotoRelationship; selectedPart?: SelectedPartReference; savedIdentityScope: SavedIdentityScope; photoReview?: PhotoReview; conditionCoverage: ReturnType<typeof buildConditionCoverage>; research: boolean; sourceUrls: string[]; vehicleContext?: VehicleContext };
+type ChatRequest = { userMessage: string; currentQuestion: string; savedSafetyCritical: boolean; photos: InspectionPhoto[]; photoRelationship: PhotoRelationship; selectedPart?: SelectedPartReference; savedIdentityScope: SavedIdentityScope; photoReview?: PhotoReview; conditionCoverage: ReturnType<typeof buildConditionCoverage>; research: boolean; sourceUrls: string[]; vehicleContext?: VehicleContext };
 
 export async function createChatResponse(body: unknown, env: Record<string, string | undefined>): Promise<ChatResponse> {
   if (!isChatEnabled(env)) {
@@ -47,10 +48,7 @@ export async function createChatResponse(body: unknown, env: Record<string, stri
     return parsed.error;
   }
 
-  // The client appends the current question after saved facts and prior chat.
-  const questionMarker = "\nUser question: ";
-  const questionIndex = parsed.userMessage.lastIndexOf(questionMarker);
-  const currentQuestion = parsed.currentQuestion ?? (questionIndex < 0 ? parsed.userMessage : parsed.userMessage.slice(questionIndex + questionMarker.length));
+  const { currentQuestion } = parsed;
   // No authorized catalog application is available to this endpoint.
   if (asksForExactFitment(currentQuestion)) {
     if (parsed.savedSafetyCritical) return { status: 200, body: { message: SAFETY_FITMENT_ACTION } };
@@ -233,6 +231,9 @@ async function createGroqChatResponse(request: ChatRequest, apiKey: string): Pro
     let response = await fetchGroqChat(GROQ_CHAT_MODEL, request, apiKey, signal);
     const useSavedEvidence = response.status === 429;
     if (useSavedEvidence) {
+      if (request.selectedPart && requestsSelectedIdentifier(request)) {
+        return { status: 200, body: { message: `${SAVED_EVIDENCE_ONLY}\n\n${REQUEST_SELECTED_LABEL}` } };
+      }
       response = await fetchGroqChat(GROQ_TEXT_CHAT_MODEL, request, apiKey, signal);
     }
     if (response.status === 429) {
@@ -242,7 +243,7 @@ async function createGroqChatResponse(request: ChatRequest, apiKey: string): Pro
       return errorResponse(502, "provider_error", "The AI provider could not complete this request. Try again later.");
     }
 
-    const body: unknown = await response.json().catch(() => null);
+    const body: unknown = await response.json();
     const choice = isRecord(body) && Array.isArray(body.choices) ? body.choices[0] : null;
     if (isRecord(choice) && choice.finish_reason === "content_filter") {
       return errorResponse(422, "response_blocked", "The AI provider declined this request. No answer was saved. Try a different question.");
@@ -252,14 +253,19 @@ async function createGroqChatResponse(request: ChatRequest, apiKey: string): Pro
     }
     const content = isRecord(choice.message) ? choice.message.content : null;
     const message = cleanChatMessage(typeof content === "string" ? content : null);
-    if (!message || message.length > 6000) {
+    if (!message) {
       return errorResponse(502, "invalid_response", "The AI provider did not return a usable chat answer.");
     }
-    const grounded = guardSelectedPartIdentifierAnswer(message, request);
+    const grounded = guardSelectedPartIdentifierAnswer(message, request, useSavedEvidence);
     const reply = useSavedEvidence ? `${SAVED_EVIDENCE_ONLY}\n\n${grounded}` : grounded;
+    if (reply.length > 6000) {
+      return errorResponse(502, "incomplete_response", "The AI reply was too long to save. Try asking a shorter, more specific question.");
+    }
     return { status: 200, body: { message: reply } };
-  } catch {
-    return signal.aborted ? chatTimeoutError() : errorResponse(502, "network", "DeepSpec could not reach the AI provider.");
+  } catch (error) {
+    if (signal.aborted || (isRecord(error) && (error.name === "TimeoutError" || error.name === "AbortError"))) return chatTimeoutError();
+    if (error instanceof SyntaxError) return errorResponse(502, "invalid_response", "The AI provider did not return a usable chat answer.");
+    return errorResponse(502, "network", "DeepSpec could not reach the AI provider.");
   }
 }
 
@@ -412,7 +418,7 @@ function parseChatRequest(body: unknown): ChatRequest | { error: ChatResponse } 
     return { error: errorResponse(400, "invalid_input", "A question is required.") };
   }
 
-  const userMessage = body.userMessage.trim();
+  const userMessage = body.userMessage.trim().slice(0, CHAT_USER_MESSAGE_MAX_CHARS);
   if (!userMessage) {
     return { error: errorResponse(400, "invalid_input", "A question is required.") };
   }
@@ -442,9 +448,13 @@ function parseChatRequest(body: unknown): ChatRequest | { error: ChatResponse } 
     ...(userMessage.match(/https:\/\/[^\s<>]+/g) ?? []).map((url) => url.replace(/[),.;!?]+$/, "")),
   ].map(cleanResearchUrl).filter((url): url is string => Boolean(url)))].slice(0, 3) : [];
 
+  // Older clients appended the question after saved facts and prior chat.
+  const questionMarker = "\nUser question: ";
+  const questionIndex = userMessage.lastIndexOf(questionMarker);
   return {
-    userMessage: userMessage.slice(0, CHAT_USER_MESSAGE_MAX_CHARS),
-    ...(typeof body.currentQuestion === "string" ? { currentQuestion: body.currentQuestion } : {}),
+    userMessage,
+    currentQuestion: typeof body.currentQuestion === "string" ? body.currentQuestion
+      : questionIndex < 0 ? userMessage : userMessage.slice(questionIndex + questionMarker.length),
     savedSafetyCritical: body.savedSafetyCritical === true,
     photos: parsedPhotos.photos,
     photoRelationship: parsedPhotos.photoRelationship,
@@ -511,20 +521,32 @@ function cleanChatMessage(value: string | null) {
   return cleaned || null;
 }
 
-function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest) {
-  if (!request.selectedPart || !asksForExactIdentifier(request.userMessage)) {
+function guardSelectedPartIdentifierAnswer(message: string, request: ChatRequest, textOnly = false) {
+  if (!request.selectedPart) return message;
+  const hasIdentifier = containsPossibleIdentifier(message);
+  // A follow-up can repeat a number from an earlier turn without asking for it again.
+  const repeatsIdentifier = hasIdentifier && (asksForExactIdentifier(request.userMessage) || asksForExactIdentifier(message));
+  if (!requestsSelectedIdentifier(request) && !repeatsIdentifier) return message;
+  if ((!textOnly && citesReadableSelectedPartMarking(message))
+    || (statesIdentifierLimit(message) && !hasIdentifier && !/\b[A-Z]{2,}\b/.test(message))) {
     return message;
   }
 
-  if (citesReadableSelectedPartMarking(message) || (statesIdentifierLimit(message) && !containsPossibleIdentifier(message))) {
-    return message;
-  }
+  return REQUEST_SELECTED_LABEL;
+}
 
-  return "I can\u2019t verify an exact part or serial number from the selected part\u2019s visible evidence. Take one straight-on close-up of that part\u2019s label with the text filling the frame and in focus.";
+function requestsSelectedIdentifier({ currentQuestion, userMessage }: ChatRequest) {
+  if (asksForExactIdentifier(currentQuestion)) return true;
+  // A repeat request can yield a letter-only code. Check user turns separately from saved scan facts.
+  const turns = userMessage.slice(0, -currentQuestion.length).split("\nuser: ").slice(1);
+  if (!turns.some((turn) => asksForExactIdentifier(turn.split("\nassistant: ")[0]))) return false;
+  return /\b(?:repeat|restate|say|give|tell|read|show|send|write)\s+(?:me\s+)?(?:it|that|again|the same)\b/i.test(currentQuestion)
+    || /\b(?:it|that|one)\s+(?:again|please|now)\b|\b(?:the|that|which|what)\s+(?:code|number|identifier)\b/i.test(currentQuestion)
+    || /\b(?:one more time|what (?:is|was) (?:it|that))\b/i.test(currentQuestion);
 }
 
 function asksForExactIdentifier(message: string) {
-  return /\b(?:part|serial|model|oem|casting|catalog)\s*(?:number|no\.?|#|code|id|identifier)\b|\bexact\s+(?:part|serial|model|oem|casting|catalog)\b/i.test(message);
+  return /\b(?:part(?!\s*#\s*\d{1,2}\b)|serial|model|oem|casting|catalog)\s*(?:#|(?:number|no|code|id|identifier)\b)|\bexact\s+(?:part|serial|model|oem|casting|catalog)\b/i.test(message);
 }
 
 function asksForExactFitment(message: string) {
@@ -545,7 +567,8 @@ function citesReadableSelectedPartMarking(message: string) {
 }
 
 function containsPossibleIdentifier(message: string) {
-  return /\b(?:[A-Za-z]+[-/])?[A-Za-z]*\d[A-Za-z0-9-]{2,}\b|\b\d{4,}\b/.test(message);
+  return /\b(?:[A-Za-z]+[-/])?[A-Za-z]*\d[A-Za-z0-9-]{2,}\b|\b\d{4,}\b/.test(message)
+    || /^[\s*"'`]*[A-Z]{2,}[\s*"'`.!]*$/.test(message);
 }
 
 function chatTimeoutError() {

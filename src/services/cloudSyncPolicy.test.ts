@@ -40,6 +40,51 @@ describe("build-time cloud data policy", () => {
     expect(mocks.createClient).not.toHaveBeenCalled();
   });
 
+  it("keeps a verified guest's scans, chat and failures local even in a sync-enabled build", async () => {
+    vi.stubEnv("VITE_ENABLE_CLOUD_SYNC", "true");
+    const { setActiveAccount, getAccountScope, isAccountScopeCurrent } = await import("../lib/accountScope");
+    setActiveAccount("guest", true);
+    const guest = getAccountScope();
+    const cloud = await import("./cloudSync"), storage = await import("./storage");
+    const history = await import("./cloudHistory");
+    expect(storage.saveExistingLookup(lookup()).ok).toBe(true);
+    const scan = storage.getLookup("scan-1")!;
+    expect(cloud.getCloudSyncStatus().configured).toBe(false);
+    expect((await cloud.syncLookupToCloud(scan)).ok).toBe(false);
+    expect((await cloud.syncLookupChatToCloud(scan)).ok).toBe(false);
+    expect((await cloud.syncAnalysisFailuresToCloud(scan)).ok).toBe(false);
+    expect((await history.readCloudLookups()).ok).toBe(false);
+    expect(storage.getLookup(scan.id)?.cloudSave).toBeUndefined();
+    expect(mocks.createClient).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    setActiveAccount("guest", false);
+    expect(isAccountScopeCurrent(guest)).toBe(false);
+    expect(cloud.getCloudSyncStatus().configured).toBe(true);
+  });
+
+  it("keeps voluntary guest submissions separate from private records", async () => {
+    vi.stubEnv("VITE_ENABLE_CLOUD_SYNC", "true");
+    const { setActiveAccount } = await import("../lib/accountScope");
+    setActiveAccount("guest", true);
+    const insert = vi.fn(() => ({ abortSignal: vi.fn().mockResolvedValue({ error: null }) }));
+    const from = vi.fn(() => ({ insert }));
+    mocks.createClient.mockReturnValue({ from });
+    const cloud = await import("./cloudSync");
+    expect(cloud.getCloudSyncStatus("submissions").configured).toBe(true);
+    const result = await cloud.syncWaitlistSignupToCloud({ id: "w1", createdAt: lookup().createdAt, email: "qa@example.invalid", userType: "car_owner", mainProblem: "Test" });
+    expect(result.ok).toBe(true);
+    expect(from).toHaveBeenCalledWith("waitlist_signups");
+    expect(insert).toHaveBeenCalledOnce();
+    const feedback = await cloud.syncFeedbackToCloud({
+      id: "f1", createdAt: lookup().createdAt, category: "ai_result", message: "Check the photo", contactEmail: "",
+      context: { scanId: "scan-1", predictedPart: "Alternator" },
+    });
+    expect(feedback.ok).toBe(true);
+    expect(from.mock.calls).toEqual([["waitlist_signups"], ["feedback_submissions"]]);
+    expect(insert).toHaveBeenLastCalledWith(expect.objectContaining({ scan_local_id: null, reported_prediction: null }));
+    expect(cloud.getCloudSyncStatus().configured).toBe(false);
+  });
+
   it("stops every scan, chat-history, failed-attempt, feedback and waitlist write before client creation or cloud receipts", async () => {
     const cloud = await import("./cloudSync"), storage = await import("./storage");
     expect(storage.saveExistingLookup(lookup()).ok).toBe(true);

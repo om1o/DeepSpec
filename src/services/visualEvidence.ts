@@ -68,6 +68,14 @@ export function isOwnedEvidencePath(path: unknown, userId: string, lookupId: str
     && !path.includes("\\") && !path.includes("%") && !path.split("/").some((part) => !part || part === "." || part === "..");
 }
 
+// Before per-scan folders, the original was stored as <owner>/<scan>.<extension>.
+// A photo group can reuse that original. Cutouts still require the scan folder.
+export function isOwnedOriginalPath(path: unknown, userId: string, lookupId: string): path is string {
+  if (!/^[a-zA-Z0-9._:-]+$/.test(lookupId) || lookupId === "." || lookupId === "..") return false;
+  return isOwnedEvidencePath(path, userId, lookupId)
+    || ["jpg", "png", "webp"].some((extension) => path === `${userId}/${lookupId}.${extension}`);
+}
+
 export function evidencePaths(bundle: EvidenceBundle): string[] {
   return [...(bundle.photos ?? []).map((p) => p.imagePath), ...(bundle.isolatedObjects ?? []).flatMap((o) => o.imagePath ? [o.imagePath] : []),
     ...(bundle.isolatedImagePath ? [bundle.isolatedImagePath] : [])];
@@ -81,7 +89,7 @@ export function parseEvidenceBundle(value: unknown, userId: string, lookupId: st
   if (value.photos !== undefined && !Array.isArray(value.photos)) return null;
   if (value.isolatedObjects !== undefined && !Array.isArray(value.isolatedObjects)) return null;
   const bundle = value as EvidenceBundle;
-  if ((bundle.photos ?? []).some((p) => !record(p) || !isOwnedEvidencePath(p.imagePath, userId, lookupId))) return null;
+  if ((bundle.photos ?? []).some((p) => !record(p) || !isOwnedOriginalPath(p.imagePath, userId, lookupId))) return null;
   if ((bundle.isolatedObjects ?? []).some((o) => !record(o) || (o.imagePath !== null && !isOwnedEvidencePath(o.imagePath, userId, lookupId)))) return null;
   if (bundle.isolatedImagePath !== undefined && bundle.isolatedImagePath !== null && !isOwnedEvidencePath(bundle.isolatedImagePath, userId, lookupId)) return null;
   const probe = restoreEvidenceBundle(bundle, new Map(evidencePaths(bundle).map((path) => [path, "data:image/jpeg;base64,AA=="])));

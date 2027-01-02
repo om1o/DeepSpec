@@ -7,7 +7,7 @@ import { normalizeConditionAssessment } from "../lib/conditionAssessment";
 import { normalizePhotoReview } from "../lib/photoReview";
 import { normalizeVehicleContext } from "../lib/vehicleContext";
 import { withSafeGuidance } from "../lib/safetyGuidance";
-import { evidencePaths, isOwnedEvidencePath, parseEvidenceBundle, restoreEvidenceBundle } from "./visualEvidence";
+import { evidencePaths, isOwnedOriginalPath, parseEvidenceBundle, restoreEvidenceBundle } from "./visualEvidence";
 import type {
   CandidateMatch,
   CandidatePart,
@@ -192,7 +192,7 @@ export async function readCloudLookupForReport(id: string): Promise<ReadCloudRep
   if (rows.length !== 1) return { ok: false, message: "This saved scan could not be identified uniquely." };
   const row = rows[0];
   const invalid = validateCloudEvidence(rows, scope.userId!);
-  if (invalid || (row.image_path != null && !isOwnedEvidencePath(row.image_path, scope.userId!, id))) {
+  if (invalid) {
     return { ok: false, message: "Saved evidence has invalid metadata or an image from another account or scan. No report evidence was substituted." };
   }
   let signed: Map<string, string>;
@@ -329,10 +329,10 @@ async function getSignedImageMap(
 
 function validateCloudEvidence(rows: CloudHistoryRow[], userId: string): string | null {
   return rows.some((row) => {
+    if (row.image_path != null && (!isString(row.local_id) || !isOwnedOriginalPath(row.image_path, userId, row.local_id))) return true;
     if (row.evidence_bundle_json == null) return false;
     const bundle = parseEvidenceBundle(row.evidence_bundle_json, userId, String(row.local_id));
-    return !bundle || (bundle.selectedPart && !bundle.photos
-      && !isOwnedEvidencePath(row.image_path, userId, String(row.local_id)));
+    return !bundle || (bundle.selectedPart && !bundle.photos && row.image_path == null);
   })
     ? "Saved evidence has invalid metadata or an image from another account or scan. Nothing was restored; your cloud record is unchanged." : null;
 }
@@ -359,7 +359,7 @@ function mapCloudRowToLookup(
   const evidence = parseEvidenceBundle(row.evidence_bundle_json, userId, String(row.local_id));
   const restoredEvidence = evidence ? restoreEvidenceBundle(evidence, signedImageMap) : {};
   const photoIds = restoredEvidence.photos?.map((photo) => photo.id)
-    ?? ((forReport && isOwnedEvidencePath(imagePath, userId, String(row.local_id))) || signedImageMap.has(imagePath) ? ["photo-1"] : []);
+    ?? ((forReport && imagePath) || signedImageMap.has(imagePath) ? ["photo-1"] : []);
   const result = parseIdentificationResult(row.result_json, scanCategory, photoIds);
 
   return {

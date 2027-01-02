@@ -59,6 +59,7 @@ function ResultView({ id }: { id: string | undefined }) {
   const routeState = isCurrentAccountRouteState(location.state) ? location.state : null;
   const navigate = useNavigate();
   const historyLookup = normalizeLookup(routeState?.savedLookup);
+  const [refreshedPhotos, setRefreshedPhotos] = useState<Lookup | null>(null);
   const [lookup, setLookup] = useState<Lookup | null>(() => resolveRoutedLookup(id, routeState));
   const latestLookupRef = useRef(lookup);
   useEffect(() => { latestLookupRef.current = lookup; }, [lookup]);
@@ -77,8 +78,10 @@ function ResultView({ id }: { id: string | undefined }) {
   const [selectionStatus, setSelectionStatus] = useState<string | null>(null);
   const [selectionRetry, setSelectionRetry] = useState<Lookup | null>(null);
   const selectionSyncGenerationRef = useRef(0);
-  const inspectionBase = historyLookup && historyLookup.id === id
-    ? (lookup ? mergeCloudLookup(lookup, historyLookup) : historyLookup)
+  const photoSource = refreshedPhotos?.id === id && refreshedPhotos?.frame.capturedAt === lookup?.frame.capturedAt
+    ? refreshedPhotos : historyLookup;
+  const inspectionBase = photoSource && photoSource.id === id
+    ? (lookup ? mergeCloudLookup(lookup, photoSource) : photoSource)
     : lookup;
   const inspectionLookup = inspectionBase ? withRetriedLookupResult(inspectionBase, liveScanState) : null;
   const [hasPendingRetryResult, setHasPendingRetryResult] = useState(false);
@@ -89,7 +92,7 @@ function ResultView({ id }: { id: string | undefined }) {
   const currentScanStateRef = useRef(scanState);
   useEffect(() => { currentScanStateRef.current = scanState; }, [scanState]);
   const frame = scanState?.frame ?? (id ? undefined : readLatestCapturedFrame());
-  const activePhotoId = selectedPhotoId ?? scanState?.selectedPart?.cropPhotoId;
+  const activePhotoId = selectedPhotoId ?? scanState?.selectedPart?.photoId;
   const selectedPhoto = scanState?.photos?.find((photo) => photo.id === activePhotoId);
   const displayFrame = selectedPhoto ?? frame;
   const isOverviewPhoto = !selectedPhoto || selectedPhoto.id === scanState?.photos?.[0]?.id;
@@ -120,11 +123,21 @@ function ResultView({ id }: { id: string | undefined }) {
         return;
       }
 
+      setRefreshedPhotos(null);
       const immediate = resolveRoutedLookup(id, isCurrentAccountRouteState(location.state) ? location.state : null);
       if (immediate) {
         setLookup(immediate);
         setRestoreStatus("ready");
         setRestoreError(null);
+        // Signed photo links can expire while the local record is still valid.
+        // Keep the scan usable offline and never write an older cloud snapshot over local edits.
+        if (cloudSyncEnabled && hasRemoteImage(immediate)) {
+          const remote = await readCloudLookup(id).catch(() => null);
+          if (!cancelled && isAccountScopeCurrent(mountedScope) && remote?.ok && remote.value?.id === id
+            && remote.value.frame.capturedAt === immediate.frame.capturedAt) {
+            setRefreshedPhotos(remote.value);
+          }
+        }
         return;
       }
 
@@ -402,7 +415,7 @@ function ResultView({ id }: { id: string | undefined }) {
               <Link to="/scan" className="ds-workbench-back">Back</Link>
             </nav>
           </header>
-          <PhotoEvidenceStrip photos={scanState?.photos} photoRelationship={scanState?.photoRelationship} pipelineVersion={scanState?.result ? scanState.result.modelRun?.pipelineVersion : null} selectedId={activePhotoId} onSelect={(photoId) => { setFocusedObjectIndex(null); setSelectedPhotoId(photoId); setEvidenceViewRequest(0); }} />
+          <PhotoEvidenceStrip photos={scanState?.photos} selectedPart={scanState?.selectedPart} photoRelationship={scanState?.photoRelationship} pipelineVersion={scanState?.result ? scanState.result.modelRun?.pipelineVersion : null} selectedId={activePhotoId} onSelect={(photoId) => { setFocusedObjectIndex(null); setSelectedPhotoId(photoId); setEvidenceViewRequest(0); }} />
           <div ref={photoCanvasRef} tabIndex={-1} aria-label="Selected inspection photo" data-testid="result-photo-canvas" className="relative h-[60dvh] min-h-[420px] flex-none lg:h-auto lg:flex-1">
             {displayFrame?.imageBase64 ? (
               <IsolatedPartView
@@ -573,6 +586,13 @@ function ResultView({ id }: { id: string | undefined }) {
       <ScanDebugOverlay info={scanState?.debug} />
     </main>
   );
+}
+
+function hasRemoteImage(lookup: Lookup) {
+  const remote = (url?: string) => Boolean(url && /^https?:\/\//i.test(url));
+  return remote(lookup.frame.imageBase64) || remote(lookup.isolatedImageBase64)
+    || lookup.photos?.some(photo => remote(photo.imageBase64))
+    || lookup.isolatedObjects?.some(object => remote(object.isolatedImageBase64));
 }
 
 function resolveRoutedLookup(id: string | undefined, routeState: unknown): Lookup | null {
@@ -1113,7 +1133,11 @@ function AnalysisError({
       <p className="mt-3 text-sm leading-6 text-[var(--ds-fg-2)]">{errorDetails.description}</p>
       {capturedAt ? <p className="mt-3 text-xs font-semibold text-[var(--ds-fg-3)]">Captured {capturedAt}</p> : null}
 
-      {frame && currentCode !== "response_blocked" ? (
+      {currentCode === "scan_limit_reached" || currentCode === "unsupported_photo_count" ? (
+        <Link className="mt-3 inline-flex min-h-11 items-center font-bold underline" to={currentCode === "scan_limit_reached" ? "/account" : "/scan"}>
+          {errorDetails.retryLabel}
+        </Link>
+      ) : frame && currentCode !== "response_blocked" ? (
         <div className="mt-4 border-t border-[var(--ds-border)] pt-4">
           <p className="text-xs font-semibold text-[var(--ds-fg-3)]">
             {isOnline ? "Connection is active." : "Offline. Reconnect to retry."}

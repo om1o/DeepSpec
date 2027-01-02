@@ -55,6 +55,8 @@ type AIErrorCode =
   | "session_unavailable"
   | "service_response_error"
   | "timeout"
+  | "too_many_photos"
+  | "unsupported_photo_count"
   | "unsupported";
 
 export type AIErrorCategory = "connection" | "input" | "model_response" | "provider_unavailable" | "setup" | "unknown";
@@ -634,6 +636,21 @@ export function getAIErrorDetails(code: string | undefined | null): AIErrorDetai
         description: "DeepSpec's server setup is incomplete. Session verification or AI provider configuration needs attention before analysis can work. Adding more photos will not fix this.",
         retryLabel: "Setup required",
         title: "DeepSpec setup is incomplete",
+      };
+    case "scan_limit_reached":
+      return {
+        category: "setup",
+        description: "Check your scan allowance before sending this photo again.",
+        retryLabel: "View account",
+        title: "No scan credits remaining",
+      };
+    case "too_many_photos":
+    case "unsupported_photo_count":
+      return {
+        category: "input",
+        description: "Choose up to three photos for this request. Keep the clearest view first.",
+        retryLabel: "Choose photos",
+        title: "Too many photos for this request",
       };
     case "image_too_large":
     case "invalid_input":

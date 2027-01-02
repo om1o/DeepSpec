@@ -874,6 +874,18 @@ describe("saved inspection report collection", () => {
     expect(JSON.stringify(report.missing)).not.toContain("https:");
   });
 
+  it("embeds an older flat-path original after refreshing the matching saved photo", async () => {
+    const original = signed("root").replace("root/original.png", "root.png");
+    local[0].frame.imageBase64 = original;
+    const remote = structuredClone(local[0]);
+    remote.frame.imageBase64 = original.replace("token=old", "token=fresh");
+    mocks.cloud.mockResolvedValue({ ok: true, value: remote });
+    const report = await collectInspectionReport("root");
+    expect(report.missing).toEqual([]);
+    expect(report.scans[0].frame.imageBase64).toBe(image);
+    expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(remote.frame.imageBase64, expect.anything());
+  });
+
   it("refreshes expired originals and cutouts while preserving local edits and cleared corrections", async () => {
     local[0].frame.imageBase64 = signed("root"); local[0].focusBox = box; local[0].focusMode = "mask";
     local[0].isolatedImageBase64 = signed("root", "mask.png");

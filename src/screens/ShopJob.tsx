@@ -116,9 +116,9 @@ function ShopJobView({ jobId, scope }: { jobId?: string; scope: AccountScope }) 
       <div className="mx-auto w-full max-w-6xl">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--ds-accent)]">Shop job</p>
-            <h1 className="mt-1 truncate text-3xl font-black tracking-tight">{job.title}</h1>
-            <p className="mt-2 text-sm font-semibold text-slate-500">
+            <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--ds-fg-3)]">Shop job</p>
+            <h1 className="mt-1 text-3xl font-black tracking-tight text-[var(--ds-fg-1)] [overflow-wrap:anywhere]">{job.title}</h1>
+            <p className="mt-2 text-sm font-semibold text-[var(--ds-fg-2)] [overflow-wrap:anywhere]">
               {job.year} {job.make} {job.model} / {job.technicianName}
             </p>
           </div>
@@ -198,7 +198,7 @@ function ShopJobView({ jobId, scope }: { jobId?: string; scope: AccountScope }) 
               <label className="mt-4 block">
                 <span className="text-sm font-bold text-slate-700">VIN</span>
                 <input
-                  className="mt-1 w-full rounded-[8px] border border-slate-200 px-3 py-2 text-sm font-semibold uppercase outline-none focus:border-[var(--ds-accent)]"
+                  className="mt-1 w-full rounded-[8px] border border-slate-200 px-3 py-2 text-base font-semibold uppercase outline-none focus:border-[var(--ds-accent)]"
                   onChange={(event) => setDraftVin(event.target.value)}
                   maxLength={17}
                   value={draftVin}
@@ -207,7 +207,7 @@ function ShopJobView({ jobId, scope }: { jobId?: string; scope: AccountScope }) 
               <label className="mt-4 block">
                 <span className="text-sm font-bold text-slate-700">Status</span>
                 <select
-                  className="mt-1 w-full rounded-[8px] border border-slate-200 px-3 py-2 text-sm font-semibold outline-none focus:border-[var(--ds-accent)]"
+                  className="mt-1 w-full rounded-[8px] border border-slate-200 px-3 py-2 text-base font-semibold outline-none focus:border-[var(--ds-accent)]"
                   onChange={(event) => setDraftStatus(event.target.value as ShopJobStatus)}
                   value={draftStatus}
                 >
@@ -220,7 +220,7 @@ function ShopJobView({ jobId, scope }: { jobId?: string; scope: AccountScope }) 
               <label className="mt-4 block">
                 <span className="text-sm font-bold text-slate-700">Notes</span>
                 <textarea
-                  className="mt-1 min-h-28 w-full rounded-[8px] border border-slate-200 px-3 py-2 text-sm font-semibold outline-none focus:border-[var(--ds-accent)]"
+                  className="mt-1 min-h-28 w-full rounded-[8px] border border-slate-200 px-3 py-2 text-base font-semibold outline-none focus:border-[var(--ds-accent)]"
                   onChange={(event) => setDraftNotes(event.target.value)}
                   maxLength={500}
                   value={draftNotes}

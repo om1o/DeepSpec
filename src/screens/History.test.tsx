@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { vi } from "vitest";
 import History from "./History";
 import { readCloudLookups } from "../services/cloudHistory";
+import { recordScanAttempt } from "../services/scanQualityMetrics";
 import { getLookups, LOOKUPS_STORAGE_KEY, MAX_SAVED_LOOKUPS, recordCloudSaveAttempt, updateLookup } from "../services/storage";
 import { syncLookupToCloud } from "../services/cloudSync";
 import type { Lookup } from "../types";
@@ -331,7 +332,7 @@ describe("History", () => {
 
     expect(await screen.findByRole("alert", { name: "Cloud history unavailable" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Alternator/ })).toBeInTheDocument();
-    expect(screen.getByText("1/1 saved scans")).toBeInTheDocument();
+    expect(screen.getByText("1 saved scan")).toBeInTheDocument();
     expect(screen.queryByText("No saved scans yet")).not.toBeInTheDocument();
   });
 
@@ -364,6 +365,7 @@ describe("History", () => {
 
   it("lists saved scans with dataset category", () => {
     localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([lookup]));
+    recordScanAttempt();
 
     renderHistory();
 
@@ -373,7 +375,9 @@ describe("History", () => {
     const scanLink = screen.getByRole("link", { name: /Alternator/ });
     expect(scanLink).toHaveAttribute("href", "/result/lookup-1");
     expect(scanLink).toHaveTextContent("electrical");
-    expect(screen.getByText("1/1 saved scans")).toBeInTheDocument();
+    expect(screen.getByText("1 saved scan")).toBeInTheDocument();
+    expect(screen.getByText("Scan quality insights")).toHaveTextContent("1 attempt");
+    expect(screen.queryByText("1 attempts")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Export JSON" })).toBeInTheDocument();
   });
 
@@ -471,7 +475,7 @@ describe("History", () => {
     renderHistory();
 
     expect(await screen.findByText("Alternator")).toBeInTheDocument();
-    expect(screen.getByText("1/1 saved scans")).toBeInTheDocument();
+    expect(screen.getByText("1 saved scan")).toBeInTheDocument();
   });
 
   it("filters unresolved identities independently of helpfulness and training labels", async () => {

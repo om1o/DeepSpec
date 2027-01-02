@@ -155,6 +155,13 @@ describe("useCamera", () => {
     expect(result.current.cameraError).toBeNull();
   });
 
+  it("offers upload instead of exposing the unsupported capture API error", () => {
+    const { result } = renderHook(() => useCamera());
+    act(() => result.current.markError("Error getUserMedia is not implemented in this browser"));
+    expect(result.current.cameraError).toContain("upload a photo");
+    expect(result.current.cameraError).not.toContain("getUserMedia");
+  });
+
   it("explains site permission recovery for browser-level camera denial", () => {
     const { result } = renderHook(() => useCamera());
     act(() => result.current.markError(new DOMException("The request is not allowed by the user agent or platform in the current context.", "NotAllowedError")));

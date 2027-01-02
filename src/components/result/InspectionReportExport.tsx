@@ -16,7 +16,7 @@ export function InspectionReportExport({ lookupId, disabled = false, jobContext 
   let signature = "", invalidContext = false;
   try { signature = jobContext ? jobInspectionContextSignature(jobContext) : ""; } catch { invalidContext = true; }
   if (!isAccountScopeCurrent(scope)) return <section aria-label="Inspection report export"><p role="status">Account changed. Reopen this inspection before exporting.</p></section>;
-  return <section className="mt-3 rounded-2xl border border-[var(--ds-border)] p-4" aria-label="Inspection report export">
+  return <section className="mt-3 min-w-0 rounded-2xl border border-[var(--ds-border)] bg-[var(--ds-page)] p-4 text-[var(--ds-fg-1)] [overflow-wrap:anywhere]" aria-label="Inspection report export">
     <button type="button" className="min-h-11 w-full text-left text-sm font-bold" aria-expanded={open} onClick={() => setOpen(!open)}>Inspection report with photos</button>
     {open ? invalidContext ? <p role="alert">The job selection could not be verified. Reopen the job before exporting.</p>
       : <ReportPreparation key={JSON.stringify([lookupId, signature, disabled])} lookupId={lookupId} disabled={disabled} jobContext={jobContext} scope={scope} /> : null}
@@ -105,7 +105,7 @@ function ReportPreparation({ lookupId, disabled = false, jobContext, scope }: Ex
   return <div className="mt-3 space-y-3 text-sm text-[var(--ds-fg-2)]" aria-busy={working}>
       <p>Export this saved scan, its component map, linked photo groups, dated comparisons, diagnostic reports and saved human measurement, repair and follow-up history. Only saved changes are included.</p>
       <p className="text-xs text-[var(--ds-fg-3)]">The file includes photos, component notes, corrections and inspection findings. Photos may show identifiers or retain image metadata. Anyone you give the file to can open it.</p>
-      <fieldset className="space-y-2" disabled={working}>
+      <fieldset className="min-w-0 space-y-2" disabled={working}>
         <legend className="mb-2 font-semibold">Optional details</legend>
         <label className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={options.includeVin} onChange={(event) => setOptions({ ...options, includeVin: event.target.checked })} />Include saved VIN</label>
         <label className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={options.includePrivateNotes} onChange={(event) => setOptions({ ...options, includePrivateNotes: event.target.checked })} />Include private scan and vehicle notes</label>
@@ -132,25 +132,25 @@ function ReportPreparation({ lookupId, disabled = false, jobContext, scope }: Ex
               {/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(photo.imageBase64)
                 ? <img src={photo.imageBase64} alt={`${scan.result?.partName || "Scan"}, photo ${index + 1}: ${photo.label.replaceAll("_", " ")}`} className="max-h-36 w-full rounded-lg object-contain" />
                 : <p className="rounded-lg border border-[var(--ds-border)] p-3 text-xs">Photo unavailable</p>}
-              <figcaption className="mt-1 break-words text-xs">{index + 1}. {photo.label.replaceAll("_", " ")} · {photo.id}</figcaption>
+              <figcaption className="mt-1 text-xs">{index + 1}. {photo.label.replaceAll("_", " ")} · {photo.id}</figcaption>
             </figure>)}</div>
           </section>)}</div>
         </details>
         {snapshot.missing.length ? <div role="alert">
           <h4 className="font-bold">Missing evidence ({snapshot.missing.length})</h4>
-          <ul className="mt-2 list-disc space-y-1 break-words pl-5">{snapshot.missing.map((issue, index) => <li key={index}>{issue.lookupId}{issue.photoId ? ` / ${issue.photoId}` : ""}{issue.selectionName ? ` / ${issue.selectionName}` : ""}: {issue.message}</li>)}</ul>
+          <ul className="mt-2 list-disc space-y-1 pl-5">{snapshot.missing.map((issue, index) => <li key={index}>{issue.lookupId}{issue.photoId ? ` / ${issue.photoId}` : ""}{issue.selectionName ? ` / ${issue.selectionName}` : ""}: {issue.message}</li>)}</ul>
           <p className="mt-2">The file will explicitly list these gaps. It will not be labeled a complete inspection.</p>
         </div> : null}
         <Button type="button" disabled={working || disabled} onClick={download}>{snapshot.missing.length ? "Download with missing evidence" : "Download inspection HTML"}</Button>
       </div> : null}
-      {status ? <p role="status" className="break-words text-xs text-[var(--ds-fg-3)]">{status}</p> : null}
+      {status ? <p role="status" className="text-xs text-[var(--ds-fg-3)]">{status}</p> : null}
     </div>;
 }
 
 function JobScopePreview({ snapshot }: { snapshot: InspectionReportSnapshot }) {
   const job = snapshot.jobScope!;
   const actual = new Set(snapshot.scans.map((scan) => scan.id));
-  const ids = (values: string[], link = false) => values.length ? <ul className="list-disc break-words pl-5">{values.map((id) => <li key={id}>{link ? <a className="underline" href={`/result/${encodeURIComponent(id)}`}>{id}</a> : id}</li>)}</ul> : <p>None.</p>;
+  const ids = (values: string[], link = false) => values.length ? <ul className="list-disc pl-5">{values.map((id) => <li key={id}>{link ? <a className="underline" href={`/result/${encodeURIComponent(id)}`}>{id}</a> : id}</li>)}</ul> : <p>None.</p>;
   return <section aria-label="Job report scope" className="space-y-2">
     <h4 className="font-bold">Selected-overview report</h4>
     <p>This report starts from {job.rootLookupId}. It is not an all-job report. Other job scans are included only through existing evidence links; a shared job does not establish a shared vehicle or component.</p>
@@ -158,7 +158,7 @@ function JobScopePreview({ snapshot }: { snapshot: InspectionReportSnapshot }) {
     <h5 className="font-semibold">Available job scans excluded from this snapshot</h5>{ids(job.excludedJobScanIds, true)}
     <h5 className="font-semibold">Unavailable job scans</h5>{ids(job.unavailableJobScanIds)}
     <h5 className="font-semibold">Linked scans outside the job</h5>{ids(job.outsideJobScanIds)}
-    <h5 className="font-semibold">Conflicting job associations</h5>{job.conflictingJobScanIds.length ? <ul className="list-disc break-words pl-5">{job.conflictingJobScanIds.map((id) => <li key={id}>{id}: {actual.has(id) ? "Included through linked evidence; job association conflicts." : "Not included; job association conflicts."}</li>)}</ul> : <p>None.</p>}
-    {job.vehicleDifferences.length ? <><h5 className="font-semibold">Different saved vehicle fields</h5><ul className="list-disc break-words pl-5">{job.vehicleDifferences.map((row) => <li key={row.lookupId}>{row.lookupId}: {row.fields.join(", ")}. No vehicle identity was inferred.</li>)}</ul></> : null}
+    <h5 className="font-semibold">Conflicting job associations</h5>{job.conflictingJobScanIds.length ? <ul className="list-disc pl-5">{job.conflictingJobScanIds.map((id) => <li key={id}>{id}: {actual.has(id) ? "Included through linked evidence; job association conflicts." : "Not included; job association conflicts."}</li>)}</ul> : <p>None.</p>}
+    {job.vehicleDifferences.length ? <><h5 className="font-semibold">Different saved vehicle fields</h5><ul className="list-disc pl-5">{job.vehicleDifferences.map((row) => <li key={row.lookupId}>{row.lookupId}: {row.fields.join(", ")}. No vehicle identity was inferred.</li>)}</ul></> : null}
   </section>;
 }

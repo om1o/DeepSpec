@@ -1,9 +1,10 @@
-import type { PhotoRelationship, ScanPhoto } from "../../types";
+import type { PhotoRelationship, ScanPhoto, SelectedPartReference } from "../../types";
 import { PHOTO_LABEL_TEXT } from "../../lib/photoLabels";
 import { photoRelationshipDescription, photoRelationshipOrUnknown, photoRelationshipScopeDescription } from "../../lib/photoRelationship";
 
-export function PhotoEvidenceStrip({ photos, photoRelationship, pipelineVersion, selectedId, onSelect }: { photos?: ScanPhoto[]; photoRelationship?: PhotoRelationship; pipelineVersion?: string | null; selectedId?: string; onSelect: (id: string) => void }) {
+export function PhotoEvidenceStrip({ photos, photoRelationship, pipelineVersion, selectedId, selectedPart, onSelect }: { photos?: ScanPhoto[]; photoRelationship?: PhotoRelationship; pipelineVersion?: string | null; selectedId?: string; selectedPart?: SelectedPartReference; onSelect: (id: string) => void }) {
   if (!photos?.length) return null;
+  const pairedCrop = photos.length === 2 && selectedPart?.photoId === photos[0].id && selectedPart.cropPhotoId === photos[1].id;
   const relationship = photoRelationshipOrUnknown(photoRelationship);
   const scope = photoRelationshipScopeDescription(relationship, pipelineVersion);
   return <nav aria-label="Inspection photos" className="relative z-10 flex shrink-0 flex-col gap-2 border-y border-white/15 bg-slate-950 p-2 text-white">
@@ -13,7 +14,7 @@ export function PhotoEvidenceStrip({ photos, photoRelationship, pipelineVersion,
         {index + 1}. {PHOTO_LABEL_TEXT[photo.label]}
       </button>)}
     </div>
-    {photos.length > 1 ? <div className="text-xs leading-relaxed text-slate-200" aria-label="Photo relationship">
+    {pairedCrop ? <p className="text-xs leading-relaxed text-slate-200">Photo 2 is a crop of Photo 1. Both show the same camera angle.</p> : photos.length > 1 ? <div className="text-xs leading-relaxed text-slate-200" aria-label="Photo relationship">
       <p><strong>{relationship === "unknown" ? "Photo relationship:" : "User-reported photo relationship:"}</strong> {photoRelationshipDescription(relationship)}</p>
       {scope ? <p>{scope}</p> : null}
     </div> : null}

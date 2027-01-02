@@ -38,7 +38,8 @@ if (isMainModule(import.meta.url)) {
 }
 
 export async function runDoctor(options = {}) {
-  if (process.env.DEEP_SPEC_DAILY_BROWSER !== "synthetic") loadLocalEnv(".env.local", ".env");
+  // The daily runner deliberately clears real credentials and pins its loopback server.
+  if (!process.env.DEEP_SPEC_DAILY_BROWSER) loadLocalEnv(".env.local", ".env");
 
   const startedAt = new Date().toISOString();
   const checks = [];
@@ -63,7 +64,7 @@ export async function runDoctor(options = {}) {
   checks.push(checkTestAccountConfigured());
   checks.push(...await checkAuthSessionAndDatabase(supabase));
   checks.push(await checkPlaywrightInstalled(browserState));
-  checks.push(await checkBrowserLaunch(browserState));
+  checks.push(await checkBrowserLaunch(browserState, base.baseUrl));
   const pageLoad = await checkPageLoad(browserState, base.baseUrl);
   checks.push(pageLoad);
   checks.push(await checkScreenshot(browserState, pageLoad));
@@ -295,7 +296,7 @@ export async function checkPlaywrightInstalled(state, importModule = importOptio
   }
 }
 
-async function checkBrowserLaunch(state) {
+export async function checkBrowserLaunch(state, baseUrl) {
   if (!state.playwright) {
     return checkResult(
       "browser can launch",
@@ -307,7 +308,12 @@ async function checkBrowserLaunch(state) {
 
   try {
     state.browser = await state.playwright.chromium.launch({ headless: true });
-    state.page = await state.browser.newPage({ viewport: { width: 390, height: 844 } });
+    const daily = Boolean(process.env.DEEP_SPEC_DAILY_BROWSER);
+    state.page = await state.browser.newPage({ viewport: { width: 390, height: 844 }, ...(daily ? { serviceWorkers: "block" } : {}) });
+    if (daily) {
+      const { isolateBrowser } = await import("./daily-cloud-fixtures.mjs");
+      await isolateBrowser(state.page.context(), baseUrl);
+    }
     state.consoleErrors = [];
     state.networkErrors = [];
     state.page.on("console", (message) => {

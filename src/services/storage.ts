@@ -490,13 +490,17 @@ export function deleteLookup(id: string): StorageResult<boolean> {
     return { ok: false, message: "This saved scan was already deleted.", value: false };
   }
 
+  // A synchronous change listener may sign out or switch accounts during the write.
+  const related = [[accountStorageKey(CHAT_KEY(id)), "chat history"], [inspectionDraftKey(id), "inspection draft"]] as const;
   const writeResult = writeLookups(next);
-  if (writeResult.ok && hasLocalStorage()) {
-    try { localStorage.removeItem(accountStorageKey(CHAT_KEY(id))); } catch { /* ignore */ }
-    try { localStorage.removeItem(inspectionDraftKey(id)); }
-    catch { return { ok: false, value: true, message: "Scan removed from this device, but its inspection draft could not be removed. Clear this site's browser data to remove the remaining device copy." }; }
+  if (!writeResult.ok) return { ok: false, message: writeResult.message, value: false };
+  const retained: string[] = [];
+  for (const [key, label] of related) {
+    try { localStorage.removeItem(key); } catch { retained.push(label); }
   }
-  return writeResult.ok ? { ok: true, value: true } : { ok: false, message: writeResult.message, value: false };
+  return retained.length
+    ? { ok: false, value: true, message: `Scan removed from this device, but its ${retained.join(" and ")} could not be removed.` }
+    : { ok: true, value: true };
 }
 
 export function scanStateFromLookup(lookup: Lookup): ScanAnalysisState {

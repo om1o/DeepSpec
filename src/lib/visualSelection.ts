@@ -1,6 +1,6 @@
 import { orderSceneObjects } from "../components/result/isolatedPartViewGeometry";
 import type { ScanAnalysisState, VisualFocusBox } from "../types";
-import { normalizeVisualEvidence, validFocusBox } from "../services/visualEvidence";
+import { isOwnedEvidencePath, isOwnedOriginalPath, normalizeVisualEvidence, validFocusBox } from "../services/visualEvidence";
 import { getAccountScope, isAccountScopeCurrent, type AccountScope } from "./accountScope";
 import { photoRelationshipOrUnknown } from "./photoRelationship";
 
@@ -11,7 +11,7 @@ type SelectionSourceContext = { lookupId: string; scope?: AccountScope };
  * Supabase embeds transformation options in signed tokens, so render/image URLs are
  * deliberately excluded: https://supabase.com/docs/guides/storage/serving/image-transformations
  */
-export function renewableImageReference(value: string, context: SelectionSourceContext): string | null {
+export function renewableImageReference(value: string, context: SelectionSourceContext, kind: "original" | "cutout" = "original"): string | null {
   const scope = context.scope ?? getAccountScope();
   if (!isAccountScopeCurrent(scope) || !context.lookupId || /[\\\s]/.test(value)) return null;
   try {
@@ -23,8 +23,9 @@ export function renewableImageReference(value: string, context: SelectionSourceC
       || url.protocol !== "https:" || url.origin !== base.origin || url.username || url.password || url.hash
       || rawPath !== url.pathname || !url.pathname.startsWith(prefix)) return null;
     const parts = url.pathname.slice(prefix.length).split("/").map(decodeURIComponent);
-    if (parts.length < 3 || parts[0] !== scope.userId || parts[1] !== context.lookupId
-      || parts.some((part) => !part || part === "." || part === ".." || /[\\/%\s]/.test(part))) return null;
+    if (!scope.userId || parts.some((part) => !part || part === "." || part === ".." || /[\\/%\s]/.test(part))) return null;
+    const ownsPath = kind === "original" ? isOwnedOriginalPath : isOwnedEvidencePath;
+    if (!ownsPath(parts.join("/"), scope.userId, context.lookupId)) return null;
     const tokens = url.searchParams.getAll("token");
     if (tokens.length !== 1 || !tokens[0].trim()) return null;
     url.searchParams.delete("token");
@@ -34,11 +35,11 @@ export function renewableImageReference(value: string, context: SelectionSourceC
   }
 }
 
-function sameImageReference(a: string | undefined, b: string | undefined, context?: SelectionSourceContext): boolean {
+function sameImageReference(a: string | undefined, b: string | undefined, context?: SelectionSourceContext, kind?: "original" | "cutout"): boolean {
   if (a === b) return true;
   if (!a || !b || !context) return false;
-  const current = renewableImageReference(a, context);
-  return current !== null && current === renewableImageReference(b, context);
+  const current = renewableImageReference(a, context, kind);
+  return current !== null && current === renewableImageReference(b, context, kind);
 }
 
 /** Compare the displayed photo/selection with the latest saved version before applying an index. */
@@ -59,12 +60,12 @@ export function visualSelectionSourceMatches(current: ScanAnalysisState, expecte
     && JSON.stringify(currentEvidence.selectedPart) === JSON.stringify(expectedEvidence.selectedPart)
     && sameBox(currentEvidence.focusBox, expectedEvidence.focusBox)
     && currentEvidence.focusMode === expectedEvidence.focusMode
-    && sameImageReference(currentEvidence.isolatedImageBase64, expectedEvidence.isolatedImageBase64, context)
+    && sameImageReference(currentEvidence.isolatedImageBase64, expectedEvidence.isolatedImageBase64, context, "cutout")
     && sameList(currentEvidence.photos, expectedEvidence.photos, (a, b) => a.id === b.id && a.label === b.label
       && a.capturedAt === b.capturedAt && sameImageReference(a.imageBase64, b.imageBase64, context))
     && sameList(currentEvidence.isolatedObjects, expectedEvidence.isolatedObjects, (a, b) => a.name === b.name
       && a.category === b.category && a.primary === b.primary && sameBox(a.focusBox, b.focusBox)
-      && a.focusMode === b.focusMode && a.correctedAt === b.correctedAt && sameImageReference(a.isolatedImageBase64, b.isolatedImageBase64, context));
+      && a.focusMode === b.focusMode && a.correctedAt === b.correctedAt && sameImageReference(a.isolatedImageBase64, b.isolatedImageBase64, context, "cutout"));
 }
 
 /** Change human-selected geometry without changing the captured image or AI result. */

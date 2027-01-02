@@ -112,7 +112,7 @@ begin
       values (
         'qa-' || submission_index::text || '-' || owner_id::text || '@example.com',
         'other',
-        'Synthetic quota check'
+        repeat('x', 800)
       );
   end loop;
   begin
@@ -124,7 +124,7 @@ begin
 
   for submission_index in 2..20 loop
     insert into public.feedback_submissions(category, message)
-      values ('other', 'Synthetic quota check ' || submission_index::text);
+      values ('other', case when submission_index = 2 then repeat('x', 800) else 'Synthetic quota check ' || submission_index::text end);
   end loop;
   begin
     insert into public.feedback_submissions(category, message)

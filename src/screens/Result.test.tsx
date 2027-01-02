@@ -354,6 +354,23 @@ describe("Result", () => {
     expect(screen.getByText("Selection saved on this device. Cloud sync is off.")).toBeInTheDocument();
   });
 
+  it("reopens the source photo of a saved selection and distinguishes a derived crop from another angle", async () => {
+    const detailImage = "data:image/jpeg;base64,ZGV0YWls";
+    const local = makeLookup({
+      photos: [{ ...frame, id: "overview", label: "overview" },
+        { ...frame, id: "crop", label: "close_up", imageBase64: detailImage }],
+      selectedPart: { photoId: "overview", cropPhotoId: "crop", rectangle: { x: 0.2, y: 0.3, width: 0.25, height: 0.35 } },
+    });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    renderResult(null, "/result/" + local.id);
+    expect(screen.getByRole("button", { name: "1. Overview" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByAltText("Captured car part")).toHaveAttribute("src", frame.imageBase64);
+    expect(screen.getByText(/Photo 2 is a crop of Photo 1/)).toBeVisible();
+    expect(screen.queryByText(/Relationship unknown/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "2. Close-up" }));
+    expect(screen.getByAltText("Captured car part")).toHaveAttribute("src", detailImage);
+  });
+
   it("shows a first-photo issue pointer only on that photo when browsing a saved group", async () => {
     const user = userEvent.setup();
     const issue = "Rust is visible along the lower left edge.";
@@ -855,6 +872,8 @@ describe("Result", () => {
   it.each([
     ["incomplete_response", "AI response was incomplete", true],
     ["response_blocked", "AI could not complete this request", false],
+    ["scan_limit_reached", "No scan credits remaining", false],
+    ["unsupported_photo_count", "Too many photos for this request", false],
   ] as const)("keeps the original photo and correct recovery controls for %s", (errorCode, title, canRetry) => {
     const identify = vi.spyOn(aiService, "identifyCapturedFrame");
     renderResult({ frame, errorCode, errorMessage: "No complete inspection result was produced.", analyzedAt: "2026-05-16T00:00:05.000Z" });
@@ -864,6 +883,8 @@ describe("Result", () => {
     expect(identify).not.toHaveBeenCalled();
     if (canRetry) expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     else expect(screen.queryByRole("button", { name: /Try again|Change request/ })).not.toBeInTheDocument();
+    if (errorCode === "scan_limit_reached") expect(screen.getByRole("link", { name: "View account" })).toHaveAttribute("href", "/account");
+    if (errorCode === "unsupported_photo_count") expect(screen.getByRole("link", { name: "Choose photos" })).toHaveAttribute("href", "/scan");
     expect(getLookups().every((lookup) => !lookup.result)).toBe(true);
   });
 
@@ -992,6 +1013,29 @@ describe("Result", () => {
     expect(await screen.findByRole("heading", { name: "Saved scan not found" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 1, name: "Alternator" })).not.toBeInTheDocument();
     expect(screen.queryByRole("img", { name: "Captured car part" })).not.toBeInTheDocument();
+  });
+
+  it("renews a cached cloud photo on a direct result link without overwriting device feedback", async () => {
+    const photo = "https://example.test/part.jpg?token=";
+    const local = makeLookup({ frame: { ...frame, imageBase64: photo + "expired" }, notes: "Local inspection" });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    const remote = makeLookup({ frame: { ...frame, imageBase64: photo + "fresh" }, notes: "Older notes" });
+    cloudHistoryMocks.readCloudLookup.mockResolvedValue({ ok: true, value: remote });
+    renderResult(null, "/result/" + local.id);
+    await waitFor(() => expect(screen.getByRole("img", { name: "Captured car part" })).toHaveAttribute("src", photo + "fresh"));
+    await userEvent.click(screen.getByRole("button", { name: "Yes", exact: true }));
+    expect(screen.getByRole("img", { name: "Captured car part" })).toHaveAttribute("src", photo + "fresh");
+    expect(getLookup(local.id)).toMatchObject({ notes: "Local inspection", rating: "up" });
+  });
+
+  it("keeps the device result when its cached image cannot be refreshed", async () => {
+    const local = makeLookup({ frame: { ...frame, imageBase64: "https://example.test/part.jpg" } });
+    localStorage.setItem(accountStorageKey(LOOKUPS_STORAGE_KEY), JSON.stringify([local]));
+    cloudHistoryMocks.readCloudLookup.mockRejectedValue(new Error("Offline"));
+    renderResult(null, "/result/" + local.id);
+    await waitFor(() => expect(cloudHistoryMocks.readCloudLookup).toHaveBeenCalledWith(local.id));
+    expect(screen.getByRole("heading", { level: 1, name: "Alternator" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Captured car part" })).toHaveAttribute("src", local.frame.imageBase64);
   });
 
   it("restores an exact cloud-only result after refresh and retains its photo, result, and chat", async () => {

@@ -51,8 +51,8 @@ export default function ShopNewJob() {
       <div className="mx-auto w-full max-w-4xl">
         <header className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--ds-accent)]">Shop intake</p>
-            <h1 className="mt-1 text-3xl font-black tracking-tight">New job</h1>
+            <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--ds-fg-3)]">Shop intake</p>
+            <h1 className="mt-1 text-3xl font-black tracking-tight text-[var(--ds-fg-1)]">New job</h1>
           </div>
           <Link to="/shop" className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-900">
             Queue
@@ -93,7 +93,7 @@ export default function ShopNewJob() {
             <label className="mt-4 block">
               <span className="text-sm font-bold text-slate-700">Notes</span>
               <textarea
-                className="mt-1 min-h-28 w-full rounded-[8px] border border-slate-200 px-3 py-2 text-sm font-semibold outline-none focus:border-[var(--ds-accent)]"
+                className="mt-1 min-h-28 w-full rounded-[8px] border border-slate-200 px-3 py-2 text-base font-semibold outline-none focus:border-[var(--ds-accent)]"
                 onChange={(event) => updateField("notes", event.target.value)}
                 value={form.notes}
               />
@@ -132,7 +132,7 @@ function TextField({
         {required ? <span className="text-[var(--ds-warn-ink)]"> *</span> : null}
       </span>
       <input
-        className="mt-1 w-full rounded-[8px] border border-slate-200 px-3 py-2 text-sm font-semibold outline-none focus:border-[var(--ds-accent)]"
+        className="mt-1 min-h-11 w-full rounded-[8px] border border-slate-200 px-3 py-2 text-base font-semibold outline-none focus:border-[var(--ds-accent)]"
         onChange={(event) => onChange(event.target.value)}
         required={required}
         value={value ?? ""}

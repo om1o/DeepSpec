@@ -38,10 +38,22 @@ export function fixtureResponse(path, method, headers, data) {
     return { status: 204 };
   }
   if (method === "POST" && path === "/rest/v1/rpc/check_rate_limit") return { status: 200, body: true };
+  if (method === "POST" && path === "/rest/v1/rpc/reserve_scan_credit") {
+    const eligible = data?.p_free_eligible === true && [...sessions.values()].some(user => user.id === data.p_user_id);
+    return { status: 200, body: eligible ? { ok: true, reservation_id: null } : { ok: false } };
+  }
   if (["GET", "HEAD"].includes(method) && ["/rest/v1/scan_lookups", "/rest/v1/free_scan_usage", "/rest/v1/billing_entitlements"].includes(path)) {
     return { status: 200, body: [] };
   }
   return { status: 404, body: { message: "No such fixture operation" } };
+}
+
+export async function handleFixtureRequest(url, request, response) {
+  let body = "";
+  for await (const chunk of request) body += chunk;
+  const reply = fixtureResponse(url.pathname, request.method, request.headers, body ? JSON.parse(body) : {});
+  response.writeHead(reply.status, { "Content-Type": "application/json", "Content-Range": "*/0" });
+  response.end(JSON.stringify(reply.body));
 }
 
 function isolateUpstreams(origin) {
@@ -85,11 +97,7 @@ export async function serveSynthetic() {
         request.headers["x-forwarded-for"] = "127.0.0.1";
         await handleApiRequest(vite, request, response, url.pathname);
       } else if (/^\/(auth|rest|storage)\/v1\//.test(url.pathname)) {
-        let body = "";
-        for await (const chunk of request) body += chunk;
-        const reply = fixtureResponse(url.pathname, request.method, request.headers, body ? JSON.parse(body) : {});
-        response.writeHead(reply.status, { "Content-Type": "application/json", "Content-Range": "*/0" });
-        response.end(JSON.stringify(reply.body));
+        await handleFixtureRequest(url, request, response);
       } else {
         await handleStaticRequest(url, response, directory);
       }
