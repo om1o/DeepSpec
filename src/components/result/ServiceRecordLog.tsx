@@ -8,7 +8,9 @@ import { appendServiceRecord, importServiceRecords, readServiceRecords, subscrib
 import { readCloudServiceRecords, syncServiceRecords } from "../../services/serviceRecordCloud";
 import { isCloudSyncEnabled } from "../../services/cloudSyncPolicy";
 import { ServiceOutcomeConsentPanel } from "./ServiceOutcomeConsentPanel";
-import { correctionServiceRecordDraft, newServiceRecordDraft, requestedServiceRecordDraft, readServiceRecordDraft, serviceRecordContextForLookup, serviceRecordContextsMatch, serviceRecordDraftVehicleContext, serviceRecordFromDraft, writeServiceRecordDraft, type ServiceRecordContext, type ServiceRecordDraft, type ServiceRecordDraftRead, type ServiceRecordFields } from "../../services/serviceRecordDraft";
+import { correctionServiceRecordDraft, newServiceRecordDraft, requestedServiceRecordDraft, readServiceRecordDraft, serviceRecordContextForLookup, serviceRecordContextsMatch, serviceRecordDraftVehicleContext, serviceRecordFromDraft, serviceRecordPhotos, writeServiceRecordDraft, type ServiceRecordContext, type ServiceRecordDraft, type ServiceRecordDraftRead, type ServiceRecordFields } from "../../services/serviceRecordDraft";
+import { PartMeasure } from "../PartMeasure";
+import type { LengthReading } from "../../lib/partMeasure";
 import { assertRequestedMeasurementCurrent, prepareRequestedMeasurement, verifyRequestedMeasurement } from "../../services/requestedMeasurement";
 import type { Lookup } from "../../types";
 import type { ServiceRecord } from "../../types/serviceRecord";
@@ -18,7 +20,7 @@ const buttonClass = "min-h-11 rounded-full border border-[var(--ds-border)] px-4
 const kindLabels = { measurement: "Measurement", repair: "Repair / work", follow_up: "Follow-up check", retraction: "Retraction" };
 
 /** Append-only human history. Never updates AI output or PartInspection. */
-export function ServiceRecordLog({ lookup, disabled = false, requestedMeasurementIntent }: { lookup: Lookup; disabled?: boolean; requestedMeasurementIntent?: { id: number; lookup: Lookup } }) {
+export function ServiceRecordLog({ lookup, selectedPhotoId, disabled = false, requestedMeasurementIntent }: { lookup: Lookup; selectedPhotoId?: string; disabled?: boolean; requestedMeasurementIntent?: { id: number; lookup: Lookup } }) {
   const [scope] = useState(getAccountScope);
   const [openedId] = useState(lookup.id);
   const [openedWithDeviceScan] = useState(() => Boolean(getLookup(lookup.id)));
@@ -40,9 +42,12 @@ export function ServiceRecordLog({ lookup, disabled = false, requestedMeasuremen
   const [busy, setBusy] = useState(false);
   const [savedAttempt, setSavedAttempt] = useState(false);
   const operation = useRef(false);
-  const [loaded, setLoaded] = useState(false);
+  const [historyState, setHistoryState] = useState<"loading" | "ready" | "failed">("loading");
+  const [readAttempt, setReadAttempt] = useState(0);
+  const loaded = historyState === "ready";
   const readGeneration = useRef(0);
   const details = useRef<HTMLDetailsElement>(null);
+  const [measuring, setMeasuring] = useState(false);
   const handledIntent = useRef<number | null>(null);
   const requestController = useRef<AbortController | null>(null);
   const initialGuard = useRef<(() => void) | undefined>(undefined);
@@ -124,13 +129,13 @@ export function ServiceRecordLog({ lookup, disabled = false, requestedMeasuremen
       const generation = ++readGeneration.current;
       try {
         const saved = await readServiceRecords(openedId, scope);
-        if (live && isAccountScopeCurrent(scope) && generation === readGeneration.current) { setRecords(saved); setLoaded(true); }
-      } catch (error) { if (live && isAccountScopeCurrent(scope) && generation === readGeneration.current) { setLoaded(false); setMessage(error instanceof Error ? error.message : "Device service history could not be read. Retry before saving."); } }
+        if (live && isAccountScopeCurrent(scope) && generation === readGeneration.current) { setRecords(saved); setHistoryState("ready"); }
+      } catch (error) { if (live && isAccountScopeCurrent(scope) && generation === readGeneration.current) { setHistoryState("failed"); setMessage(error instanceof Error ? error.message : "Device service history could not be read. Retry before saving."); } }
     };
     void reload();
     const unsubscribe = subscribeServiceRecords((lookupId) => { if (lookupId === openedId) void reload(); }, scope);
     return () => { live = false; readGeneration.current += 1; unsubscribe(); };
-  }, [openedId, scope]);
+  }, [openedId, scope, readAttempt]);
 
   function requireAccount() {
     if (isAccountScopeCurrent(scope) && openedId === lookup.id) return true;
@@ -249,7 +254,7 @@ export function ServiceRecordLog({ lookup, disabled = false, requestedMeasuremen
       guard?.();
       const saved = await appendServiceRecord(record, scope, guard);
       if (!isAccountScopeCurrent(scope)) return;
-      readGeneration.current += 1; setRecords(saved); setLoaded(true);
+      readGeneration.current += 1; setRecords(saved); setHistoryState("ready");
       const cleared = await writeServiceRecordDraft(scope, openedId, draftRaw.current, null);
       if (!mounted.current || !isAccountScopeCurrent(scope)) return;
       if (cleared.ok) {
@@ -271,7 +276,7 @@ export function ServiceRecordLog({ lookup, disabled = false, requestedMeasuremen
         if (!isAccountScopeCurrent(scope)) return;
         const saved = await importServiceRecords(openedId, remote, scope);
         if (!isAccountScopeCurrent(scope)) return;
-        readGeneration.current += 1; setRecords(saved); setLoaded(true);
+        readGeneration.current += 1; setRecords(saved); setHistoryState("ready");
         setCloudMessage("Cloud history read and retained on this device. Local drafts and correction forks were preserved. Device-only records may still need syncing.");
       } else {
         const response = await syncServiceRecords(openedId, scope);
@@ -285,11 +290,46 @@ export function ServiceRecordLog({ lookup, disabled = false, requestedMeasuremen
   const mismatch = Boolean(draft && context && !serviceRecordContextsMatch(draft.context, context));
   const restoreMatches = Boolean(context && recovery.record && serviceRecordContextsMatch(context, recovery.record.context));
   const fields = draft?.fields;
+  const photos = serviceRecordPhotos(lookup);
+  const photo = selectedPhotoId ? photos.find(item => item.id === selectedPhotoId) : photos[0];
+  const historyLabel = recoveryPending ? "draft available"
+    : historyState === "loading" ? "Loading records…"
+      : historyState === "failed" ? "Couldn’t load records"
+        : `${records.length} record${records.length === 1 ? "" : "s"}`;
+  const measureBlocked = dirty || recoveryPending || savedAttempt
+    ? "Save or discard the unfinished service entry first. Your draft is preserved."
+    : historyState === "failed" ? "Open Human service history and retry the device read."
+      : busy || disabled || !draftReady || !loaded || !context || mismatch
+        ? "Wait for the saved scan and service history to load. Reopen the scan if its photos changed." : "";
+
+  function useLength(value: LengthReading) {
+    if (!requireAccount() || measureBlocked || !draft || draft !== draftRef.current || operation.current) return;
+    const photoIds = photo && value.instrument === "DeepSpec photo ruler" ? [photo.id] : [];
+    keep({ ...draft, fields: { ...draft.fields, ...value, quantity: "Length", photoIds } });
+    setMeasuring(false);
+    if (details.current) {
+      details.current.open = true;
+      const subject = details.current.querySelector<HTMLInputElement>("form input");
+      subject?.focus({ preventScroll: true });
+      requestAnimationFrame(() => { if (subject?.isConnected) subject.scrollIntoView?.({ block: "center" }); });
+    }
+  }
   const input = (key: keyof ServiceRecordFields, label: string, max: number, multiline = false) => <label key={key} className="block text-sm font-semibold">{label}{multiline
-    ? <textarea className={fieldClass} maxLength={max} value={String(fields?.[key] ?? "")} onChange={(event) => change(key, event.target.value)} />
+    ? <textarea className={fieldClass} rows={key === "method" ? 5 : undefined} maxLength={max} value={String(fields?.[key] ?? "")} onChange={(event) => change(key, event.target.value)} />
     : <input className={fieldClass} maxLength={max} value={String(fields?.[key] ?? "")} onChange={(event) => change(key, event.target.value)} />}</label>;
-  return <details ref={details} className="rounded-[22px] border border-[var(--ds-border)] bg-[var(--ds-elevated)] p-4 shadow-sm">
-    <summary className="cursor-pointer text-sm font-extrabold">Human service history{recoveryPending ? " — draft available" : ` — ${records.length} record${records.length === 1 ? "" : "s"}`}</summary>
+  return <>
+    <section className="rounded-[22px] border border-[var(--ds-border)] bg-[var(--ds-surface)] px-4 py-1" aria-label="Part measurement">
+      <button type="button" aria-expanded={measuring} onClick={() => setMeasuring(!measuring)}
+        className="flex min-h-12 w-full items-center justify-between gap-2 text-left text-sm font-bold text-cyan-100 focus-visible:outline-2 focus-visible:outline-cyan-200">
+        Measure this part<span aria-hidden="true">{measuring ? "−" : "+"}</span>
+      </button>
+      {measuring && <div className="pb-4">
+        {photo && <p className="mb-3 text-sm text-[var(--ds-fg-3)]">Photo {photos.indexOf(photo) + 1} · {photo.label.replaceAll("_", " ")}</p>}
+        <PartMeasure key={photo?.id} src={photo?.imageBase64 ?? ""} onUse={useLength} blocked={measureBlocked} />
+      </div>}
+    </section>
+  <details ref={details} className="rounded-[22px] border border-[var(--ds-border)] bg-[var(--ds-elevated)] p-4 shadow-sm">
+    <summary className="cursor-pointer text-sm font-extrabold">Human service history — {historyLabel}</summary>
     <p className="mt-3 text-sm text-[var(--ds-fg-3)]">Record measurements, work and follow-up checks. These are self-reported history, separate from AI findings and the human inspection summary. A completed action or symptom not observed during one check is not proof of repair or roadworthiness.</p>
     <div className="mt-3 flex flex-wrap gap-2"><button type="button" className={buttonClass} disabled={!isCloudSyncEnabled() || busy || disabled} onClick={() => void cloud("read")}>Read cloud service history</button><button type="button" className={buttonClass} disabled={!isCloudSyncEnabled() || busy || disabled || !loaded} onClick={() => void cloud("sync")}>Sync service history</button></div>
     <p role="status" className="mt-2 text-sm">{isCloudSyncEnabled() ? cloudMessage : "Cloud sync is off. Service history can be saved and reviewed on this device."}</p>
@@ -304,7 +344,10 @@ export function ServiceRecordLog({ lookup, disabled = false, requestedMeasuremen
         {record.kind === "follow_up" ? <ServiceOutcomeConsentPanel scanId={lookup.id} recordId={record.id} current={status === "current"} disabled={busy || disabled || !loaded} /> : null}
       </li>;
     })}</ol>
-    {!loaded ? <p className="mt-3 text-sm">Device history must load before a record can be saved. Reopen this scan to retry a device read.</p> : null}
+    {historyState === "failed" && <button type="button" className={buttonClass} disabled={busy || disabled} onClick={() => {
+      if (!requireAccount() || operation.current) return;
+      setMessage(""); setHistoryState("loading"); setReadAttempt(attempt => attempt + 1);
+    }}>Retry device history</button>}
     {!draftReady ? <p className="mt-3 text-sm">Draft recovery must load before editing. If storage could not open, download any available recovery and reopen this scan.</p> : null}
     {recoveryPending ? <aside className="mt-4 rounded-xl border border-amber-400 p-3" aria-label="Service draft recovery">
       <p className="font-bold">Unfinished service record found</p><p className="text-sm">{restoreMatches ? "Restore it explicitly or download and discard it. Saved history has not changed." : "This draft is unreadable or its photo/vehicle context differs. Download it to compare; automatic restore is blocked."}</p>
@@ -314,7 +357,7 @@ export function ServiceRecordLog({ lookup, disabled = false, requestedMeasuremen
     {recovery.legacyRaw ? <aside className="mt-3 text-sm"><p>An earlier local recovery copy is retained separately. It is not the current draft or a saved service record.</p><button type="button" className={buttonClass} onClick={() => downloadRecovery(false, true)}>Download earlier recovery copy</button></aside> : null}
     {notice ? <p className="mt-2 text-sm">{notice}</p> : null}
     {mismatch ? <p className="mt-2 text-sm text-amber-700">Photo or vehicle context changed. Download this draft, then discard it to start against the current saved scan.</p> : null}
-    {draft ? <form className="mt-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    {draft ? <form className="mt-4 [color-scheme:dark]" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <fieldset disabled={busy || disabled || !draftReady || recoveryPending || !loaded || mismatch || savedAttempt} className="space-y-3">
         <legend className="mb-3 font-bold">{draft.supersedesId ? (fields?.kind === "retraction" ? "Append a retraction" : "Append a correction") : "Add a service record"}</legend>
         {draft.supersedesId ? <p className="text-sm">The original remains in history. Give a reason for this new entry.</p> : draft.version === 2 ? <p className="font-semibold">Requested measurement</p> : <label className="block text-sm font-semibold">Record type<select className={fieldClass} value={fields?.kind} onChange={(event) => change("kind", event.target.value as ServiceRecordFields["kind"])}><option value="measurement">Measurement</option><option value="repair">Repair / work</option><option value="follow_up">Follow-up check</option></select></label>}
@@ -343,7 +386,8 @@ export function ServiceRecordLog({ lookup, disabled = false, requestedMeasuremen
     </form> : <p className="mt-3 text-sm">Checking saved photo context…</p>}
     <p role="status" className="mt-3 text-sm">{message}</p>
     <p className="mt-2 text-xs text-[var(--ds-fg-3)]">AI result, confidence and inspection status are not changed by any entry in this log.</p>
-  </details>;
+  </details>
+  </>;
 }
 
 function requestSourceKey(lookup: Lookup) {

@@ -6,6 +6,14 @@ Use the last letters, the side and the number on the actual part. The lookup ign
 
 A reference is a source listing. Multiple names can describe one component, several components can have the same code, and one listing can group several numbers. A shared listing does not establish interchangeability. No search modifies a scan, consumes scan credits or changes [fitment status](fitment-verification-boundary.md).
 
+## Measure a part
+
+Open **Parts → Measure a part** (`/measure`). Put a ruler level with the surface you want to measure and photograph both straight on. Enter the known distance between two marks, such as 100 mm. Tap those two marks, then tap the two ends of the part. **Enlarge photo** gives you more room to place points when the picture is small. **New length** keeps the scale for another dimension on the same photo. **Save marked photo** downloads a separate copy. The standalone tool processes the image on the device without sending it for identification.
+
+On a saved result, choose the original photo and open **Measure this part**. If there is no reliable scale, select **iPhone Measure** to enter a reading manually from [Apple’s Measure app](https://support.apple.com/guide/iphone/measure-dimensions-iphd8ac2cfea/ios). DeepSpec does not read the iPhone depth sensor. Both methods produce estimates. Perspective and different heights can distort a photo measurement. Verify critical dimensions with a physical gauge before ordering.
+
+**Use in service record** opens a draft. Enter the part and recorder, describe the dimension, then save on the device. A photo estimate links the selected original. A typed reading has no automatic photo link. Use **Sync service history** for a cloud copy when sync is enabled. These entries leave the AI result, fitment status and catalog unchanged.
+
 ## Release 1
 
 The [index](../datasets/verified/parts-v1/index.json) contains **13,568** searchable numbers, including **1,762** with multiple references. There are 13,595 code forms and 16,132 number-to-listing associations. Numbers can occur in several sources, so the source counts overlap. These counts do not measure unique physical parts or vehicle applications.

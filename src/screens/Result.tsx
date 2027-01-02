@@ -547,7 +547,7 @@ function ResultView({ id }: { id: string | undefined }) {
             ...(pendingRatingRef.current !== undefined ? { rating: pendingRatingRef.current } : {}),
             ...(pendingCorrectionRef.current !== undefined ? { correction: pendingCorrectionRef.current } : {}),
           })} /> : null}
-          {inspectionLookup ? <ServiceRecordLog key={`service-log:${inspectionLookup.id}`} lookup={inspectionLookup} requestedMeasurementIntent={requestedMeasurementIntent} disabled={retryInProgress || hasPendingRetryResult || Boolean(saveError || selectionRetry)} /> : null}
+          {inspectionLookup ? <ServiceRecordLog key={`service-log:${inspectionLookup.id}`} lookup={inspectionLookup} selectedPhotoId={selectedPhoto?.id} requestedMeasurementIntent={requestedMeasurementIntent} disabled={retryInProgress || hasPendingRetryResult || Boolean(saveError || selectionRetry)} /> : null}
             {inspectionLookup ? <ScanComparisonReview key={`comparison:${inspectionLookup.id}`} lookup={inspectionLookup} disabled={hasPendingRetryResult || Boolean(saveError || selectionRetry)} /> : null}
             {inspectionLookup ? <RequestedEvidenceHistory key={`requested-history:${inspectionLookup.id}`} lookup={inspectionLookup} disabled={hasPendingRetryResult || Boolean(saveError || selectionRetry)} /> : null}
           {inspectionLookup ? <DiagnosticReportReview key={`diagnostics:${inspectionLookup.id}`} lookup={inspectionLookup} disabled={hasPendingRetryResult || Boolean(saveError || selectionRetry)} /> : null}

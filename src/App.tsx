@@ -148,6 +148,7 @@ export default function App() {
       <Route path="/demo" element={<Navigate to="/scan" replace />} />
       <Route path="/intro" element={<IntroEntry />} />
       <Route path="/parts" element={<RequireAuth><Parts /></RequireAuth>} />
+      <Route path="/measure" element={<RequireAuth><Parts measure /></RequireAuth>} />
       <Route path="/" element={<RootEntry />} />
       <Route
         path="/scan"

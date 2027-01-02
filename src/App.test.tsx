@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -37,7 +37,7 @@ describe("App auth guard", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it.each([
-    "/scan", "/history", "/result/scan-id", "/result/scan-id/chat",
+    "/scan", "/history", "/measure", "/result/scan-id", "/result/scan-id/chat",
     "/shop", "/account", "/pricing", "/demo",
   ])("requires verified login for %s even with an old preview flag", async (path) => {
     vi.stubEnv("VITE_DEEPSPEC_GUEST_PREVIEW", "true");
@@ -47,6 +47,14 @@ describe("App auth guard", () => {
     expect(await screen.findByText("Auth screen")).toBeInTheDocument();
     expect(authMock.getVerifiedAuthUser).toHaveBeenCalled();
     expect(getAccountScope().userId).toBeNull();
+    expect(authMock.identifyCapturedFrame).not.toHaveBeenCalled();
+  });
+
+  it("opens the ruler from Parts without requesting identification", async () => {
+    authMock.getVerifiedAuthUser.mockResolvedValue({ id: "verified-user" });
+    renderApp("/parts");
+    fireEvent.click(await screen.findByRole("link", { name: "Measure a part" }));
+    expect(await screen.findByRole("button", { name: "Photo ruler" })).toBeInTheDocument();
     expect(authMock.identifyCapturedFrame).not.toHaveBeenCalled();
   });
 
