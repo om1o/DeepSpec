@@ -1350,6 +1350,9 @@ export default function Scanner() {
     runObjectAnalysis(focusedObjectIndex, objects ? orderSceneObjects(objects)[focusedObjectIndex] : undefined);
   }, [focusedObjectIndex, scanReview, runObjectAnalysis]);
 
+  const canLookUpParts = !activeShopJob && !routeCaptureTarget && !routeComparisonTarget
+    && !isAnalyzing && !photoDraftBusy && !showPhotoDraft && !scanReview;
+
   // Google Lens–style manual crop box (feature-flagged, ships dark). When on, it replaces the
   // auto-target reticle + default shutter and feeds its region into the same identify pipeline.
   const cropBoxEnabled = isCropBoxEnabled();
@@ -1379,7 +1382,7 @@ export default function Scanner() {
         <Link
           to="/history"
           aria-label="Open saved scan history"
-          className="grid size-10 place-items-center rounded-full text-white"
+          className="grid size-11 shrink-0 place-items-center rounded-full text-white"
           style={{
             background: "rgba(7,16,30,0.58)",
             border: "1px solid rgba(255,255,255,0.14)",
@@ -1393,8 +1396,11 @@ export default function Scanner() {
             <rect x="10" y="10" width="6" height="6" rx="1.5" fill="currentColor" opacity="0.85" />
           </svg>
         </Link>
-        <div className="flex flex-col items-center">
-          <BrandLockup size="sm" />
+        {canLookUpParts && cameraState !== "blocked" ? (
+          <Link to="/parts" aria-label="Look up part numbers" className="ml-1 inline-flex min-h-11 items-center rounded-full border border-white/25 bg-slate-950/80 px-3 text-sm">Parts</Link>
+        ) : null}
+        <div className="mx-2 flex min-w-0 flex-1 flex-col items-center">
+          <BrandLockup size="sm" className="max-w-full" />
         </div>
         {!activeShopJob && !routeCaptureTarget && !routeComparisonTarget ? <button type="button" disabled={isAnalyzing || photoDraftBusy || Boolean(scanReview)} onClick={() => { setVehicleEdit(vehicleProfile); setShowVehicleEditor(true); }} className="min-h-11 rounded-full border border-white/25 bg-slate-950/80 px-3 py-2 text-sm disabled:opacity-40">Car details</button> : <div className="size-10" aria-hidden="true" />}
       </header>
@@ -1444,6 +1450,7 @@ export default function Scanner() {
       {cameraState === "loading" && !scanReview ? <CameraLoading /> : null}
       {cameraState === "blocked" && !scanReview ? (
         <CameraBlocked
+          canLookUpParts={canLookUpParts}
           devices={cameraDevices}
           notice={qualityCoach ? { title: qualityCoach.title, text: qualityCoach.action } : captureError && !isPhotoDraftReviewOpen ? { text: captureError } : null}
           onGallery={() => galleryInputRef.current?.click()}
@@ -1738,6 +1745,7 @@ function CameraLoading() {
 }
 
 function CameraBlocked({
+  canLookUpParts,
   devices,
   message,
   notice,
@@ -1747,6 +1755,7 @@ function CameraBlocked({
   onSwitchCamera,
   selectedCameraId,
 }: {
+  canLookUpParts: boolean;
   devices: CameraDevice[];
   message: string | null;
   /** Feedback on the last upload; the floating scanner notices don't render while the camera is blocked. */
@@ -1812,6 +1821,7 @@ function CameraBlocked({
           <Button variant="ghost" onClick={onRetry}>
             Try camera again
           </Button>
+          {canLookUpParts && <Link to="/parts" className="min-h-11 content-center text-sm font-bold text-cyan-100 underline underline-offset-4">Look up part numbers</Link>}
           {!hasCameraChoices ? <Button variant="ghost" onClick={onSwitchCamera}>Switch camera</Button> : null}
         </div>
       </div>

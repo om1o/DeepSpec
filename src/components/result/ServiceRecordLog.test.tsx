@@ -93,6 +93,80 @@ async function startRequested() {
   return view;
 }
 
+it("distinguishes a pending or failed history read from an empty log and retries without writing", async () => {
+  history = [await originalRecord()];
+  let fail!: (error: Error) => void;
+  vi.mocked(store.readServiceRecords).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+  render(<ServiceRecordLog lookup={lookup} />);
+  const summary = screen.getByText(/^Human service history/);
+  fireEvent.click(summary);
+  expect(summary).toHaveTextContent("Loading records");
+  await act(async () => fail(new Error("Device read stalled")));
+  expect(summary).toHaveTextContent("Couldn’t load records");
+  expect(screen.getByText("Device read stalled")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Save service record on this device" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Retry device history" }));
+  await waitFor(() => expect(summary).toHaveTextContent("1 record"));
+  expect(screen.queryByText("Device read stalled")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Retry device history" })).not.toBeInTheDocument();
+  expect(store.readServiceRecords).toHaveBeenCalledTimes(2);
+  expect(store.appendServiceRecord).not.toHaveBeenCalled();
+  expect(cloud.syncServiceRecords).not.toHaveBeenCalled();
+});
+
+it("puts the ruler estimate in a draft against the selected original and requires a separate save", async () => {
+  render(<ServiceRecordLog lookup={lookup} selectedPhotoId="view-2" />);
+  fireEvent.click(screen.getByText("Measure this part"));
+  const image = screen.getByAltText("Original photo for measuring");
+  expect(image).toHaveAttribute("src", lookup.photos![1].imageBase64);
+  Object.defineProperties(image, { naturalWidth: { value: 1000 }, naturalHeight: { value: 500 } });
+  Object.defineProperty(image, "getBoundingClientRect", { value: () => ({ left: 0, top: 0, width: 200, height: 100 }) });
+  fireEvent.load(image);
+  fill("Reference length", "100");
+  for (const [clientX, clientY] of [[20, 10], [180, 10], [20, 50], [100, 50]]) {
+    fireEvent.click(image, { clientX, clientY, detail: 1 });
+  }
+  const use = await screen.findByRole("button", { name: "Use in service record" });
+  await waitFor(() => expect(use).toBeEnabled());
+  fireEvent.click(use);
+  expect(screen.getByText(/^Human service history/).closest("details")).toHaveAttribute("open");
+  expect(screen.getByLabelText("Reading (exact numeric text)")).toHaveValue("50");
+  expect(screen.getByLabelText("Photo 2: close up (view-2)")).toBeChecked();
+  expect(store.appendServiceRecord).not.toHaveBeenCalled();
+  common(); fill("What was measured", "Bracket width"); await save();
+  expect(history[0]).toMatchObject({ version: 1, kind: "measurement", photoIds: ["view-2"], reading: "50", unit: "mm", instrument: "DeepSpec photo ruler", method: expect.stringMatching(/approximate.*100 mm/i) });
+  expect(cloud.syncServiceRecords).not.toHaveBeenCalled();
+  expect(getLookup(lookup.id)?.photos).toEqual(lookup.photos);
+});
+
+it("can save a typed iPhone reading without attaching a different photo when the selected original is missing", async () => {
+  render(<ServiceRecordLog lookup={lookup} selectedPhotoId="missing" />);
+  fireEvent.click(screen.getByText("Measure this part"));
+  fireEvent.click(screen.getByRole("button", { name: "Photo ruler" }));
+  expect(screen.getByText(/original photo is unavailable/i)).toBeInTheDocument();
+  expect(screen.queryByAltText("Original photo for measuring")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "iPhone Measure" }));
+  fill("iPhone reading", "5,50");
+  fill("Length unit", "cm");
+  const use = screen.getByRole("button", { name: "Use in service record" });
+  await waitFor(() => expect(use).toBeEnabled());
+  fireEvent.click(use);
+  common(); await save();
+  expect(history[0]).toMatchObject({ version: 1, photoIds: [], reading: "5.50", unit: "cm", instrument: "iPhone Measure", method: expect.stringMatching(/manual/i) });
+});
+
+it("keeps a typed length off an unrelated or unfinished service draft", async () => {
+  await open();
+  measurement();
+  fireEvent.click(screen.getByText("Measure this part"));
+  fireEvent.click(screen.getByRole("button", { name: "iPhone Measure" }));
+  fill("iPhone reading", "4.7");
+  expect(screen.getByRole("button", { name: "Use in service record" })).toBeDisabled();
+  expect(screen.getByLabelText("Reading (exact numeric text)")).toHaveValue(" 12.500 ");
+  expect(screen.getByLabelText("Unit")).toHaveValue("V");
+  expect(store.appendServiceRecord).not.toHaveBeenCalled();
+});
+
 it("opens the existing form with the exact request and cites without inventing quantity, reading or unit", async () => {
   await startRequested();
   expect(screen.getByText(/^Human service history/).closest("details")).toHaveAttribute("open");

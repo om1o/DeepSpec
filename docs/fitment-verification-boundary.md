@@ -15,8 +15,9 @@ shop job, quick text report and offline inspection report all apply this rule.
 Direct follow-up questions about exact compatibility receive a fixed
 unverified answer without a model call; general chat still uses the provider
 and can be wrong, so its prose is not catalog evidence.
-The current app has no authorized OEM or licensed parts-catalog application
-record, so it never promotes a replacement to verified fitment.
+The [part number lookup](PART_CATALOG.md) compares source listings. It has no
+authorized vehicle-specific part application records and never promotes a
+replacement to verified fitment.
 
 An eventual verified application must bind a specific catalog part number to
 the vehicle identity and every required qualifier (such as trim, engine,

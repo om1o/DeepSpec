@@ -2784,6 +2784,7 @@ describe("Scanner", () => {
     );
 
     expect(screen.getByRole("heading", { level: 1, name: "Turn on the camera" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Look up part numbers" })).toHaveAttribute("href", "/parts");
     expect(screen.getByText(/Allow camera access for this site/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Scan now" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Upload photo")).not.toBeVisible();

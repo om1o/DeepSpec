@@ -7,6 +7,7 @@ import { afterEach, vi } from "vitest";
 import Result from "./Result";
 import Chat from "./Chat";
 import * as aiService from "../services/aiService";
+import * as catalog from "../services/partCatalog";
 import * as reportService from "../services/report";
 import * as cloudSync from "../services/cloudSync";
 import { getLookup, getLookups, LOOKUPS_STORAGE_KEY, updateLookup } from "../services/storage";
@@ -110,6 +111,27 @@ describe("Result", () => {
     renderResult({ ...successfulScan, vehicleContext, result: { ...successfulScan.result!, fitmentConfidence: "supported" } });
     expect(within(screen.getByRole("region", { name: "Replacement fitment" })).getByText("Catalog verification needed.")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Replacement fitment" })).toHaveTextContent("photo label, or AI answer alone does not verify fitment");
+  });
+
+  it("keeps number matches separate from AI identification and confirmed-VIN fitment", async () => {
+    const search = vi.spyOn(catalog, "findPartNumbers").mockResolvedValue([{
+      input: "04627479AB", entries: [{ number: "04627479AB", ref: "5", source: "epa-hd-2026-10",
+        company: "FCA US LLC", context: "6.4L BGE", models: 1, name: "Fuel Injector" }],
+    }]);
+    const vehicleContext = confirmVehicleContextField({ vin: "1HGCM82633A004352" }, "vin", true);
+    renderResult({ ...successfulScan, vehicleContext });
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Look up or compare part numbers"));
+    expect(search).not.toHaveBeenCalled();
+    const input = screen.getByLabelText("Number on the part");
+    expect(input).toHaveValue("");
+    await user.type(input, "04627479AB");
+    await user.click(screen.getByRole("button", { name: "Look up number" }));
+    expect(await screen.findByText("Fuel Injector")).toBeVisible();
+    expect(search).toHaveBeenCalledWith(["04627479AB"], expect.any(AbortSignal));
+    expect(screen.getByRole("region", { name: "Replacement fitment" })).toHaveTextContent("Catalog verification needed");
+    expect(screen.getAllByText("Alternator").length).toBeGreaterThan(0);
+    expect(getLookups()).toEqual([]);
   });
 
   it("offers an official VIN recall check without treating the scan as recall clearance", () => {

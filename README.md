@@ -4,6 +4,8 @@ Mobile-first PWA scanner for identifying car parts. The current build covers sca
 
 See `docs/PROJECT_GOAL.md` for the Deep Spec engineering, UI, UX, framework, and definition-of-done standard.
 
+Open **Parts** in the scanner or saved scans to [look up or compare part numbers](docs/PART_CATALOG.md). The catalog covers selected heavy-duty engine references and Tesla Model 3 and Y parts. A number match leaves vehicle fitment unverified.
+
 ## Backend and tools
 
 Start with the [backend and tools directory](docs/BACKEND_AND_TOOLS.md) for API routes, Supabase data, developer commands and their side effects. Use Node 22 from the repository root.
